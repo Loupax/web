@@ -110,3 +110,10 @@
       Workday); another key or the timeout sends the held Esc first, then the key (in order, via effects + held); focus loss
       drops it. ESC_ESC_MS removed; the wait is the mapping timeout. Starts only after #772 merges (default 250 ms), as the
       issue says. Full spec and decisions: issue #775.
+
+=== from TODO.txt: --- (no header)
+- [x] C-INPUTMAP DONE dfe388c #783 [M] [WIP] (issue #782; user, 2026-11-30: "don't enforce modifier chords only. If the user wants to mess up the default keybindings, let them.")
+      `web.map("i", keys, rhs)`: INPUT-mode mappings, own table; no "i" mapping = INPUT unchanged (T187). Pending keys
+      replay to the page in typed order with their own modifiers (KeyDownMods), Ctrl-v replay syncs the clipboard,
+      Esc stays unmappable, a `:` rhs without <CR> ends in NORMAL. KEYS.md T187-T196, SCRIPTING.md, help, DECISIONS.
+      Full spec and tests: issue #782.
