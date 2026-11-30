@@ -394,6 +394,10 @@ impl Keys {
             return;
         }
         self.save_current();
+        // C-INPUTMAP T196: keys waiting for an INPUT mapping were meant for the page left behind.
+        if self.key_mode == KeyMode::Input {
+            self.drop_map_pending();
+        }
         self.buffers.alternate = Some(self.buffers.current);
         self.buffers.current = num;
         // C-BELL: shown, so its notifications are read.

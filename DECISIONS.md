@@ -2,6 +2,20 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-11-30 INPUT mappings map any key (C-INPUTMAP)
+
+Issue #782. `web.map` mapped keys in NORMAL (`"n"`) and the picker (`"p"`) only; the user wants INPUT
+mappings too. User, 2026-11-30: "yes, spec it but don't enforce modifier chords only. If the user wants to
+mess up the default keybindings, let them."
+
+- **`web.map("i", keys, rhs)`**, written as `"n"` mappings are, in a table of their own (KEYS.md T187-T196).
+  With no `"i"` mapping INPUT is exactly as before.
+- **Any key may be mapped in INPUT** and the shell does not guard the defaults: `web.map("i", "jk", ...)`
+  delays `j` in every text field by up to `web.settings.mapTimeout`. No warning, no refusal.
+- **Esc stays unmappable**: Esc Esc is always the way out of INPUT.
+- **A `:` line without `<CR>` leaves INPUT** and opens the line (T195); Enter or Esc on it ends in NORMAL, not
+  back in INPUT.
+
 ## 2026-11-27 The first Esc in INPUT is held back (C-ESCHOLD)
 
 Issue #775. In INPUT, Esc Esc switches to NORMAL, but the first Esc used to reach the page, and on sites like

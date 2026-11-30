@@ -676,7 +676,7 @@ fn t167_bad_p_mappings_are_refused() {
         (r#"web.map("p", "x", () => {})"#, one_key),
         (r#"web.map("p", "<C-a><C-b>", () => {})"#, one_key),
         (r#"web.map("p", "<C-d>", ":bd<CR>")"#, r#"a "p" mapping's rhs is a function"#),
-        (r#"web.map("q", "<C-d>", () => {})"#, r#"(known: "n", "p")"#),
+        (r#"web.map("q", "<C-d>", () => {})"#, r#"(known: "n", "i", "p")"#),
     ];
     for (i, (src, want)) in cases.iter().enumerate() {
         let d = Dir::new(&format!("t167-bad{i}"));

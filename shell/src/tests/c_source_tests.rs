@@ -14,12 +14,12 @@ use super::c_script_tests::{logs, press, shell, type_line};
 const BUDGET: Duration = Duration::from_millis(SCRIPT_BUDGET_MS);
 
 /// A config directory of its own (`XDG_CONFIG_HOME` for `init_files`), removed by name at the end.
-struct Config {
-    dir: PathBuf,
+pub(super) struct Config {
+    pub(super) dir: PathBuf,
 }
 
 impl Config {
-    fn new(name: &str) -> Config {
+    pub(super) fn new(name: &str) -> Config {
         let dir = std::env::temp_dir().join(format!("web-c-source-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("web/profiles/p")).unwrap();
@@ -28,7 +28,7 @@ impl Config {
     }
 
     /// The `default` profile's init.js (what runs without `--profile`).
-    fn default_init(&self, src: &str) {
+    pub(super) fn default_init(&self, src: &str) {
         std::fs::write(self.dir.join("web/profiles/default/init.js"), src).unwrap();
     }
 
@@ -45,7 +45,7 @@ impl Config {
     }
 
     /// A shell that loaded this config as at start, its first tab existing.
-    fn shell(&self, profile: Option<&str>) -> Keys {
+    pub(super) fn shell(&self, profile: Option<&str>) -> Keys {
         let mut k = Keys::new(None, String::new(), None);
         k.load_scripts_with(&self.files(profile), BUDGET);
         assert_eq!(k.buffers.tab_created(1, None), TabCreated::Buffer(1));

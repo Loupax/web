@@ -172,8 +172,8 @@ split theirs). User commands are offered by the command-line completion with the
 
 ### `web.map(mode, keys, rhs)`
 
-Maps a key sequence in a mode. `mode`: `"n"` (NORMAL), or `"p"` (the picker, below). `rhs`: a string
-starting with `:`, or a function (called with no arguments).
+Maps a key sequence in a mode. `mode`: `"n"` (NORMAL), `"i"` (INPUT, below), or `"p"` (the picker,
+below). `rhs`: a string starting with `:`, or a function (called with no arguments).
 
 A string `rhs` is one `:` line, as in a vim mapping (user, 2026-11-24: "both prefill a
 command and run a command use the exact same interface"):
@@ -199,6 +199,30 @@ mapping, the shell waits up to `web.settings.mapTimeout` ms (default 250; vim's 
 next key; on a timeout or a key that matches nothing, the pending keys are handled as
 they would have been without the mapping. Other keys (`<A-...>`, `<Space>`, arrows, ...)
 come when a mapping needs them.
+
+#### Mode `"i"`: keys in INPUT (2026-11-30, user; C-INPUTMAP)
+
+`web.map("i", keys, rhs)` maps keys while a text field (INPUT) has them (KEYS.md T187-T196). `keys` and
+`rhs` are written as for `"n"`, with the same errors; `"i"` mappings are a table of their own (an `"n"`
+mapping does nothing in INPUT, and the reverse). User, 2026-11-30: "If the user wants to mess up the
+default keybindings, let them": any key may be mapped, not only Ctrl chords.
+
+```js
+web.map("i", "jk", ":echo hi<CR>");   // jk typed quickly: the bar says hi, the field gets neither key
+web.map("i", "<C-l>", ":go ");        // opens the :go line (with the URL); Enter or Esc ends in NORMAL
+```
+
+- **Mapping a plain letter delays that letter in every text field** by up to `web.settings.mapTimeout`
+  (with `jk` mapped, a `j` reaches the field when the next key is not `k`, or after the wait). Keys that
+  start no mapping go to the page at once. The keys reach the page in the order typed, with the modifiers
+  they were typed with.
+- A `:` line with `<CR>` or a function runs and the mode stays INPUT (the field keeps the focus), unless the
+  command opens the `:` line or the picker, or shows another buffer: then NORMAL. A `:` line without `<CR>`
+  leaves INPUT and opens the line, which ends in NORMAL.
+- Esc cannot be mapped, so Esc Esc always leaves INPUT. A first Esc while keys wait for a mapping resolves
+  them first (as on a timeout).
+- With a desktop input method composing (fcitx5, IBus), the keys go to the input method, not to the shell,
+  so mappings do not see them.
 
 #### Mode `"p"`: keys in a picker (2026-11-25, user; C-PICKDEL-MAP)
 
@@ -265,7 +289,7 @@ web.buffers.focusExisting = true;
 #### `web.settings.mapTimeout`
 
 Milliseconds the shell waits for the next key while the keys typed are the start of a longer `web.map`
-mapping (vim's `timeoutlen`). Default `250` (`MAP_TIMEOUT_MS` in config.rs; vim's is 1000). The getter returns
+mapping (vim's `timeoutlen`), in NORMAL and, for `"i"` mappings, in INPUT (C-INPUTMAP). Default `250` (`MAP_TIMEOUT_MS` in config.rs; vim's is 1000). The getter returns
 the current value, the default included.
 
 ```js

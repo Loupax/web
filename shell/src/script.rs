@@ -408,7 +408,7 @@ pub struct PickRow {
     pub action: PickAction,
 }
 
-/// One `web.map("n", keys, rhs)`: the keys as written (for the log) and parsed.
+/// One `web.map("n"|"i"|"p", keys, rhs)`: the keys as written (for the log) and parsed.
 struct Mapping {
     notation: String,
     keys: Vec<MapKey>,
@@ -448,6 +448,8 @@ struct Registry {
     maps: Vec<Mapping>,
     /// C-PICKDEL-MAP: PICK mappings (`web.map("p", "<C-x>", fn)`), same replace-in-place rule.
     pick_maps: Vec<Mapping>,
+    /// C-INPUTMAP: INPUT-mode mappings (`web.map("i", keys, rhs)`), same replace-in-place rule.
+    input_maps: Vec<Mapping>,
     /// C-SCRIPT-BUFLIST: the buffers as of the start of the current call (`Keys::script_sync`);
     /// what `web.buffers.list()` returns. Empty until `ready`.
     buffers: Vec<BufferInfo>,
@@ -504,6 +506,7 @@ impl Drop for Scripts {
         r.ready.clear();
         r.maps.clear();
         r.pick_maps.clear();
+        r.input_maps.clear();
     }
 }
 
@@ -662,6 +665,22 @@ impl Scripts {
     /// Mapping `index`'s keys (as written) and what it does.
     pub fn map_rhs(&self, index: usize) -> Option<(String, MapRhs)> {
         self.reg.borrow().maps.get(index).map(|m| (m.notation.clone(), m.rhs.clone()))
+    }
+
+    /// C-INPUTMAP: whether any INPUT mapping exists (with none, INPUT is exactly T1-T5, KEYS.md T187).
+    pub fn has_input_maps(&self) -> bool {
+        !self.reg.borrow().input_maps.is_empty()
+    }
+
+    /// C-INPUTMAP: `resolve_mapping` over the INPUT mappings.
+    pub fn resolve_input_map(&self, typed: &[Option<MapKey>], can_wait: bool) -> MapStep {
+        let r = self.reg.borrow();
+        resolve_mapping(typed, r.input_maps.iter().map(|m| m.keys.as_slice()), can_wait)
+    }
+
+    /// C-INPUTMAP: INPUT mapping `index`'s keys (as written) and what it does.
+    pub fn input_map_rhs(&self, index: usize) -> Option<(String, MapRhs)> {
+        self.reg.borrow().input_maps.get(index).map(|m| (m.notation.clone(), m.rhs.clone()))
     }
 
     /// Calls a mapping's function (no arguments).
@@ -827,10 +846,10 @@ impl Scripts {
 /// `web.map(mode, keys, rhs)`: checks everything at map time (an error throws, so it shows as
 /// `init.js:LINE: web.map: ...`) and stores the mapping, replacing one with the same keys.
 fn web_map<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>, mode: String, keys: String, rhs: Value<'js>) -> rquickjs::Result<()> {
-    if mode != "n" && mode != "p" {
+    if mode != "n" && mode != "i" && mode != "p" {
         return Err(Exception::throw_type(
             ctx,
-            &format!("web.map: unknown mode {mode:?} (known: \"n\", \"p\")"),
+            &format!("web.map: unknown mode {mode:?} (known: \"n\", \"i\", \"p\")"),
         ));
     }
     let parsed = parse_map_keys(&keys).map_err(|m| Exception::throw_type(ctx, &m))?;
@@ -873,9 +892,11 @@ fn web_map<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>, mode: String, keys:
         keys: parsed,
         rhs,
     };
-    match r.maps.iter_mut().find(|m| m.keys == mapping.keys) {
+    // C-INPUTMAP: "i" is parsed exactly as "n", into its own table.
+    let maps = if mode == "i" { &mut r.input_maps } else { &mut r.maps };
+    match maps.iter_mut().find(|m| m.keys == mapping.keys) {
         Some(old) => *old = mapping,
-        None => r.maps.push(mapping),
+        None => maps.push(mapping),
     }
     Ok(())
 }

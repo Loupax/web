@@ -217,6 +217,44 @@ pub fn mods_for_masks(
     m
 }
 
+/// C-INPUTMAP: the modifier state to tell the page for a replayed key (`Effect::KeyDownMods`):
+/// Shift, Ctrl, Alt and Super as the key was typed with (in the serialized masks the page reads
+/// too, depressed and latched), everything else (Caps/Num Lock, AltGr, the layout) as `now`.
+pub fn press_mods(
+    keymap: &smithay::input::keyboard::xkb::Keymap,
+    now: &smithay::input::keyboard::ModifiersState,
+    typed: crate::keys::KeyMods,
+) -> smithay::input::keyboard::ModifiersState {
+    use smithay::input::keyboard::xkb;
+    let bit = |name: &str| {
+        let i = keymap.mod_get_index(name);
+        if i == xkb::MOD_INVALID || i >= 32 {
+            0
+        } else {
+            1u32 << i
+        }
+    };
+    let (shift, ctrl, alt, logo) = (
+        bit(xkb::MOD_NAME_SHIFT),
+        bit(xkb::MOD_NAME_CTRL),
+        bit(xkb::MOD_NAME_ALT),
+        bit(xkb::MOD_NAME_LOGO),
+    );
+    let ours = shift | ctrl | alt | logo;
+    let want = [(typed.shift, shift), (typed.ctrl, ctrl), (typed.alt, alt), (typed.logo, logo)]
+        .iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |m, (_, b)| m | b);
+    let mut m = *now;
+    m.shift = typed.shift;
+    m.ctrl = typed.ctrl;
+    m.alt = typed.alt;
+    m.logo = typed.logo;
+    m.serialized.depressed = (now.serialized.depressed & !ours) | want;
+    m.serialized.latched = now.serialized.latched & !ours;
+    m
+}
+
 /// The modifiers the bindings and the page look at.
 pub fn same_mods(a: &smithay::input::keyboard::ModifiersState, b: &smithay::input::keyboard::ModifiersState) -> bool {
     (a.ctrl, a.alt, a.shift, a.caps_lock, a.logo, a.num_lock, a.iso_level3_shift)

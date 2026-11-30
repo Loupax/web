@@ -267,6 +267,29 @@ impl State {
                     // xkb key codes are evdev + 8. Not through the filter: the page gets it.
                     keyboard.input_forward(self, Keycode::new(k + 8), st, serial, time, false);
                 }
+                Effect::KeyDownMods(k, mods) => {
+                    // C-INPUTMAP: a replayed key gets the modifiers it was typed with, not the ones
+                    // held now. `input_forward` with `mods_changed` false sends no modifiers event of
+                    // its own, so nothing undoes these before the press; afterwards the page is told
+                    // the seat's modifiers again.
+                    let keyboard = self.seat.get_keyboard().unwrap();
+                    let now = keyboard.modifier_state();
+                    let typed = keyboard.with_xkb_state(self, |ctx| {
+                        let xkb = ctx.xkb().lock().unwrap();
+                        // Safety: a read-only look at the seat's current keymap.
+                        crate::keymap::press_mods(unsafe { xkb.keymap() }, &now, mods)
+                    });
+                    let differ = typed != now;
+                    if differ {
+                        self.page_modifiers(typed);
+                    }
+                    let serial = SERIAL_COUNTER.next_serial();
+                    keyboard.input_forward(self, Keycode::new(k + 8), KeyState::Pressed, serial, time, false);
+                    if differ {
+                        self.page_modifiers(now);
+                    }
+                }
+                Effect::SyncClipboard => self.sync_from_desktop(crate::clipboard::Which::Clipboard),
                 Effect::Wheel(steps) => {
                     let pointer = self.seat.get_pointer().unwrap();
                     let over_page = pointer.current_focus().is_some_and(|s| {

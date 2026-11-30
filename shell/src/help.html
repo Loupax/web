@@ -85,6 +85,12 @@ cannot be mapped). While the keys typed are the start of a longer mapping, web w
 <code>web.settings.mapTimeout</code> (250 ms by default) for the next one, then handles them as without the mapping.
 The URL copy that used to be built in is a mapping now:
 <code>web.map("n", "yy", ":let @+ = @%&lt;CR&gt;")</code> (a lone <code>y</code> then yanks after the wait).</p>
+<p>The modes of <code>web.map</code>: <code>"n"</code> (NORMAL, above), <code>"i"</code> (INPUT: keys
+typed in a text field) and <code>"p"</code> (the picker, a Ctrl key and a function).
+<code>web.map("i", "jk", ":echo hi&lt;CR&gt;")</code> runs the line when <code>jk</code> is typed quickly in a field
+(the field gets neither key; you stay in INPUT); <code>web.map("i", "&lt;C-l&gt;", ":go ")</code> leaves INPUT and
+opens the command line. Any key can be mapped in INPUT: a mapping on a plain letter delays that letter in
+every field by up to <code>web.settings.mapTimeout</code>. Esc Esc always leaves INPUT.</p>
 
 <h2>Command line</h2>
 <p>In NORMAL mode press <code>:</code>, type a command, then <code>Enter</code>

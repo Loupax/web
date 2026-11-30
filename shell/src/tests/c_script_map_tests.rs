@@ -330,7 +330,7 @@ fn map_bad_rhs_or_keys_is_refused_at_map_time() {
         (r#"web.map("n", "j", 5)"#, "rhs must be"),
         (r#"web.map("n", "<A-j>", ":refresh<CR>")"#, "unknown key <A-j>"),
         (r#"web.map("n", "", ":refresh<CR>")"#, "no keys"),
-        (r#"web.map("i", "j", ":refresh<CR>")"#, "unknown mode"),
+        (r#"web.map("x", "j", ":refresh<CR>")"#, "unknown mode"),
     ] {
         let mut k = shell(&format!("\n{src}\n"));
         assert!(k.message.starts_with("init.js:2: web.map: "), "{src}: {}", k.message);

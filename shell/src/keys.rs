@@ -507,6 +507,32 @@ pub enum Effect {
     SendTo(u64, Command),
     /// C-SCRIPT: a line for web's log (a script's error with its stack, what `web.cmd` ran).
     Log(String),
+    /// C-INPUTMAP: press this evdev key in the page with the modifiers it was typed with (a key
+    /// held back for an INPUT mapping and replayed later, KEYS.md T191): the page is told those
+    /// modifiers, gets the press, then is told the seat's current modifiers again.
+    KeyDownMods(u32, KeyMods),
+    /// C-INPUTMAP: offer the desktop's clipboard to the page now (C6), before a replayed paste key.
+    SyncClipboard,
+}
+
+/// C-INPUTMAP: the modifiers a key press was typed with (`Effect::KeyDownMods`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyMods {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub logo: bool,
+}
+
+impl KeyMods {
+    pub fn of(key: &KeyInput) -> KeyMods {
+        KeyMods {
+            shift: key.shift,
+            ctrl: key.ctrl,
+            alt: key.alt,
+            logo: key.logo,
+        }
+    }
 }
 
 /// C-AUTOFOCUS: what an `editable-focused true` did (`Keys::editable_focused`; the compositor logs it).
@@ -729,12 +755,15 @@ pub struct Keys {
 
 /// C-SCRIPT-MAP: a key press waiting in `Keys::map_pending`. `live`: the press being handled right
 /// now (its return value says whether the page gets it); a press held back from an earlier event
-/// can no longer go to the page.
+/// can no longer go to the page (in NORMAL; in INPUT it goes as effects, C-INPUTMAP).
+/// `released`: the key was let go while it waited (C-INPUTMAP: a replay sends its release too).
+/// The press's modifiers are `key`'s.
 #[derive(Clone, Copy, Debug)]
 struct PendingKey {
     code: u32,
     key: KeyInput,
     live: bool,
+    released: bool,
 }
 
 impl Keys {
@@ -805,6 +834,10 @@ impl Keys {
                 if *c == code {
                     *released = true;
                 }
+            }
+            // C-INPUTMAP: a key waiting for a mapping was let go; a replay sends its release too.
+            if let Some(p) = self.map_pending.iter_mut().find(|p| p.code == code && !p.released) {
+                p.released = true;
             }
             self.down.remove(&code);
             if self.repeating.as_ref().is_some_and(|r| r.code == code) {
@@ -965,6 +998,15 @@ impl Keys {
             return false;
         }
         if is_plain_esc(key) && !repeat {
+            // C-INPUTMAP T193: keys waiting for an INPUT mapping are resolved first, as on a
+            // timeout (they are effects, so they reach the page before anything this Esc leads to).
+            if !self.map_pending.is_empty() {
+                self.drain_input_pending(now, false, &mut false);
+                if self.key_mode != KeyMode::Input {
+                    // The mapping left INPUT (`:go ` opened the line): the Esc goes there.
+                    return self.press(code, key, false, now);
+                }
+            }
             self.esc = EscState::Esc1 {
                 code,
                 deadline: now + Duration::from_millis(self.map_timeout_ms()),
@@ -972,7 +1014,128 @@ impl Keys {
             };
             return false;
         }
+        // C-INPUTMAP T187: with no "i" mapping (and nothing left waiting) the matcher is not consulted.
+        if self.scripts.as_ref().is_some_and(|s| s.has_input_maps()) || !self.map_pending.is_empty() {
+            return self.input_key_mapped(code, key, repeat, now);
+        }
         true
+    }
+
+    /// C-INPUTMAP (KEYS.md T188-T192): an INPUT key press with the user's "i" mappings in front of
+    /// the page. A press that starts no mapping goes to the page at once (T188); one that may start
+    /// one waits (T189) and `drain_input_pending` decides. Ordering: smithay forwards what this
+    /// returns true for before any effect runs, so once an earlier key went out as an effect in
+    /// this event, the live key goes as an effect too (and its release through `held`).
+    fn input_key_mapped(&mut self, code: u32, key: &KeyInput, repeat: bool, now: Instant) -> bool {
+        let mut sent = false;
+        // A wait that ran out before the timer fired (or the tests' clock): its keys go first.
+        if self.map_deadline.is_some_and(|d| now >= d) {
+            self.drain_input_pending(now, false, &mut sent);
+            if self.key_mode != KeyMode::Input {
+                return self.press(code, key, repeat, now);
+            }
+        }
+        if is_modifier_sym(key.sym) {
+            // T192: a modifier's own press goes to the page at once and never breaks a sequence.
+            return true;
+        }
+        if repeat {
+            // An OS repeat ends the wait at once. The repeat itself is not delivered then, nor for
+            // a key the page got as an effect: the engine repeats a key that is down by itself.
+            if !self.map_pending.is_empty() {
+                self.drain_input_pending(now, false, &mut sent);
+                return false;
+            }
+            return !sent && !self.held.iter().any(|h| h.0 == code);
+        }
+        self.map_pending.push(PendingKey {
+            code,
+            key: *key,
+            live: true,
+            released: false,
+        });
+        let forward = self.drain_input_pending(now, true, &mut sent);
+        for p in &mut self.map_pending {
+            p.live = false;
+        }
+        forward
+    }
+
+    /// C-INPUTMAP: resolves `map_pending` in INPUT from the front until it is empty or waits for
+    /// more (`can_wait`). A key no mapping takes goes to the page in the order typed (T191): a
+    /// held-back one as effects with its own modifiers (`replay_input_key`); the live one by the
+    /// return value, or as an effect when `sent` says an earlier key already went as one. Returns
+    /// whether the page gets the live press through smithay.
+    fn drain_input_pending(&mut self, now: Instant, can_wait: bool, sent: &mut bool) -> bool {
+        let mut forward = false;
+        self.map_deadline = None;
+        while !self.map_pending.is_empty() {
+            let typed: Vec<Option<MapKey>> = self.map_pending.iter().map(|p| MapKey::from_input(&p.key)).collect();
+            let step = match self.scripts.as_ref() {
+                Some(s) => s.resolve_input_map(&typed, can_wait),
+                None => MapStep::Replay,
+            };
+            match step {
+                MapStep::Wait => {
+                    self.map_deadline = Some(now + Duration::from_millis(self.map_timeout_ms()));
+                    break;
+                }
+                MapStep::Fire { index, len } => {
+                    // T190: the mapping's keys never reach the page. The keys after them are taken
+                    // out first: a mode change drops `map_pending` (T196).
+                    let len = len.min(self.map_pending.len());
+                    self.map_pending.drain(..len);
+                    let rest = std::mem::take(&mut self.map_pending);
+                    self.run_input_mapping(index);
+                    if self.key_mode == KeyMode::Input {
+                        self.map_pending = rest;
+                        continue;
+                    }
+                    // T195: the mapping left INPUT (the `:` line): the keys typed after it go
+                    // there, in order, as `drain_map_pending` does for NORMAL.
+                    for p in rest {
+                        let f = self.press(p.code, &p.key, false, now);
+                        forward |= self.settle_replayed(p, f);
+                    }
+                    return forward;
+                }
+                MapStep::Replay => {
+                    let p = self.map_pending.remove(0);
+                    if !p.live {
+                        self.replay_input_key(p);
+                        *sent = true;
+                    } else if *sent {
+                        // T4's rule: after keys sent as effects, the live key goes as one too.
+                        let k = p.code.saturating_sub(8);
+                        if is_paste_chord(&p.key) {
+                            self.effects.push(Effect::SyncClipboard);
+                        }
+                        self.effects.push(Effect::KeyDown(k));
+                        self.held.push((p.code, k));
+                    } else {
+                        forward = true;
+                    }
+                }
+            }
+        }
+        forward
+    }
+
+    /// C-INPUTMAP T191: a key held back for a mapping goes to the page as effects, with the
+    /// modifiers it was typed with: its press, and its release if it was already let go (still
+    /// down: the physical release is sent through `held`). A paste chord first offers the
+    /// desktop's clipboard, as `process_input` does for a forwarded one.
+    fn replay_input_key(&mut self, p: PendingKey) {
+        let k = p.code.saturating_sub(8);
+        if is_paste_chord(&p.key) {
+            self.effects.push(Effect::SyncClipboard);
+        }
+        self.effects.push(Effect::KeyDownMods(k, KeyMods::of(&p.key)));
+        if p.released {
+            self.effects.push(Effect::KeyUp(k));
+        } else {
+            self.held.push((p.code, k));
+        }
     }
 
     /// T3/T4: sends the held Esc to the page as effects (its press, and its release when the key was
@@ -1024,6 +1187,7 @@ impl Keys {
                 code,
                 key: *key,
                 live: false,
+                released: false,
             });
             return false;
         }
@@ -1037,6 +1201,7 @@ impl Keys {
             code,
             key: *key,
             live: true,
+            released: false,
         });
         let forward = self.drain_map_pending(now, true);
         for p in &mut self.map_pending {
@@ -1127,7 +1292,7 @@ impl Keys {
     }
 
     /// Mode changes and focus loss drop the keys waiting for a mapping (as they drop a pending `g`).
-    fn drop_map_pending(&mut self) {
+    pub(crate) fn drop_map_pending(&mut self) {
         self.map_pending.clear();
         self.map_deadline = None;
     }
@@ -1158,7 +1323,12 @@ impl Keys {
     pub fn map_tick(&mut self, now: Instant) -> Option<Duration> {
         self.flush_esc_if_due(now);
         if self.map_deadline.is_some_and(|d| now >= d) {
-            self.flush_map_pending(now);
+            if self.key_mode == KeyMode::Input {
+                // C-INPUTMAP T191: the INPUT wait ran out.
+                self.drain_input_pending(now, false, &mut false);
+            } else {
+                self.flush_map_pending(now);
+            }
         }
         self.map_wait(now)
     }
@@ -1168,6 +1338,29 @@ impl Keys {
     fn run_mapping(&mut self, index: usize) {
         let Some(s) = self.scripts.as_mut() else { return };
         let Some((keys, rhs)) = s.map_rhs(index) else { return };
+        self.run_map_rhs(&keys, rhs);
+    }
+
+    /// C-INPUTMAP: runs INPUT mapping `index`'s rhs (T194, T195). A `:` line without `<CR>` leaves
+    /// INPUT first (as Esc Esc: the field keeps the focus), so the line ends in NORMAL.
+    fn run_input_mapping(&mut self, index: usize) {
+        let Some(s) = self.scripts.as_mut() else { return };
+        let Some((keys, rhs)) = s.input_map_rhs(index) else { return };
+        if matches!(rhs, crate::script::MapRhs::Line(MapLine { run: false, .. })) {
+            self.set_key_mode(KeyMode::Normal);
+        }
+        let buffer = self.buffers.current;
+        self.run_map_rhs(&format!("i {keys}"), rhs);
+        // T194: a command that opened a line or the picker (`:new` types `go `), or showed another
+        // buffer (`:new URL`, `:bn`: a new page has no field focused, T105), ends INPUT. The keys
+        // of a line or picker are the shell's, which INPUT would hand to the page instead.
+        if self.key_mode == KeyMode::Input && (self.vim_mode != VimMode::Normal || self.buffers.current != buffer) {
+            self.set_key_mode(KeyMode::Normal);
+        }
+    }
+
+    /// A mapping's rhs (`keys` as written, for the log).
+    fn run_map_rhs(&mut self, keys: &str, rhs: crate::script::MapRhs) {
         self.script_sync();
         let Some(s) = self.scripts.as_mut() else { return };
         match rhs {
@@ -1256,12 +1449,14 @@ impl Keys {
         }
     }
 
-    /// Switches the mode. Leaving NORMAL drops a pending `g`/`@` and an open `:` line.
+    /// Switches the mode. Leaving NORMAL drops a pending `g`/`@` and an open `:` line. Entering or
+    /// leaving INPUT drops the keys waiting for a mapping (C-INPUTMAP T196: the page never saw them).
     pub fn set_key_mode(&mut self, mode: KeyMode) {
+        let was_input = self.key_mode == KeyMode::Input;
         self.key_mode = mode;
         self.esc = EscState::Idle;
         self.pending_seq = None;
-        if mode == KeyMode::Input {
+        if mode == KeyMode::Input || was_input {
             self.drop_map_pending();
         }
         if mode == KeyMode::Input && self.vim_mode != VimMode::Normal {
