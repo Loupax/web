@@ -136,6 +136,8 @@ stop early on a hard failure.
 - [ ] C-H264-WEBEX [XS] USER (from #720) Open Webex in web (installed now uses the H.264 CEF): banner gone? can you join?
 - [ ] C-H264-REBUILD [S] (from #720) At the next CEF 156 release: incremental rebuild per web/tools/cef-build/README.md,
       record its time there.
+      (2026-12-02: CEF 156.0.32 / Chromium 156.0.8078.109 is out; the `cef` crate is still at 156.7.0+156.0.31.
+      WAITING FOR USER: the 20G cap was approved for C-H264-BUILD only; approve it again for the rebuild.)
 - [ ] C-H264-OFFICIAL [M] optional (from #720) Try is_official_build=true (+PGO) within 20G; measure vs non-official.
 - [x] C-NEWBUF [S] (DONE 2026-11-24, d5e86f7, #724: :new/:bufferNew, KEYS T103-T104; :go's resolution shared as
       go_target; extra words -> usage; no search fallback because :go has none) (user, 2026-11-24: "we don't have an easy way to create a new buffer, add an action item for a
