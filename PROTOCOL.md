@@ -444,6 +444,10 @@ By disposition (`host-cef/src/newtab.rs`) and gesture:
   renderer (`auxclick` button 1) and becomes `open-link` (C-MIDCLICK), never a popup.
 - this tab (`CURRENT_TAB`, ...): loaded in the page that asked.
 
+The host logs one line per popup before it decides (C-FOCUSEXISTING-POPUP, stderr, so the session journal):
+`popup from <tab>: url=<target_url> gesture=<0|1> noopener=<0|1> disposition=<name> action=<Open|Block|LoadInPlace|Drop>`
+(`journalctl --user -b | grep 'popup from'`; `noopener` is CEF's `no_javascript_access` as `OnBeforePopup` gets it).
+
 **`popup-open <id> <n>`** takes blocked popup `n` out of the page's record and:
 - runs `window.open(url, name, features)` again **in the frame that asked** (main frame or iframe;
   web-host-cef: `CefFrame::ExecuteJavaScript` in that frame) with a one-shot allow for that frame and

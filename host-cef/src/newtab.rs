@@ -52,6 +52,16 @@ pub fn popup_action(disposition: D, user_gesture: bool, allowed: bool) -> PopupA
     }
 }
 
+/// C-FOCUSEXISTING-POPUP step 1: the one log line per popup, written before the host decides:
+/// `popup from <tab>: url=<url> gesture=<0|1> noopener=<0|1> disposition=<name> action=<action>`.
+/// `url` is what CEF gave (possibly empty or `about:blank`); `noopener` is `no_javascript_access`.
+pub fn popup_log_line(tab: i32, url: &str, gesture: bool, noopener: bool, disposition: D, action: PopupAction) -> String {
+    format!(
+        "popup from {tab}: url={url} gesture={} noopener={} disposition={disposition:?} action={action:?}",
+        gesture as u8, noopener as u8
+    )
+}
+
 /// What `OnOpenURLFromTab` does (always cancelled there): load in this page for "this tab" and
 /// foreground-tab dispositions, drop the rest (Ctrl/middle/Shift click: C-NOTAB). Only
 /// `LoadInPlace` or `Drop`.
@@ -147,6 +157,25 @@ pub fn link_click_url(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn popup_log_line_format() {
+        assert_eq!(
+            popup_log_line(
+                8,
+                "https://a.slack.com/x",
+                true,
+                false,
+                D::CEF_WOD_NEW_FOREGROUND_TAB,
+                PopupAction::Open
+            ),
+            "popup from 8: url=https://a.slack.com/x gesture=1 noopener=0 disposition=CEF_WOD_NEW_FOREGROUND_TAB action=Open"
+        );
+        assert_eq!(
+            popup_log_line(3, "", false, true, D::CEF_WOD_NEW_POPUP, PopupAction::Block),
+            "popup from 3: url= gesture=0 noopener=1 disposition=CEF_WOD_NEW_POPUP action=Block"
+        );
+    }
 
     #[test]
     fn middle_js_takes_only_an_unmodified_middle_button_on_a_link() {

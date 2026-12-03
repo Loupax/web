@@ -645,13 +645,29 @@ fn before_popup(
     name: String,
     disp: sys::cef_window_open_disposition_t,
     user_gesture: i32,
+    noopener: bool,
     features: Option<&PopupFeatures>,
 ) -> i32 {
     let Some(id) = page_of(&browser) else {
+        log!(
+            "{}",
+            newtab::popup_log_line(
+                browser.as_ref().map_or(0, |b| b.identifier()),
+                &url,
+                user_gesture != 0,
+                noopener,
+                disp,
+                newtab::PopupAction::Drop
+            )
+        );
         log!("popup Drop: {url} (not from a page)");
         return 1;
     };
     if with_pages(|ps| ps.quitting) {
+        log!(
+            "{}",
+            newtab::popup_log_line(id, &url, user_gesture != 0, noopener, disp, newtab::PopupAction::Drop)
+        );
         log!("popup Drop: {url} (quitting)");
         return 1;
     }
@@ -674,6 +690,8 @@ fn before_popup(
             ok
         });
     let action = newtab::popup_action(disp, user_gesture != 0, allowed);
+    // C-FOCUSEXISTING-POPUP step 1: one line per popup, to see what Slack's popups look like.
+    log!("{}", newtab::popup_log_line(id, &url, user_gesture != 0, noopener, disp, action));
     log!(
         "popup {action:?}: {url} (disposition {disp:?}, user gesture {user_gesture}{}, frame {})",
         if allowed { ", popup-open's allow" } else { "" },
@@ -823,12 +841,13 @@ wrap_life_span_handler! {
             _client: Option<&mut Option<Client>>,
             _settings: Option<&mut BrowserSettings>,
             _extra_info: Option<&mut Option<DictionaryValue>>,
-            _no_javascript_access: Option<&mut i32>,
+            no_javascript_access: Option<&mut i32>,
         ) -> i32 {
             let url = target_url.map(|u| u.to_string()).unwrap_or_default();
             let name = target_frame_name.map(|u| u.to_string()).unwrap_or_default();
             let disp = sys::cef_window_open_disposition_t::from(target_disposition);
-            before_popup(browser, frame, popup_id, url, name, disp, user_gesture, popup_features)
+            let noopener = no_javascript_access.is_some_and(|n| *n != 0);
+            before_popup(browser, frame, popup_id, url, name, disp, user_gesture, noopener, popup_features)
         }
 
         // A popup let through and then not created after all: forget its opening record.
