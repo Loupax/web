@@ -552,6 +552,11 @@ stop early on a hard failure.
       The wait after a prefix is the longest timeout among the mappings it is a proper prefix of; Infinity = no deadline;
       T120 unchanged (user: keep Neovim's replay); Esc ends an unbounded wait via T120 (test it). "p" + timeout throws.
       To decide in the PR: showcmd in the bar, Infinity in "i", the name. Full spec and tests: issue #795.
+- [ ] C-FOCUSEXISTING-POPUP [M] [WIP step 1] (issue #797; user, 2026-12-03: Slack links opened through window.open skip focusExisting; checked live: tab-created cause=popup, no blank-link)
+      Step 1 (running): log URL, user_gesture, no_javascript_access and disposition in OnBeforePopup; merge, reinstall,
+      the user sends one Slack click's journal lines. Step 2 (after that): apply focusExisting to gesture popups in the
+      variant that fits (noopener or not; URL at OnBeforePopup or at first navigation), set-focus-existing command,
+      DECISIONS.md amends C-FOCUSEXISTING's "no window.open". Full spec and tests: issue #797.
 - [x] C-PICKDEL-MAP [S] (DONE 2026-11-25, a9ecd2c, #753: T167-T168; messages and script errors show beside the filter as T169) (after C-PICKDEL; user, 2026-11-25; KEYS.md T167-T168; SCRIPTING.md "web.map" mode "p") Picker
       mappings for scripts: `web.map("p", "<C-x>", fn)` calls `fn(row)` on the selected row. Read first: script.rs
       `web_map`, `call_map`, keys.rs `run_mapping`, `finish_script_call`, picker.rs `pick_key`.
