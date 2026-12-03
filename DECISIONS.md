@@ -2,6 +2,22 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-03 A timeout per mapping (C-MAPTIMEOUT-EACH)
+
+Issue #795. Marks in `init.js` (`web.map("n", "'" + x, ...)`) "sometimes work and sometimes don't": a letter
+typed later than the 250 ms mapping wait runs as a plain key. User, 2026-12-03: "I think it would be simpler to
+allow the user to set their own timeouts per mapping, with a default to the global setting. so it would be like
+`web.map("n", "'a", jumpTo("a"), {motionTimeout:Infinity})` (esc should be able to cancel timeouts for such
+cases)".
+
+- **`web.map(mode, keys, rhs, { timeout })`**: an integer from 1 to 10000 ms or `Infinity`; without it the
+  mapping waits `web.settings.mapTimeout` as read at the time of the wait. The option name (`timeout` or
+  `motionTimeout`) is left for the PR review.
+- **A key that completes no mapping keeps the old behaviour (T120)**: "No, keep the original behavior. Let's
+  not mess up with muscle memory between nvim and web." Dropping the whole sequence with a message was
+  considered and rejected.
+- **Esc cancels an unbounded wait**: it continues no mapping, so T120 replays the pending keys, then Esc does T7.
+
 ## 2026-11-30 INPUT mappings map any key (C-INPUTMAP)
 
 Issue #782. `web.map` mapped keys in NORMAL (`"n"`) and the picker (`"p"`) only; the user wants INPUT

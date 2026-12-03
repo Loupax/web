@@ -547,6 +547,11 @@ stop early on a hard failure.
       `await web.cmd("b app.slack.com")` falling back to `new`), DECISIONS.md. Tests: ok true/false for a good line,
       an unknown command, `:b nomatch`, a user command that throws; order of several awaited lines; promise ignored
       = no unhandled rejection; `:source` while a promise is pending drops it without error.
+- [ ] C-MAPTIMEOUT-EACH [S] [WIP] (issue #795; user, 2026-12-03: "allow the user to set their own timeouts per mapping, with a default to the global setting")
+      `web.map(mode, keys, rhs, { timeout })`: integer 1..10000 or Infinity; none = web.settings.mapTimeout at wait time.
+      The wait after a prefix is the longest timeout among the mappings it is a proper prefix of; Infinity = no deadline;
+      T120 unchanged (user: keep Neovim's replay); Esc ends an unbounded wait via T120 (test it). "p" + timeout throws.
+      To decide in the PR: showcmd in the bar, Infinity in "i", the name. Full spec and tests: issue #795.
 - [x] C-PICKDEL-MAP [S] (DONE 2026-11-25, a9ecd2c, #753: T167-T168; messages and script errors show beside the filter as T169) (after C-PICKDEL; user, 2026-11-25; KEYS.md T167-T168; SCRIPTING.md "web.map" mode "p") Picker
       mappings for scripts: `web.map("p", "<C-x>", fn)` calls `fn(row)` on the selected row. Read first: script.rs
       `web_map`, `call_map`, keys.rs `run_mapping`, `finish_script_call`, picker.rs `pick_key`.
