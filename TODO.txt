@@ -547,10 +547,6 @@ stop early on a hard failure.
       `await web.cmd("b app.slack.com")` falling back to `new`), DECISIONS.md. Tests: ok true/false for a good line,
       an unknown command, `:b nomatch`, a user command that throws; order of several awaited lines; promise ignored
       = no unhandled rejection; `:source` while a promise is pending drops it without error.
-- [ ] [WIP] C3LIVE-REFRESH [S] (C-PICK-MIGRATE merged #818) web/shell/test/c3_live.py has 3 stale steps
-      (found by the C-PICK-MIGRATE agent, 2026-12-04): Esc-Esc expects the pre-C-ESCHOLD behaviour, the `yy` step tests
-      the key C-YANK removed, and `:q quits` waits for `quitting: :q` while C-CLOSE-POLITE logs `close-all`. Confirm on
-      main first, then update the steps to the current KEYS.md rows; c3_live.py back to 20/20.
 - [x] C-PICKDEL-MAP [S] (DONE 2026-11-25, a9ecd2c, #753: T167-T168; messages and script errors show beside the filter as T169) (after C-PICKDEL; user, 2026-11-25; KEYS.md T167-T168; SCRIPTING.md "web.map" mode "p") Picker
       mappings for scripts: `web.map("p", "<C-x>", fn)` calls `fn(row)` on the selected row. Read first: script.rs
       `web_map`, `call_map`, keys.rs `run_mapping`, `finish_script_call`, picker.rs `pick_key`.
