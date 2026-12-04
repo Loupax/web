@@ -148,6 +148,15 @@ pub enum Item {
         /// unix ms.
         last: u64,
     },
+    /// C-BUFSEARCH: one snippet of a buffer's page text (`web.buffers.searchContents`).
+    Content {
+        number: u32,
+        title: String,
+        url: String,
+        snippet: String,
+        match_count: u32,
+        score: i32,
+    },
 }
 
 /// What the worker sends for one credit: the next items, and whether they are the last.
@@ -244,7 +253,7 @@ fn run(stream: u64, source: Source, q: Query, dir: Option<PathBuf>, buffers: Vec
 }
 
 /// Stream numbers, never reused in a process (a runtime made by `:source` starts no lower).
-static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
+pub(crate) static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
 
 /// One iterator's state on the main thread, from its first `next()` to its last batch or `return()`.
 struct Stream {
@@ -260,6 +269,8 @@ pub struct Streams {
     map: HashMap<u64, Stream>,
     dir: Option<PathBuf>,
     sink: Option<Sink>,
+    /// C-BUFSEARCH: the open `web.buffers.searchContents` requests (bufsearch.rs).
+    pub contents: crate::bufsearch::Searches,
 }
 
 impl Streams {
@@ -289,6 +300,7 @@ impl Streams {
     /// Drops every stream (their workers end, their waiting promises stay pending and go with the runtime).
     pub fn clear(&mut self) {
         self.map.clear();
+        self.contents.clear();
     }
 
     /// The waiting `pull`'s resolver for `b` (None: the stream is gone, or nothing waits: dropped). The
@@ -303,11 +315,14 @@ impl Streams {
     }
 }
 
-/// The iterator and `search`'s option checks, made once per source with its natives.
-const SEARCH_JS: &str = r#"(name, start, pull, cancel) => {
-  const KEYS = ["query", "limit", "searchMode"];
+/// The iterator and `search`'s option checks, made once per source with its natives. With
+/// `contents` (C-BUFSEARCH, bufsearch.rs) it makes `web.buffers.searchContents` instead: the same
+/// iterator, its own options.
+const SEARCH_JS: &str = r#"(name, start, pull, cancel, contents) => {
+  const KEYS = contents ? ["query", "searchMode", "maxPerBuffer", "limit"] : ["query", "limit", "searchMode"];
   const MODES = ["fuzzy", "literal", "case"];
-  const fail = (m) => { throw new TypeError("web." + name + ".search: " + m); };
+  const what = contents ? "web.buffers.searchContents: " : "web." + name + ".search: ";
+  const fail = (m) => { throw new TypeError(what + m); };
   const settled = (value, done) => Promise.resolve({ value, done });
   class SearchIterator {
     #id; #args; #buf = []; #at = 0; #done = false; #wait = null;
@@ -340,18 +355,35 @@ const SEARCH_JS: &str = r#"(name, start, pull, cancel) => {
     }
   }
   Object.freeze(SearchIterator.prototype);
-  return function search(opts) {
-    if (opts === undefined) opts = {};
+  const positive = (v, what) => {
+    if (v !== undefined && !(Number.isSafeInteger(v) && v > 0)) fail(what + " must be a positive integer");
+  };
+  const check = (opts) => {
     if (opts === null || typeof opts !== "object") fail("opts must be a plain object");
     const proto = Object.getPrototypeOf(opts);
     if (proto !== Object.prototype && proto !== null) fail("opts must be a plain object");
     for (const k of Object.keys(opts)) {
-      if (!KEYS.includes(k)) fail("unknown option " + JSON.stringify(k) + " (known: query, limit, searchMode)");
+      if (!KEYS.includes(k)) fail("unknown option " + JSON.stringify(k) + " (known: " + KEYS.join(", ") + ")");
     }
+    positive(opts.limit, "limit");
+  };
+  if (contents) {
+    return function searchContents(opts) {
+      check(opts);
+      if (typeof opts.query !== "string") fail("query must be a string");
+      positive(opts.maxPerBuffer, "maxPerBuffer");
+      const mode = opts.searchMode === undefined ? "literal" : opts.searchMode;
+      if (!MODES.includes(mode)) fail('searchMode must be "literal", "case" or "fuzzy"');
+      const per = opts.maxPerBuffer === undefined ? 1 : opts.maxPerBuffer;
+      return new SearchIterator(start(), [opts.query, mode, per, opts.limit === undefined ? 0 : opts.limit]);
+    };
+  }
+  return function search(opts) {
+    if (opts === undefined) opts = {};
+    check(opts);
     const query = opts.query === undefined ? "" : opts.query;
     if (typeof query !== "string") fail("query must be a string");
     const limit = opts.limit;
-    if (limit !== undefined && !(Number.isSafeInteger(limit) && limit > 0)) fail("limit must be a positive integer");
     const mode = opts.searchMode === undefined ? "fuzzy" : opts.searchMode;
     if (!MODES.includes(mode)) fail('searchMode must be "fuzzy", "literal" or "case"');
     return new SearchIterator(start(), [query, mode, limit === undefined ? 0 : limit]);
@@ -377,7 +409,7 @@ pub fn install<'js>(
             let (promise, resolve, _reject) = ctx.promise()?;
             let id = id as u64;
             let mut guard = st.borrow_mut();
-            let Streams { map, dir, sink } = &mut *guard;
+            let Streams { map, dir, sink, .. } = &mut *guard;
             if let Some(s) = map.get_mut(&id) {
                 s.waiter = Some(Persistent::save(&ctx, resolve));
                 let _ = s.credit.send(());
@@ -429,12 +461,17 @@ pub fn install<'js>(
         }
         Ok(())
     })?;
+    let search: Value = factory(ctx)?.call((source.name(), start, pull, cancel, false))?;
+    obj.set("search", search)
+}
+
+/// `SEARCH_JS` compiled (as the built-in `web:search`): call it with `(name, start, pull, cancel,
+/// contents)`.
+pub fn factory<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Function<'js>> {
     let mut opts = EvalOptions::default();
     opts.strict = true;
     opts.filename = Some("web:search".to_string());
-    let factory: Function = ctx.eval_with_options(SEARCH_JS, opts)?;
-    let search: Value = factory.call((source.name(), start, pull, cancel))?;
-    obj.set("search", search)
+    ctx.eval_with_options(SEARCH_JS, opts)
 }
 
 /// `{ items, last }` for a `pull`: `items` a new array of frozen item objects.
@@ -476,6 +513,22 @@ pub fn batch_object<'js>(ctx: &Ctx<'js>, items: Vec<Item>, last: bool) -> rquick
                 o.set("url", url)?;
                 o.set("visits", visits)?;
                 o.set("lastVisit", last as f64)?;
+            }
+            Item::Content {
+                number,
+                title,
+                url,
+                snippet,
+                match_count,
+                score,
+            } => {
+                o.set("source", "buffer-contents")?;
+                o.set("number", number)?;
+                o.set("title", title)?;
+                o.set("url", url)?;
+                o.set("snippet", snippet)?;
+                o.set("matchCount", match_count)?;
+                o.set("score", score)?;
             }
         }
         freeze.call::<_, Value>((o.clone(),))?;

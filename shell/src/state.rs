@@ -520,6 +520,11 @@ impl State {
     pub fn host_event(&mut self, line: &str) {
         let ev = match Event::parse(line) {
             Ok(ev) => ev,
+            // C-BUFSEARCH: an unreadable search-result may hold page text: not logged.
+            Err(_) if line.contains("\"search-result\"") => {
+                self.log("host: an unreadable search-result event (not logged)");
+                return;
+            }
             Err(e) => {
                 self.log(&format!("host: {e}"));
                 return;
@@ -546,6 +551,13 @@ impl State {
             }
             Event::FieldWriteResult { tab, id, ok, ref reason } => {
                 self.keys.field_write_result(tab, id, ok, reason);
+                return self.apply_key_effects(0);
+            }
+            // C-BUFSEARCH: one page's answer to `web.buffers.searchContents` (bufsearch.rs).
+            Event::SearchResult {
+                tab, req, matches, total, ..
+            } => {
+                self.keys.search_text_result(tab, req, matches, total);
                 return self.apply_key_effects(0);
             }
             _ => {}
@@ -804,7 +816,8 @@ impl State {
     pub fn send(&mut self, cmd: Command) {
         use std::io::Write;
         if cmd != Command::Quit {
-            self.log(&format!("command: {}", cmd.line().trim_end()));
+            // C-BUFSEARCH: a search-text's query never goes to the log.
+            self.log(&format!("command: {}", cmd.log_line()));
         }
         if let Some(c) = &mut self.control {
             if let Err(e) = c.write_all(cmd.line().as_bytes()) {

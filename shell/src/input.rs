@@ -325,6 +325,18 @@ impl State {
                 }
                 // C-FIELDEDIT: the editor on a thread; its end comes back through the channel.
                 Effect::SpawnEditor { id, argv } => self.keys.field_spawn(id, argv),
+                // C-BUFSEARCH: the per-search timeout (bufsearch.rs).
+                Effect::SearchTimeout { req, ms } => {
+                    let timer = Timer::from_duration(Duration::from_millis(ms));
+                    let armed = self.loop_handle.insert_source(timer, move |_, _, state| {
+                        state.keys.search_text_timeout(req);
+                        state.apply_key_effects(0);
+                        TimeoutAction::Drop
+                    });
+                    if armed.is_err() {
+                        self.keys.search_text_timeout(req);
+                    }
+                }
             }
         }
     }

@@ -286,6 +286,8 @@ pub struct BufferInfo {
     pub crashed: bool,
     /// Notifications that came while it was not shown.
     pub unread: usize,
+    /// C-BUFSEARCH: the host's page (None until `tab-created`); not shown to scripts.
+    pub tab: Option<u64>,
 }
 
 /// Every buffer in `:ls` order (number order). The current buffer's URL and title are in `Keys`
@@ -303,6 +305,7 @@ pub fn infos(b: &Buffers) -> Vec<BufferInfo> {
             loading: x.loading,
             crashed: x.crashed,
             unread: x.unread.len(),
+            tab: x.tab,
         })
         .collect()
 }

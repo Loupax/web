@@ -12,7 +12,8 @@ A host holds **any number of pages** (the shell's buffers, KEYS.md "Buffers"); v
 is v0 plus `new-tab`, `show-tab`, `close-tab`, an optional `tab` on page commands and `req` on
 `tab-created`; every v0 field keeps its meaning. C-POPUPS added `popup-open`, `popup-blocked` and
 `tab-created`'s `opener`/`cause` (compatible additions, still protocol 1); C-FIELDEDIT `field-read`,
-`field-write`, `field-cancel` and their results (also compatible); C-FLOATPAGE `set-visible` (also compatible). (Measured by C4-SPIKE, `notes/C4-SPIKE.md`.)
+`field-write`, `field-cancel` and their results (also compatible); C-FLOATPAGE `set-visible` (also compatible);
+C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4-SPIKE, `notes/C4-SPIKE.md`.)
 
 - **One window per page.** Each page is a browser with its own top-level window, the page only (no
   toolbar, tab strip or menus): CEF 156 cannot put two Chrome-style browsers in one window.
@@ -130,6 +131,7 @@ is v0 plus `new-tab`, `show-tab`, `close-tab`, an optional `tab` on page command
 | `field-read <tab> <id>` | `{"cmd":"field-read","tab":1,"id":1,"max_bytes":4194304}` | C-FIELDEDIT: read the focused text field of the page's focused frame (else its main frame) and keep that element as `id`. Answered by `field-read-result` with the same `id` ("Field edit") |
 | `field-write <tab> <id> <n> chars` | `{"cmd":"field-write","tab":1,"id":1,"text":"..."}` | C-FIELDEDIT: write `text` into field `id` (the element `field-read` kept, in the frame it was read from) and let it go. Answered by `field-write-result`. The text form (the host's log) never holds the text |
 | `field-cancel <tab> <id>` | `{"cmd":"field-cancel","tab":1,"id":1}` | C-FIELDEDIT: let field `id` go without writing. No answer |
+| `search-text <tab\|-> <req> <mode> max <n>` | `{"cmd":"search-text","req":7,"query":"deploy","mode":"literal","max_per_tab":1,"snippet_len":120}`, optional `"tab":4` | C-BUFSEARCH: search the visible text of page `tab`, without `tab` of **every** page (shown or hidden). Each page searched answers with one `search-result` with the same `req` ("Searching page text"). `mode` `literal` (default), `case`, `fuzzy`; `max_per_tab` default 1, at most 100; `snippet_len` default 120, kept within 16-1000. The text form (the host's log) never holds the query |
 | `popup-open <id> <n>` | `{"cmd":"popup-open","tab":1,"popup":7}` | open blocked popup `n` of page `id` ("Popups"); answered by a `tab-created` with `opener` (`cause` `popup-open` or `popup-fresh`); an unknown page or popup (already opened, or forgotten at a new document): `error` |
 | `file-dialog-result <id> <path>...` | `{"cmd":"file-dialog-result","id":3,"paths":["/home/u/a.png"]}` | C-FILEPICK: the answer to a `file-dialog` event; no `paths` (or an empty list) = cancelled. Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
 | `close-all` | `{"cmd":"close-all"}` | C-CLOSE-POLITE: close **every** page politely: each runs its `beforeunload` (CEF `CloseBrowser(false)`), so a page may show its "Leave site?" dialog; a page whose user chooses to stay stays open and the host keeps running normally (`new-tab` etc. still work). `tab-closed` is sent for each page that closes; the host exits after the last one has closed. Sent again, it asks the remaining pages again |
@@ -138,7 +140,8 @@ is v0 plus `new-tab`, `show-tab`, `close-tab`, an optional `tab` on page command
 **`tab` on page commands.** `open`, `back`, `forward`, `reload`, `stop`, `find`, `find-clear`,
 `blur-field`, `focus-field`, `selection`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
 hidden; without it on the shown page. An unknown `tab` is an `error`, except for the field commands
-("Field edit"). `forget-site` and `caret` are host-wide.
+("Field edit"). `forget-site` and `caret` are host-wide. `search-text` without `tab` means every page,
+not the shown one; with an unknown `tab` it is answered `skipped: closed` ("Searching page text").
 
 Commands that need no answer get none; a command the host cannot use (not JSON,
 unknown `cmd`, missing field, zoom out of range) gets an `error` event.
@@ -159,6 +162,7 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 | `selection <tab> <req> <n> chars` | `{"event":"selection","tab":4,"req":7,"text":"..."}` (the text form never holds the text, "Selection (C-YANK)") |
 | `field-read-result <tab> <id> ok <kind> <n> chars`, `field-read-result <tab> <id> failed <reason>` | `{"event":"field-read-result","tab":1,"id":1,"ok":true,"kind":"textarea","text":"..."}`, `{"event":"field-read-result","tab":1,"id":1,"ok":false,"reason":"password"}` (the text form never holds the text, "Field edit") |
 | `field-write-result <tab> <id> ok`, `field-write-result <tab> <id> failed <reason>` | `{"event":"field-write-result","tab":1,"id":1,"ok":true}`, `{"event":"field-write-result","tab":1,"id":1,"ok":false,"reason":"disconnected"}` |
+| `search-result <tab> <req> <n> matches`, `search-result <tab> <req> skipped <reason>` | `{"event":"search-result","tab":4,"req":7,"matches":[{"snippet":"...","score":42}],"total":3}`, `{"event":"search-result","tab":5,"req":7,"matches":[],"total":0,"skipped":"crashed"}` (the text form never holds a snippet, "Searching page text") |
 | `find-result <tab> <id> <i> <n>` | `{"event":"find-result","tab":1,"id":7,"index":2,"count":5}`, optional `"wrapped":true` (only after `screen_top`: no match at or below the top of the screen, `index` is the first match) |
 | `crashed <id>` | `{"event":"crashed","tab":1,"reason":"TS_PROCESS_CRASHED (exit code 139)"}` |
 | `popup-blocked <id> <n> <url>` | `{"event":"popup-blocked","tab":1,"popup":7,"url":"https://idp.example/auth","name":"login","frame":"sub","features":"popup,width=400,height=300"}` |
@@ -308,6 +312,48 @@ additions to protocol 1 (2026-12-04).
 - **Log:** field text is never logged. The host's text form of `field-read-result` shows the length only;
   its log of commands shows `field-write <tab> <id> <n> chars` instead of the line it received. The shell
   logs the same forms.
+
+## Searching page text (C-BUFSEARCH)
+
+`web.buffers.searchContents` (SCRIPTING.md) searches the visible text of every open page: `search-text`
+asks, each page answers with one `search-result` as soon as it is done. The host does the searching, as
+close to the page as it can (web-host-cef: inside the page's renderer), and sends back **only** the
+matching snippets, never a page's text. Compatible additions to protocol 1 (2026-12-04).
+
+- **Which pages:** `tab` names one; without it, every page the host holds, shown or hidden. Each page
+  searched answers exactly once, in any order (a fast page does not wait for a slow one).
+- **Text:** the main frame's visible text (`document.body.innerText`: no `<script>`/`<style>` text, no
+  iframes, no closed shadow DOM), at most **512 KiB** (UTF-8) of it per page, so a huge page cannot stall
+  its renderer. Matching goes line by line (a block element is a line of `innerText`); blank lines are
+  skipped.
+- **`mode`:** `literal`: every whitespace-separated term is a substring of the line, case ignored;
+  `case`: the same, case-sensitive; `fuzzy`: every term matches the line fuzzily (the shell's picker
+  algorithm, smartcase; a line over 512 characters is matched in blocks of 512), so a fuzzy query never
+  matches across a whole page. `score`: 0 in `literal` and `case`, the sum of the terms' fuzzy scores in
+  `fuzzy`. An empty query matches nothing.
+- **Answer:** `matches`: at most `max_per_tab` snippets, `literal`/`case` the first ones in the page's
+  order, `fuzzy` the best first (ties in the page's order). A snippet is up to `snippet_len` characters of
+  the line around its first match (a quarter of them before it), whitespace runs as one space, `…` where
+  it was cut. `total`: how many lines (blocks) matched in all.
+- **Skipped:** a page that could not be searched still answers, at once, with no matches and
+  `skipped`: `crashed` (its renderer died and it has not loaded since), `closed` (an unknown `tab`),
+  `unloaded` (see below). An `about:blank` page answers with no matches (and no `skipped`).
+- **Timeout:** the protocol has none; the shell gives up on the pages that have not answered 500 ms after
+  it asked (`CONTENTS_TIMEOUT_MS`) and drops their late answers, as it drops every answer for a search
+  the script has left (`break`). The host keeps no state per search, so nothing needs cancelling.
+- **Discarded pages (a contract for every host):** web-host-cef never discards or unloads a page
+  (`notes/C4-SPIKE.md`), so every page has a live renderer and is searched live. A host that discards
+  idle pages (a future `web-host-webkit`, E1, or explicit tab hibernation) **must never reload a discarded
+  page just to search it**: it answers `skipped: "unloaded"`, or searches a text snapshot it took right
+  before discarding the page (the same 512 KiB cap and matching).
+- **Not forgeable:** web-host-cef installs `bufsearch.js` in every main frame's main world before any
+  page script; it keeps its own references to the `document.body` and `innerText` getters and returns a
+  function only the renderer holds (`bufsearch.rs`), as `selection.js` does. The matching runs in the
+  renderer process's Rust code. A page can neither see a search nor forge an answer.
+- **Log:** neither the query nor a snippet is ever logged, as for `selection`: the host logs
+  `search-text <tab|-> <req> <mode> max <n>` instead of the line it received and
+  `search-result <tab> <req> <n> matches` (or `skipped <reason>`) for its answer. The shell logs the same
+  forms.
 
 ## forget-site
 

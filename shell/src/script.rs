@@ -743,6 +743,25 @@ impl Scripts {
         }))
     }
 
+    /// C-BUFSEARCH: the open `web.buffers.searchContents` requests (bufsearch.rs).
+    pub fn contents(&self) -> std::cell::RefMut<'_, crate::bufsearch::Searches> {
+        std::cell::RefMut::map(self.search.borrow_mut(), |s| &mut s.contents)
+    }
+
+    /// C-BUFSEARCH: settles a waiting `searchContents` `next()` with `items`, in a budgeted call.
+    pub fn contents_deliver(
+        &mut self,
+        resolve: Persistent<Function<'static>>,
+        items: Vec<crate::script_search::Item>,
+        last: bool,
+    ) -> CallResult {
+        let label = self.fallback.clone();
+        self.call(&label, move |ctx| {
+            let batch = crate::script_search::batch_object(ctx, items, last)?;
+            resolve.restore(ctx)?.call::<_, Value>((batch,)).map(|_| ())
+        })
+    }
+
     /// C-SCRIPT-MAP: whether any NORMAL mapping exists (with none, keys go straight to the bindings).
     pub fn has_maps(&self) -> bool {
         !self.reg.borrow().maps.is_empty()
@@ -1273,6 +1292,11 @@ fn install_web<'js>(
         };
         let r = reg.clone();
         crate::script_search::install(ctx, &obj, source, search, Rc::new(move || r.borrow().buffers.clone()))?;
+        // C-BUFSEARCH: `web.buffers.searchContents(opts)`.
+        if source == crate::script_search::Source::Buffers {
+            let r = reg.clone();
+            crate::bufsearch::install(ctx, &obj, search, Rc::new(move || r.borrow().buffers.clone()))?;
+        }
         freeze.call::<_, Value>((obj.clone(),))?;
         web.set(name, obj)?;
     }
@@ -1733,6 +1757,8 @@ impl Keys {
             }
             work.extend(r.lines);
         }
+        // C-BUFSEARCH: the `search-text` commands the calls queued.
+        self.contents_flush();
         self.script_lines -= 1;
         if self.script_lines == 0 {
             if let Some(s) = self.scripts.as_mut() {

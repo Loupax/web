@@ -114,7 +114,10 @@ visited, with visit counts and times, can now leave the same way.) The confineme
 stops a script from reading arbitrary files through `import`; it does not make a module safe.
 (2026-12-04, C-FIELDEDIT: `web.settings.editor` names a program that `:fieldEdit` runs as you, so a
 script can make web run any executable with arguments of its choosing, once the user presses `<C-e>` in a
-field or runs `:fieldEdit`; it also sees the field's text in that program.)
+field or runs `:fieldEdit`; it also sees the field's text in that program.) (2026-12-04, C-BUFSEARCH:
+`web.buffers.searchContents()` searches the visible text of every open page, hidden ones included: a script
+can now read what your open pages say (a mail, a private document), a snippet at a time, and send it out
+the same way.)
 
 ## API (2026-11-24, user)
 
@@ -509,6 +512,58 @@ web.command("Go", async (args) => {
 ```
 
 `web.buffers.list()` is unchanged.
+
+### Searching page text: `web.buffers.searchContents(opts)` (2026-12-04, user; C-BUFSEARCH)
+
+Searches the visible text of every open buffer's page, live, and streams back the matching snippets:
+a Telescope-style picker can match open buffers by what their pages say. Same iterator, `break` and
+`:source` behaviour as `.search()` above.
+
+```js
+for await (const hit of web.buffers.searchContents({ query: "deploy", maxPerBuffer: 1 })) {
+  // hit = { source: "buffer-contents", number, title, url, snippet, matchCount, score }
+}
+```
+
+`opts` is a plain object; an unknown key or a bad value throws a `TypeError` at the call
+(`web.buffers.searchContents: unknown option "q" (known: query, searchMode, maxPerBuffer, limit)`).
+
+| option | |
+|---|---|
+| `query` | string, **required**. Shorter than 2 characters (`CONTENTS_MIN_QUERY`, spaces around it not counted): nothing, at once, nothing asked |
+| `searchMode` | `"literal"` (default), `"case"` or `"fuzzy"` |
+| `maxPerBuffer` | positive integer, default 1: at most this many snippets per buffer (1 keeps a unified `<Leader><Leader>` list clean; 5-20 make a `live_grep`-style picker). The engine host caps it at 100 |
+| `limit` | positive integer, optional: at most this many items in all; the search ends there |
+
+- Matching is per **line** of the page's text (`innerText`: a block element is a line): `"literal"`:
+  every whitespace-separated term is a substring of the line, case ignored; `"case"`: the same,
+  case-sensitive; `"fuzzy"`: every term matches the line fuzzily (the pickers' match, smartcase; long lines
+  in blocks of 512 characters), never across the whole page.
+- Item: a frozen plain object. `number`, `title`, `url`: the buffer as at the first `next()`. `snippet`: up
+  to 120 characters (`CONTENTS_SNIPPET_LEN`) of the matching line around the match, whitespace collapsed,
+  `…` where cut. `matchCount`: how many lines of that page matched (also beyond `maxPerBuffer`). `score`: 0
+  in `"literal"`/`"case"`, the fuzzy score in `"fuzzy"`. A buffer's snippets come in its page's order
+  (`"fuzzy"`: best first).
+- **Streaming:** the buffers answer one by one, each as soon as its page is searched (the hidden ones
+  too); items come in that order, not ranked across buffers. A page that has not answered 500 ms
+  (`CONTENTS_TIMEOUT_MS`) after the search started is left out, so one hung or throttled page never stalls
+  the loop. Crashed and `about:blank` pages give nothing. A buffer whose page has not been created yet,
+  and a buffer opened after the first `next()`, are not searched.
+- **What is searched:** each page's main frame, its visible text only (no `<script>`/`<style>`, no
+  iframes, no closed shadow DOM), at most 512 KiB of it. The engine host searches inside the page's
+  renderer; only the matching snippets reach the shell, never a page's text. Neither the query nor a
+  snippet goes to web's log (PROTOCOL.md "Searching page text").
+
+```js
+// :Grep WORDS: every buffer that mentions them, with where.
+web.command("Grep", async (args) => {
+  const lines = [];
+  for await (const h of web.buffers.searchContents({ query: args.join(" "), maxPerBuffer: 3 })) {
+    lines.push(`[${h.number}] ${h.title}: ${h.snippet}`);
+  }
+  web.cmd("echo " + (lines.join(" | ") || "no match"));
+});
+```
 
 ### Text buffers and floating windows (2026-12-04, user; C-FLOATWIN)
 

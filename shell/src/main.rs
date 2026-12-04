@@ -8,6 +8,7 @@
 mod args;
 mod bookmarks;
 mod buffers;
+mod bufsearch;
 mod clipboard;
 mod cmdhist;
 mod completion;

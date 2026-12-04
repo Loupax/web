@@ -2,6 +2,27 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-04 Searching the text of open buffers (C-BUFSEARCH)
+
+Issue #805 (planning session, 2026-12-04): "Expose an async streaming API (`web.buffers.searchContents`) to
+search the visible text of all open buffers live on demand—searching inside the engine host and streaming
+back only matching snippets—so Telescope-style pickers can match open buffers by page contents." The
+user's decisions, quoted from the issue:
+
+- **Configurable `searchMode`**: "expose `{ searchMode: "literal" | "case" | "fuzzy" }`, defaulting to
+  `"literal"`, so fuzzy content search can also be experimented with."
+- **Engine-neutrality & tab discarding note**: "`web-host-cef` does not discard idle tabs
+  (`web/notes/C4-SPIKE.md`), so live on-demand querying works for all open tabs today—but future engine
+  hosts (or explicit tab hibernation) may unload idle tabs, and the protocol/behaviour must account for that
+  cleanly." And: "A future engine host that discards/unloads idle tabs must **never** silently reload a
+  discarded tab just to search it; it should either report the tab as skipped (`skipped: "unloaded"`) or
+  answer from a text snapshot captured right before discarding." (PROTOCOL.md "Searching page text".)
+- **Privacy in logs**: "following `selection`'s rule (`PROTOCOL.md` "Selection"), text logs record
+  `search-result <tab> <req> <n> matches` only—**never** the snippet text or query contents—so private page
+  content never enters the session journal."
+- **Out of scope**: "Searching inside iframes or closed shadow DOM", "A `:find <query>` command to jump to
+  the matched snippet on selection", "Eagerly caching page text on `load end`."
+
 ## 2026-12-04 focusExisting for gesture popups: gate on the disposition (C-FOCUSEXISTING-POPUP)
 
 Issue #797. Slack opens links with `window.open`, so `web.buffers.focusExisting` (C-FOCUSEXISTING) never saw

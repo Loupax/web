@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>bufsearch</title>
+<style>
+  /* C-BUFSEARCH live check (c_bufsearch_live.py): ?p=a|b|big. A style's text is never searched: deploynoise */
+  html, body { margin: 0; font: 20px sans-serif; }
+</style>
+<body>
+<script>
+  // A script's text is never searched either: deploynoise.
+  const p = new URLSearchParams(location.search).get('p') || 'a';
+  const lines = {
+    a: ['Deploy notes', 'Run the deploy script on Friday.', 'zebrasecret alpha', 'Nothing else here.'],
+    b: ['DEPLOY freeze starts Monday', 'zebrasecret beta', 'Lunch at noon.'],
+  };
+  if (p === 'big') {
+    // More than 512 KiB of text: a match before the cap is found, one after it is not.
+    const filler = 'filler text that matches nothing at all, padding the page out\n'.repeat(9000);
+    document.body.innerText = 'needle early\n' + filler + 'needle late';
+  } else {
+    for (const l of lines[p]) {
+      const d = document.createElement('div');
+      d.textContent = l;
+      document.body.appendChild(d);
+    }
+  }
+  const show = () => { document.title = 'bufsearch ' + p + ' ' + document.visibilityState; };
+  show();
+  document.addEventListener('visibilitychange', show);
+</script>
+</body>

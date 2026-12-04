@@ -139,6 +139,18 @@ pub enum Event {
         #[serde(default)]
         reason: String,
     },
+    /// C-BUFSEARCH: page `tab`'s answer to `search-text` `req`: its best snippets and how many
+    /// lines matched, or why it was not searched (`skipped`). Never logged as is (`log_text`).
+    SearchResult {
+        tab: u64,
+        req: u64,
+        #[serde(default)]
+        matches: Vec<SearchMatch>,
+        #[serde(default)]
+        total: u32,
+        #[serde(default)]
+        skipped: Option<String>,
+    },
     /// C-BELL: page `tab` showed a Web Notification (lengths capped and rate-limited by the host).
     Notify {
         tab: u64,
@@ -203,6 +215,14 @@ impl Event {
             _ => None,
         }
     }
+}
+
+/// C-BUFSEARCH: one matching snippet of a page's text (`search-result`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SearchMatch {
+    pub snippet: String,
+    #[serde(default)]
+    pub score: i32,
 }
 
 /// C-FILEPICK: what a file chooser asks for.
@@ -314,6 +334,16 @@ pub enum Command {
     FieldCancel {
         id: u64,
     },
+    /// C-BUFSEARCH: search every page's visible text (`web.buffers.searchContents`); each page
+    /// answers with one `search-result` with the same `req`. Never logged as is (`log_line`).
+    SearchText {
+        req: u64,
+        query: String,
+        /// `literal`, `case` or `fuzzy`.
+        mode: String,
+        max_per_tab: u32,
+        snippet_len: u32,
+    },
     /// C-CLOSE-POLITE: close every page politely (each page may ask with `beforeunload`; a page
     /// whose user stays stays open); the host exits after the last one has closed.
     CloseAll,
@@ -367,7 +397,21 @@ impl Command {
     pub fn log_line_for(&self, tab: u64) -> String {
         match self {
             Command::FieldWrite { id, text } => format!("field-write {tab} {id} {} chars", text.chars().count()),
+            Command::SearchText {
+                req, mode, max_per_tab, ..
+            } => format!("search-text {tab} {req} {mode} max {max_per_tab}"),
             _ => self.line_for(tab).trim_end().to_string(),
+        }
+    }
+
+    /// C-BUFSEARCH: `line` as the log shows it: a `search-text`'s query never goes to the log.
+    pub fn log_line(&self) -> String {
+        match self {
+            Command::SearchText {
+                req, mode, max_per_tab, ..
+            } => format!("search-text - {req} {mode} max {max_per_tab}"),
+            Command::FieldWrite { id, text } => format!("field-write - {id} {} chars", text.chars().count()),
+            _ => self.line().trim_end().to_string(),
         }
     }
 }
@@ -387,6 +431,14 @@ impl Event {
                 ..
             } => Some(format!("field-read-result {tab} {id} ok {kind} {} chars", text.chars().count())),
             Event::FieldReadResult { tab, id, reason, .. } => Some(format!("field-read-result {tab} {id} failed {reason}")),
+            // C-BUFSEARCH: the number of matches, never a snippet.
+            Event::SearchResult {
+                tab,
+                req,
+                skipped: Some(why),
+                ..
+            } => Some(format!("search-result {tab} {req} skipped {why}")),
+            Event::SearchResult { tab, req, matches, .. } => Some(format!("search-result {tab} {req} {} matches", matches.len())),
             _ => None,
         }
     }

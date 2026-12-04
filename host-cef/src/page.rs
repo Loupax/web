@@ -530,6 +530,7 @@ wrap_client! {
             if crate::notify::handle_message(page_of(&browser), msg) || crate::field::result_message(page_of(&browser), msg)
                 || crate::selection::result_message(page_of(&browser), msg)
                 || crate::field_edit::result_message(page_of(&browser), msg)
+                || crate::bufsearch::result_message(page_of(&browser), msg)
             {
                 return 1;
             }
@@ -913,6 +914,7 @@ wrap_life_span_handler! {
             crate::notify::forget_tab(id);
             crate::filedialog::page_closed(id);
             crate::field_edit::forget_tab(id);
+            crate::bufsearch::forget_tab(id);
             emit(Event::TabClosed { tab: id });
             // The last page gone ends the host only on `quit` (or standalone, when its window was
             // closed): the shell opens a new page before it closes its last one (PROTOCOL.md).
@@ -977,6 +979,8 @@ wrap_load_handler! {
             if !is_main(&frame) {
                 return;
             }
+            // C-BUFSEARCH: a new load has a renderer again.
+            crate::bufsearch::set_crashed(id, false);
             // TransitionType wraps a #[repr(u32)] enum that really is a bit set
             // (source | qualifier flags): read the raw value.
             let raw: u32 = unsafe { std::mem::transmute_copy(&transition_type) };
@@ -1134,6 +1138,7 @@ wrap_request_handler! {
                 p.addr_pending = false;
                 p.editable = false;
             });
+            crate::bufsearch::set_crashed(id, true);
             emit(Event::Crashed { tab: id, reason });
         }
     }
@@ -1487,6 +1492,20 @@ pub fn run_command(line: &str) {
             return;
         }
         Command::FileDialogResult { id, paths } => return crate::filedialog::answer(id, &paths),
+        // C-BUFSEARCH: page `tab`, else every page (hidden ones too); each answers once.
+        Command::SearchText {
+            req,
+            query,
+            mode,
+            max_per_tab,
+            snippet_len,
+        } => {
+            let pages = with_pages(|ps| match tab {
+                Some(t) => vec![(t, ps.pages.get(&t).and_then(|p| p.browser.clone()))],
+                None => ps.pages.iter().map(|(t, p)| (*t, p.browser.clone())).collect(),
+            });
+            return crate::bufsearch::start(req, &query, mode, max_per_tab, snippet_len, pages);
+        }
         Command::NewTab { req, .. } if with_pages(|ps| ps.quitting) => {
             // A browser created while CEF shuts down crashes the host (seen live by C4).
             return emit(Event::Error {
@@ -1639,7 +1658,8 @@ pub fn run_command(line: &str) {
         | Command::SetVisible { .. }
         | Command::CloseTab { .. }
         | Command::PopupOpen { .. }
-        | Command::FileDialogResult { .. } => unreachable!(),
+        | Command::FileDialogResult { .. }
+        | Command::SearchText { .. } => unreachable!(),
     }
 }
 

@@ -125,6 +125,19 @@ pub enum Command {
     FieldCancel {
         id: u64,
     },
+    /// C-BUFSEARCH: search the visible text of page `tab` (no `tab`: of every page) for `query`.
+    /// Each page searched answers with one `search-result` with the same `req`. Neither the query
+    /// nor any snippet is ever logged.
+    SearchText {
+        req: u64,
+        query: String,
+        #[serde(default)]
+        mode: SearchMode,
+        #[serde(default = "one")]
+        max_per_tab: u32,
+        #[serde(default = "snippet_len_default")]
+        snippet_len: u32,
+    },
     /// C-CLOSE-POLITE: closes every page politely (each runs `beforeunload`; a page whose user
     /// chose to stay stays open); the host exits once the last page has closed.
     CloseAll,
@@ -137,6 +150,53 @@ pub enum Command {
         #[serde(default)]
         paths: Vec<String>,
     },
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn snippet_len_default() -> u32 {
+    120
+}
+
+/// C-BUFSEARCH: how `search-text` matches (PROTOCOL.md "Searching page text").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SearchMode {
+    /// Every whitespace-separated term is a substring of the line, case ignored.
+    #[default]
+    Literal,
+    /// The same, case-sensitive.
+    Case,
+    /// Every term matches the line fuzzily (the pickers' algorithm, smartcase).
+    Fuzzy,
+}
+
+impl SearchMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            SearchMode::Literal => "literal",
+            SearchMode::Case => "case",
+            SearchMode::Fuzzy => "fuzzy",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<SearchMode> {
+        match s {
+            "literal" => Some(SearchMode::Literal),
+            "case" => Some(SearchMode::Case),
+            "fuzzy" => Some(SearchMode::Fuzzy),
+            _ => None,
+        }
+    }
+}
+
+/// C-BUFSEARCH: one matching snippet of a page's text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchMatch {
+    pub snippet: String,
+    pub score: i32,
 }
 
 /// C-FILEPICK: what a file chooser asks for (CEF's `cef_file_dialog_mode_t`).
@@ -382,6 +442,17 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },
+    /// C-BUFSEARCH: page `tab`'s answer to `search-text` `req`: its best snippets and how many
+    /// lines matched (`total`), or why it was not searched (`skipped`: `crashed`, `closed`;
+    /// `unloaded` for hosts that discard pages). Its text form holds neither snippet nor query.
+    SearchResult {
+        tab: TabId,
+        req: u64,
+        matches: Vec<SearchMatch>,
+        total: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skipped: Option<String>,
+    },
     /// `index`: 1-based active match (0 when there is none), `count`: matches.
     FindResult {
         tab: TabId,
@@ -496,8 +567,19 @@ pub fn command_log_text(line: &str) -> String {
             let tab = tab.map(|t| t.to_string()).unwrap_or_else(|| "-".into());
             format!("field-write {tab} {id} {} chars", text.chars().count())
         }
+        // C-BUFSEARCH: the query never goes to the log.
+        Ok((
+            Command::SearchText {
+                req, mode, max_per_tab, ..
+            },
+            tab,
+        )) => {
+            let tab = tab.map(|t| t.to_string()).unwrap_or_else(|| "-".into());
+            format!("search-text {tab} {req} {} max {max_per_tab}", mode.name())
+        }
         // A line that is no command but mentions field-write may hold a field's text: not logged.
         Err(_) if line.contains("field-write") => "(an unreadable field-write line, not logged)".to_string(),
+        Err(_) if line.contains("search-text") => "(an unreadable search-text line, not logged)".to_string(),
         _ => line.to_string(),
     }
 }
@@ -584,6 +666,14 @@ pub fn event_text(ev: &Event) -> String {
         Event::FieldWriteResult { tab, id, reason, .. } => {
             format!("field-write-result {tab} {id} failed {}", reason.as_deref().unwrap_or(""))
         }
+        // C-BUFSEARCH: the number of matches only, never a snippet.
+        Event::SearchResult {
+            tab,
+            req,
+            skipped: Some(why),
+            ..
+        } => format!("search-result {tab} {req} skipped {why}"),
+        Event::SearchResult { tab, req, matches, .. } => format!("search-result {tab} {req} {} matches", matches.len()),
         Event::FindResult { tab, id, index, count, .. } => format!("find-result {tab} {id} {index} {count}"),
         Event::Crashed { tab, reason } => format!("crashed {tab} ({reason})"),
         Event::Forgot { site, result, failed, .. } => match result {
@@ -1806,5 +1896,120 @@ mod tests {
         assert!(!command_log_text(broken).contains("hunter2"));
         let other = r#"{"cmd":"field-read","tab":1,"id":1,"max_bytes":10}"#;
         assert_eq!(command_log_text(other), other);
+    }
+
+    #[test]
+    fn search_text_command_and_result() {
+        let line = r#"{"cmd":"search-text","req":7,"query":"deploy","mode":"literal","max_per_tab":1,"snippet_len":120}"#;
+        let want = Command::SearchText {
+            req: 7,
+            query: "deploy".into(),
+            mode: SearchMode::Literal,
+            max_per_tab: 1,
+            snippet_len: 120,
+        };
+        assert_eq!(parse_command_tab(line).unwrap(), (want.clone(), None));
+        // Defaults: literal, 1 per page, 120 characters; one page with `tab`.
+        assert_eq!(
+            parse_command_tab(r#"{"cmd":"search-text","tab":4,"req":7,"query":"deploy"}"#).unwrap(),
+            (want.clone(), Some(4))
+        );
+        let fuzzy = r#"{"cmd":"search-text","req":8,"query":"dply","mode":"fuzzy","max_per_tab":20,"snippet_len":80}"#;
+        assert_eq!(
+            parse_command(fuzzy).unwrap(),
+            Command::SearchText {
+                req: 8,
+                query: "dply".into(),
+                mode: SearchMode::Fuzzy,
+                max_per_tab: 20,
+                snippet_len: 80,
+            }
+        );
+        assert!(matches!(
+            parse_command(r#"{"cmd":"search-text","req":1,"query":"x","mode":"case"}"#).unwrap(),
+            Command::SearchText {
+                mode: SearchMode::Case,
+                ..
+            }
+        ));
+        for bad in [
+            r#"{"cmd":"search-text","req":1}"#,
+            r#"{"cmd":"search-text","query":"x"}"#,
+            r#"{"cmd":"search-text","req":1,"query":"x","mode":"regex"}"#,
+            r#"{"cmd":"search-text","req":1,"query":"x","max_per_tab":-1}"#,
+        ] {
+            assert!(parse_command(bad).is_err(), "{bad:?} parsed");
+        }
+        let again = serde_json::to_string(&want).unwrap();
+        assert_eq!(parse_command(&again).unwrap(), want);
+
+        let found = Event::SearchResult {
+            tab: 4,
+            req: 7,
+            matches: vec![SearchMatch {
+                snippet: "run the deploy".into(),
+                score: 42,
+            }],
+            total: 3,
+            skipped: None,
+        };
+        assert_eq!(
+            encode_event(&found),
+            r#"{"event":"search-result","tab":4,"req":7,"matches":[{"snippet":"run the deploy","score":42}],"total":3}"#
+        );
+        let skipped = Event::SearchResult {
+            tab: 5,
+            req: 7,
+            matches: vec![],
+            total: 0,
+            skipped: Some("crashed".into()),
+        };
+        assert_eq!(
+            encode_event(&skipped),
+            r#"{"event":"search-result","tab":5,"req":7,"matches":[],"total":0,"skipped":"crashed"}"#
+        );
+        for ev in [&found, &skipped] {
+            let back: Event = serde_json::from_str(&encode_event(ev)).unwrap();
+            assert_eq!(&back, ev);
+        }
+    }
+
+    #[test]
+    fn search_logs_never_hold_the_query_or_a_snippet() {
+        let found = Event::SearchResult {
+            tab: 4,
+            req: 7,
+            matches: vec![
+                SearchMatch {
+                    snippet: "hunter2 deploy".into(),
+                    score: 0,
+                },
+                SearchMatch {
+                    snippet: "secret deploy".into(),
+                    score: 0,
+                },
+            ],
+            total: 9,
+            skipped: None,
+        };
+        let t = event_text(&found);
+        assert_eq!(t, "search-result 4 7 2 matches");
+        assert!(!t.contains("hunter2") && !t.contains("deploy"));
+        let skipped = Event::SearchResult {
+            tab: 5,
+            req: 7,
+            matches: vec![],
+            total: 0,
+            skipped: Some("crashed".into()),
+        };
+        assert_eq!(event_text(&skipped), "search-result 5 7 skipped crashed");
+        let line = r#"{"cmd":"search-text","req":7,"query":"my secret words","mode":"fuzzy","max_per_tab":5,"snippet_len":120}"#;
+        let t = command_log_text(line);
+        assert_eq!(t, "search-text - 7 fuzzy max 5");
+        assert!(!t.contains("secret"));
+        let line = r#"{"cmd":"search-text","tab":3,"req":8,"query":"my secret words"}"#;
+        assert_eq!(command_log_text(line), "search-text 3 8 literal max 1");
+        let broken = r#"{"cmd":"search-text","req":7,"query":"my secret"#;
+        assert!(!command_log_text(broken).contains("secret"));
     }
 }

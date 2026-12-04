@@ -100,6 +100,7 @@ fn info(num: u32) -> BufferInfo {
         loading: false,
         crashed: false,
         unread: 0,
+        tab: None,
     }
 }
 

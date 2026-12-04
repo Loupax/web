@@ -40,6 +40,7 @@ macro_rules! trace {
 }
 static TRACE: OnceLock<bool> = OnceLock::new();
 
+mod bufsearch;
 mod control;
 mod download;
 mod field;

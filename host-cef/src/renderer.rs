@@ -5,7 +5,8 @@
 //! `target=_blank` link (C-FOCUSEXISTING, `BLANK_MSG`, `blank-link`); so does a page's notification
 //! (C-BELL, notify.rs). `on_context_created` is where every injected script starts. C-AUTOFOCUS
 //! (field.rs) also answers the browser's `web-host.field` messages here, C-YANK (selection.rs)
-//! its `web-host.selection` messages, and C-FIELDEDIT (field_edit.rs) its `web-host.field-edit` ones.
+//! its `web-host.selection` messages, C-FIELDEDIT (field_edit.rs) its `web-host.field-edit` ones,
+//! and C-BUFSEARCH (bufsearch.rs) its `web-host.bufsearch` ones.
 
 use cef::*;
 
@@ -117,6 +118,11 @@ wrap_render_process_handler! {
             if let Some(f) = &frame {
                 crate::field_edit::install(f, context);
             }
+            // 8. C-BUFSEARCH: bufsearch.js, main frames only (no listener; bufsearch.rs keeps the
+            //    function `search-text` reads the page's text with).
+            if let Some(f) = &frame {
+                crate::bufsearch::install(f, context);
+            }
         }
 
         fn on_context_released(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
@@ -124,6 +130,7 @@ wrap_render_process_handler! {
                 crate::field::released(context);
                 crate::selection::released(context);
                 crate::field_edit::released(context);
+                crate::bufsearch::released(context);
             }
         }
 
@@ -137,7 +144,8 @@ wrap_render_process_handler! {
             let (Some(m), mut frame) = (message, frame) else { return 0 };
             (crate::field::renderer_message(frame.as_deref_mut(), m)
                 || crate::selection::renderer_message(frame.as_deref_mut(), m)
-                || crate::field_edit::renderer_message(frame, m)) as i32
+                || crate::field_edit::renderer_message(frame.as_deref_mut(), m)
+                || crate::bufsearch::renderer_message(frame, m)) as i32
         }
 
         fn on_focused_node_changed(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, node: Option<&mut Domnode>) {

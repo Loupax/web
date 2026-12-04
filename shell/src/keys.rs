@@ -590,6 +590,9 @@ pub enum Effect {
     /// C-FIELDEDIT: run the editor (`argv`, the temp file in it) for `:fieldEdit` session `id`; its
     /// exit comes back as `Keys::field_editor_exited` (field_edit.rs).
     SpawnEditor { id: u64, argv: Vec<String> },
+    /// C-BUFSEARCH: after `ms`, end `web.buffers.searchContents` request `req` (the pages that have
+    /// not answered are done); `Keys::search_text_timeout` (bufsearch.rs).
+    SearchTimeout { req: u64, ms: u64 },
 }
 
 /// C-INPUTMAP: the modifiers a key press was typed with (`Effect::KeyDownMods`).

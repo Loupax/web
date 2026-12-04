@@ -385,6 +385,14 @@ pub const SCRIPT_MODULE_MAX: u64 = 1024 * 1024;
 /// C-SEARCH-API: `web.*.search` hands a script this many items per event-loop turn (one batch from the
 /// worker per `next()` that finds the iterator's buffer empty).
 pub const SEARCH_BATCH: usize = 128;
+/// C-BUFSEARCH: `web.buffers.searchContents` gives up on the pages that have not answered this many
+/// milliseconds after it asked (a slow or throttled renderer never stalls the stream).
+pub const CONTENTS_TIMEOUT_MS: u64 = 500;
+/// C-BUFSEARCH: a query shorter than this many characters (spaces around it not counted) yields
+/// nothing, without asking the host.
+pub const CONTENTS_MIN_QUERY: usize = 2;
+/// C-BUFSEARCH: a snippet's length in characters (`search-text`'s `snippet_len`).
+pub const CONTENTS_SNIPPET_LEN: u32 = 120;
 /// C-SCRIPT-MAP: while the keys typed in NORMAL are the start of a longer `web.map` mapping, the shell
 /// waits `web.settings.mapTimeout` milliseconds for the next key (vim's `timeoutlen`); then the keys are
 /// handled as without the mapping (or a shorter mapping they complete runs). With no mapping sharing a
