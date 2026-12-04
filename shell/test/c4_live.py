@@ -377,7 +377,7 @@ def main():
             code = proc.wait(timeout=30)
             if code != 0:
                 raise Fail(f"web exited {code}")
-            log.wait(r"quit: closing 4 page\(s\)", k, 5)
+            log.wait(r"close-all: asking 4 page\(s\) to close", k, 5)
             closed = [l for l in log.lines[k:] if 'host event: {"event":"tab-closed"' in l]
             if len(closed) != 4:
                 raise Fail(f"tab-closed events: {closed}")
