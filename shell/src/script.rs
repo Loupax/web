@@ -498,6 +498,8 @@ pub struct Scripts {
     overflow: bool,
     /// C-SEARCH-API: the open `web.*.search` streams (`script_search.rs`).
     search: Rc<RefCell<crate::script_search::Streams>>,
+    /// C-FLOATWIN: the callbacks of the text buffers and floating windows (`float.rs`).
+    float_cbs: Rc<RefCell<crate::float::Callbacks>>,
     ctx: Context,
     rt: Runtime,
 }
@@ -521,6 +523,7 @@ impl Drop for Scripts {
         r.maps.clear();
         r.pick_maps.clear();
         r.input_maps.clear();
+        self.float_cbs.borrow_mut().clear();
     }
 }
 
@@ -532,8 +535,8 @@ pub fn valid_command_name(name: &str) -> bool {
 
 impl Scripts {
     /// A runtime with `web` installed and nothing else beyond the language itself; its imports
-    /// come from `dirs` only.
-    pub fn new(budget: Duration, dirs: ModuleDirs) -> Result<Scripts, String> {
+    /// come from `dirs` only. C-FLOATWIN: `floats` is the shell's (`Keys::floats`).
+    pub fn new(budget: Duration, dirs: ModuleDirs, floats: Rc<RefCell<crate::float::Floats>>) -> Result<Scripts, String> {
         let rt = Runtime::new().map_err(|e| format!("script runtime: {e}"))?;
         let dirs = Rc::new(dirs);
         rt.set_loader(WebModules(dirs.clone()), WebModules(dirs));
@@ -568,7 +571,8 @@ impl Scripts {
         }
         let reg: Rc<RefCell<Registry>> = Rc::default();
         let search: Rc<RefCell<crate::script_search::Streams>> = Rc::default();
-        ctx.with(|ctx| install_web(&ctx, &reg, &search))
+        let float_cbs: Rc<RefCell<crate::float::Callbacks>> = Rc::default();
+        ctx.with(|ctx| install_web(&ctx, &reg, &search, (&floats, &float_cbs)))
             .map_err(|e| format!("script setup: {e}"))?;
         Ok(Scripts {
             reg,
@@ -587,6 +591,7 @@ impl Scripts {
             depth: 0,
             overflow: false,
             search,
+            float_cbs,
             ctx,
             rt,
         })
@@ -773,6 +778,29 @@ impl Scripts {
             o.set("message", message)?;
             resolve.restore(ctx)?.call::<_, Value>((o,)).map(|_| ())
         })
+    }
+
+    /// C-FLOATWIN: the text buffers' and floating windows' callbacks.
+    pub(crate) fn float_callbacks(&self) -> &Rc<RefCell<crate::float::Callbacks>> {
+        &self.float_cbs
+    }
+
+    /// C-FLOATWIN: calls a buffer's or window's callback with `arg` (a key, the prompt's text) or nothing;
+    /// true when it returned exactly `true` (an `onKey` that took the key).
+    pub fn call_float(&mut self, f: Persistent<Function<'static>>, arg: Option<String>) -> (bool, CallResult) {
+        let label = self.fallback.clone();
+        let taken = Rc::new(Cell::new(false));
+        let t = taken.clone();
+        let r = self.call(&label, move |ctx| {
+            let f = f.restore(ctx)?;
+            let v: Value = match arg {
+                Some(a) => f.call((a,))?,
+                None => f.call(())?,
+            };
+            t.set(v.as_bool() == Some(true));
+            Ok(())
+        });
+        (taken.get() && r.error.is_none(), r)
     }
 
     /// The `ready` handlers in order (the event fires once: later calls give nothing).
@@ -996,10 +1024,13 @@ fn web_map<'js>(
 }
 
 /// `web` and its functions on the global object.
+type FloatShared<'a> = (&'a Rc<RefCell<crate::float::Floats>>, &'a Rc<RefCell<crate::float::Callbacks>>);
+
 fn install_web<'js>(
     ctx: &Ctx<'js>,
     reg: &Rc<RefCell<Registry>>,
     search: &Rc<RefCell<crate::script_search::Streams>>,
+    floats: FloatShared,
 ) -> rquickjs::Result<()> {
     let web = Object::new(ctx.clone())?;
     let r = reg.clone();
@@ -1130,6 +1161,8 @@ fn install_web<'js>(
                 Ok(arr)
             })?;
             obj.set("list", list)?;
+            // C-FLOATWIN: `web.buffers.create`, scratch text buffers (`float.rs`).
+            crate::float::install_create(ctx, &obj, floats.0, floats.1)?;
         }
         // C-SEARCH-API: `web.<name>.search(opts?)`.
         let source = match name {
@@ -1167,6 +1200,8 @@ fn install_web<'js>(
         freeze.call::<_, Value>((obj.clone(),))?;
         web.set("settings", obj)?;
     }
+    // C-FLOATWIN: `web.win`, floating windows (`float.rs`).
+    crate::float::install_win(ctx, &web, floats.0, floats.1)?;
     // Nothing else: `web` itself is frozen so a script cannot mistake an addition for an API.
     freeze.call::<_, Value>((web.clone(),))?;
     // C-SCRIPT-URL: the same object is `web:api`'s default export, whatever happens to the global.
@@ -1325,7 +1360,7 @@ impl Keys {
     /// imports come from `dirs` if there is none yet. False when it failed.
     fn run_init(&mut self, name: &str, label: &str, dirs: ModuleDirs, source: &str, budget: Duration) -> bool {
         if self.scripts.is_none() {
-            match Scripts::new(budget, dirs) {
+            match Scripts::new(budget, dirs, self.floats.clone()) {
                 Ok(mut s) => {
                     s.search_env(self.state_dir(), self.search_sink.clone());
                     self.scripts = Some(s);
@@ -1367,6 +1402,8 @@ impl Keys {
         let budget = self.script_budget;
         // No runtime (no file at start): `ready` is long past, never fire it for a late file.
         let ready_fired = self.scripts.as_ref().is_none_or(|s| s.ready_fired);
+        // C-FLOATWIN: the scripts' text buffers and floating windows go with them (no onClose).
+        self.floats.borrow_mut().close_script_owned();
         self.scripts = None;
         // Keys waiting for a mapping are matched again against the new mappings (the loop that
         // called us may still be draining them); with none waiting, no timer is left running.
@@ -1463,6 +1500,8 @@ impl Keys {
             self.script_error(e);
         }
         self.run_script_lines(r.lines);
+        // C-FLOATWIN: the onClose of windows the call closed, and the mode a focused window wants.
+        self.float_sync();
     }
 
     /// `web.cmd`'s lines, each as typed after `:` (a chain past the depth limit drops the rest).

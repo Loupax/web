@@ -281,6 +281,17 @@ pub const PICKER_SEL_BG: (u8, u8, u8) = (60, 72, 96);
 /// The source's name in the header, RGB.
 pub const PICKER_HEADER_FG: (u8, u8, u8) = (225, 225, 225);
 
+// ---------- floating windows (C-FLOATWIN, SCRIPTING.md "Floating windows") ----------
+// A floating window's rows are PICKER_ROW_H tall, on PICKER_BG, the selected row on PICKER_SEL_BG.
+
+/// The border of the focused floating window, RGB (the others get GHOST_FG).
+pub const FLOAT_BORDER_FOCUSED: (u8, u8, u8) = (120, 200, 255);
+/// At most this many text buffers and floating windows exist at once (`web.buffers.create`, `web.win.open`).
+pub const FLOAT_MAX_BUFFERS: usize = 256;
+pub const FLOAT_MAX_WINDOWS: usize = 64;
+/// At most this many lines in one text buffer (a script's loop must not grow the shell's memory forever).
+pub const FLOAT_MAX_LINES: usize = 100_000;
+
 // ---------- command line and completion ----------
 
 /// Arguments `:refresh` completes (`hard` bypasses the cache).

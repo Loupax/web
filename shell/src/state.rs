@@ -132,6 +132,8 @@ pub struct State {
     pub bar: crate::statusbar::Bar,
     /// The picker's pixels (C-PICK).
     pub pick_overlay: crate::picker::Overlay,
+    /// The floating windows' pixels (C-FLOATWIN).
+    pub float_overlays: crate::float::Overlays,
     /// T66: a mouse button whose press closed the picker over its list: neither it nor its
     /// release reaches the page.
     pub swallowed_button: Option<u32>,
@@ -186,9 +188,9 @@ impl State {
                 } else {
                     String::new()
                 };
-                format!("{p}{text}|{}{}{sel}{msg}", v.ghost, self.keys.pick_log())
+                format!("{p}{text}|{}{}{sel}{msg}{}", v.ghost, self.keys.pick_log(), self.keys.float_log())
             }
-            None => format!("{} | {}{}", v.mode, v.message, self.keys.pick_log()),
+            None => format!("{} | {}{}{}", v.mode, v.message, self.keys.pick_log(), self.keys.float_log()),
         };
         // C4: the URL part (with the buffer number) on a line of its own, when it changes.
         let full = format!("{desc}\n{}", v.url);

@@ -177,7 +177,10 @@ web.command("K", () => {
     );
     assert_eq!(k.message, "", "{:?}", logs(&k));
     type_line(&mut k, "K");
-    assert_eq!(k.message, "true,true,true,bookmarks+buffers+cmd+command+history+map+on+settings");
+    assert_eq!(
+        k.message,
+        "true,true,true,bookmarks+buffers+cmd+command+history+map+on+settings+win"
+    );
 }
 
 #[test]

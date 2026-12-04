@@ -119,7 +119,7 @@ Everything lives on one global object, `web`.
 
 `web` is also the default export of the built-in module `web:api` (2026-11-26, user; C-SCRIPT-URL),
 with one named export per key of `web` (`bookmarks`, `buffers`, `cmd`, `command`, `history`, `map`,
-`on`, `settings`). It is the very same object (`===` the global) and the same values, not a copy: commands, mappings
+`on`, `settings`, `win`). It is the very same object (`===` the global) and the same values, not a copy: commands, mappings
 and settings made through either are the same. The global is a plain writable property, so a script can
 overwrite or delete it (`globalThis.web = null`) for every module; the import always gives the original
 back (user: "We should still be able to import it in case the user overwrites it and wants to
@@ -434,6 +434,117 @@ web.command("Go", async (args) => {
 ```
 
 `web.buffers.list()` is unchanged.
+
+### Text buffers and floating windows (2026-12-04, user; C-FLOATWIN)
+
+Neovim's model (`nvim_create_buf` + `nvim_open_win`): a **text buffer** holds lines (and optionally a one-line
+prompt editor); a **floating window** shows a buffer in a rectangle over the page. Several windows may be open
+at once, and several may show one buffer. This is what a Telescope-style finder (a prompt window over a
+results window), a which-key popup or any other small UI is built from. The built-in pickers and `:help` do not
+use it yet (C-PICK-MIGRATE); a page buffer cannot be shown in a window yet (C-FLOATPAGE).
+
+```js
+// :Find: a prompt under a list; typing filters, Ctrl-n/Ctrl-p move, Enter shows the buffer.
+web.command("Find", () => {
+  const all = web.buffers.list();
+  let shown = all, sel = 0;
+  const list = web.buffers.create();
+  const draw = () => { list.setLines(shown.map(b => b.number + " " + b.title)); list.setSelected(sel); };
+  const prompt = web.buffers.create({
+    editable: true, prompt: "> ",
+    onChange: (text) => { shown = all.filter(b => b.title.includes(text)); sel = 0; draw(); },
+    onKey: (key) => {
+      if (key === "<C-n>" || key === "<Down>") { sel = Math.min(sel + 1, shown.length - 1); draw(); return true; }
+      if (key === "<C-p>" || key === "<Up>") { sel = Math.max(sel - 1, 0); draw(); return true; }
+      if (key === "<CR>") { if (shown[sel]) web.cmd("b " + shown[sel].number); pw.close(); return true; }
+      return false;
+    },
+  });
+  draw();
+  const lw = web.win.open(list, { x: 0.2, y: 0.2, width: 0.6, height: 0.5, enter: false, title: "buffers" });
+  const pw = web.win.open(prompt, { x: 0.2, y: 0.7, width: 0.6, height: 0.06,
+    onClose: () => { lw.close(); list.close(); prompt.close(); } });
+});
+```
+
+#### `web.buffers.create(opts?)`
+
+A new scratch text buffer. It is not a page buffer: it is never in `:ls` or `web.buffers.list()`, and has no
+page buffer number. `opts` (all optional):
+
+| option | |
+|---|---|
+| `editable` | `true`: the buffer has a prompt editor, drawn as the window's first row (under the title). It edits as the `:` line does: Left/Right, Home/End, Backspace, Ctrl-w, Ctrl-u, the paste chords (Ctrl-v, Ctrl-Shift-v, Shift-Insert), key repeat. Default `false` |
+| `prompt` | a string drawn before the editable text (`"> "`). Default `""` |
+| `onChange(text)` | called after a key changed the editable text (not after `setText`) |
+| `onKey(key)` | called for every key pressed while a window showing this buffer has the keyboard, with the key in Vim's notation (below). Return `true` to take the key: nothing else happens with it |
+
+The handle it returns (frozen):
+
+| member | |
+|---|---|
+| `id` | the buffer's number among text buffers (not a page buffer's number) |
+| `setLines(lines)`, `appendLines(lines)`, `clear()` | replace, extend or empty the lines. A line is a string, or an array of spans `{ text, fg?, bg? }` drawn left to right; a colour is `[r, g, b]` (0-255) or `"#rrggbb"`. Control characters (a newline too) are drawn as spaces: a line is one row. At most `FLOAT_MAX_LINES` (config.rs, 100 000) lines (`RangeError`) |
+| `setSelected(index \| null)` | highlights line `index` (from 0); `null`: none. A window keeps the selected line visible, scrolling as little as it can |
+| `setScroll(top \| null)` | pins the first line shown to `top`; `null` gives the scrolling back to the selection |
+| `setEditable(bool)`, `getText()`, `setText(text)` | turn the prompt editor on or off (a Telescope-like insert/normal switch), read its text, replace it (the cursor goes to the end; `onChange` is not called) |
+| `close()` | removes the buffer and closes every window showing it (their `onClose` runs). A second `close()` does nothing; any other method of a closed buffer throws `TypeError` |
+
+#### `web.win.open(buf, opts?)`
+
+Opens a floating window showing text buffer `buf` (a handle from `web.buffers.create`; anything else, a page
+buffer's number too, throws `TypeError`). It is drawn over the page area, above the page and its dialogs,
+below the picker and the status bar, in the status bar's font at the shell window's scale. `opts` (all
+optional):
+
+| option | |
+|---|---|
+| `x`, `y`, `width`, `height` | the rectangle, as ratios (0 to 1) of the page area: it follows a resize, fullscreen and a scale change. Default `0.1, 0.1, 0.8, 0.8`. A part past the page's right or bottom edge is cut |
+| `title` | drawn on the window's first row. Default none |
+| `border` | a 1 px border (the focused window's is blue). Default `true` |
+| `zIndex` | stacking among floating windows, higher on top; equal ones stack in the order opened. Default 0 |
+| `focusable` | whether it can have the keyboard. Default `true` |
+| `enter` | give it the keyboard now. Default: `focusable`. `enter: true` on a window that is not focusable is a `TypeError` |
+| `onClose()` | called once when it closes: Esc, `:q`, `win.close()`, its buffer's `close()`, a click outside. A window closed from inside a call runs its `onClose` after that call returned |
+| `onOutsideClick()` | called for a click on the page outside every floating window while this one has the keyboard. Without it such a click closes the window. The click reaches the page either way |
+
+The handle (frozen): `id`, `setBuffer(buf)` (show another text buffer), `update(opts)` (any of `x`, `y`,
+`width`, `height`, `title`, `border`, `zIndex`, `focusable`; the rest stays), `focus()` (`TypeError` when it
+is not focusable), `blur()` (the keyboard goes to the window focused before it, or to the page), `close()`
+(nothing the second time). `setBuffer`, `update` and `focus` on a closed window throw `TypeError`.
+At most `FLOAT_MAX_WINDOWS` (64) windows and `FLOAT_MAX_BUFFERS` (256) buffers exist at once (`RangeError`).
+
+#### The keyboard (KEYS.md "Floating windows", T200-T207)
+
+The focused window takes **every** key; the page gets none, and no NORMAL binding or `web.map` mapping runs
+(`j`, `k`, `i`, `/`, ... never scroll or reach the page). The status bar's mode reads `FLOAT`. A window that
+takes the keyboard while INPUT is on leaves INPUT. For each key press:
+
+1. the buffer's `onKey(key)`, if any; `true` back: done. An error in it shows in the bar as any script error,
+   and the key goes on as if it returned `false`;
+2. Esc closes the window (so a script can never trap the keyboard);
+3. a buffer that is not editable: `:` opens the `:` line for this window (`:q` there closes it; Esc on the
+   line comes back to the window);
+4. an editable buffer: the prompt editor's keys, then `onChange(text)`;
+5. anything else is dropped.
+
+Closing the focused window gives the keyboard to the window focused before it, else back to the page
+(NORMAL). `:q` / `:quit` (typed or `web.cmd("q")`) close the focused window; with none, they work as before.
+
+Keys in Vim's notation: a character is itself (`j`, `J`, `:`), `<lt>` is `<`, and `<Space>`, `<CR>`,
+`<Esc>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, `<Up>`, `<Down>`, `<Left>`, `<Right>`, `<Home>`, `<End>`,
+`<PageUp>`, `<PageDown>`, `<Insert>`, `<F1>`..`<F12>`; with Ctrl or Alt `<C-n>`, `<A-x>`, `<C-Down>` (a
+letter under Ctrl is lower case; Shift is named only on keys that type nothing, `<S-Up>`). A modifier's own
+press and keys with Super are not passed.
+
+#### The mouse, `:source`
+
+A click inside a floating window never reaches the page; a focusable window clicked gets the keyboard. A
+click outside every window, with one focused, runs that window's `onOutsideClick` (or closes it) and then
+reaches the page. The wheel and pointer motion still go to the page under the pointer.
+
+`:source` closes every window and buffer the scripts made, without calling `onClose` (the runtime that would
+run it is the one being replaced), and the keyboard goes back to the page.
 
 ### `web:url` (2026-11-26, user; C-SCRIPT-URL)
 

@@ -791,6 +791,8 @@ pub struct Keys {
     map_deadline: Option<Instant>,
     /// A mapping timer is running (set by the compositor, `State::arm_map_timer`).
     pub map_armed: bool,
+    /// C-FLOATWIN: text buffers and floating windows (`float.rs`), shared with the script runtime.
+    pub floats: std::rc::Rc<std::cell::RefCell<crate::float::Floats>>,
 }
 
 /// C-SCRIPT-MAP: a key press waiting in `Keys::map_pending`. `live`: the press being handled right
@@ -832,6 +834,7 @@ impl Keys {
             map_pending: Vec::new(),
             map_deadline: None,
             map_armed: false,
+            floats: Default::default(),
             line: TextEditBuffer::default(),
             ghost: None,
             cache: CompleteCache::new(state_dir.clone()),
@@ -932,9 +935,11 @@ impl Keys {
         (pressed, ours)
     }
 
-    /// The shell consumes keys itself: the `:` and `/` lines and the picker (NORMAL key mode).
+    /// The shell consumes keys itself: the `:` and `/` lines and the picker (NORMAL key mode), and a
+    /// focused floating window (C-FLOATWIN).
     fn in_line_mode(&self) -> bool {
-        self.key_mode == KeyMode::Normal && matches!(self.vim_mode, VimMode::Command | VimMode::Search | VimMode::Pick)
+        (self.vim_mode == VimMode::Normal && self.float_focused())
+            || (self.key_mode == KeyMode::Normal && matches!(self.vim_mode, VimMode::Command | VimMode::Search | VimMode::Pick))
     }
 
     /// C-BARREPEAT: a first press of an editing key in a line starts the shell's own repeat of it.
@@ -991,6 +996,15 @@ impl Keys {
     }
 
     fn press(&mut self, code: u32, key: &KeyInput, repeat: bool, now: Instant) -> bool {
+        // C-FLOATWIN (T200): a focused floating window takes every key; the page gets none. A line or the
+        // picker opened from it takes the keys until it closes.
+        if self.vim_mode == VimMode::Normal && self.float_focused() {
+            if self.key_mode == KeyMode::Input {
+                self.set_key_mode(KeyMode::Normal);
+            }
+            self.float_key(key);
+            return false;
+        }
         match self.key_mode {
             KeyMode::Normal => {
                 match self.vim_mode {
@@ -2231,7 +2245,9 @@ impl Keys {
             ("set", [opt]) => self.set_option(opt),
             ("set", _) => self.fail(SET_USAGE.to_string()),
             ("q", []) | ("quit", []) => {
-                if !self.help_url.is_empty() && self.url == self.help_url {
+                // C-FLOATWIN (T204): a focused floating window closes first; only the main view quits.
+                if self.close_focused_float() {
+                } else if !self.help_url.is_empty() && self.url == self.help_url {
                     send(self, Command::Back)
                 } else {
                     self.effects.push(Effect::Quit)
@@ -2308,7 +2324,8 @@ impl Keys {
         let prompt = if question.is_some() { None } else { prompt };
         let line = prompt.map(|p| (p, self.line.text.clone(), self.line.cursor, self.line.sel));
         BarView {
-            mode: mode_name(self.key_mode).to_string(),
+            // C-FLOATWIN: a focused floating window has the keys.
+            mode: if self.float_focused() { "FLOAT" } else { mode_name(self.key_mode) }.to_string(),
             // C4: the current buffer's number before the URL; C-BELL: before it, how many buffers
             // have unread notifications (none: nothing).
             url: match self.unread_buffers() {

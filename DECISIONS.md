@@ -2,6 +2,25 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-04 Text buffers and floating windows (C-FLOATWIN)
+
+Issue #803, from the 2026-12-04 planning session: rather than one hardcoded scriptable picker API, separate
+**buffers** (content) from **windows** (positioned viewports), as Neovim's `nvim_create_buf` +
+`nvim_open_win`, so `init.js` can build Telescope (prompt + results + preview), which-key popups or any
+floating UI, and the built-in pickers and `:help` can move onto it later. The user's decisions, as the issue
+gives them:
+
+- **Neovim Buffer + Window model**: "content lives in buffers (`kind: "text"` scratch buffers alongside
+  existing `kind: "page"` buffers); floating windows display a buffer at arbitrary screen coordinates."
+- **Focus isolation**: "a focused floating window owns all keyboard input—typing `jk` or any other key never
+  scrolls or reaches the page in the background."
+- **Window-scoped `:q` / `:quit`**: "closes the currently focused window; only quits the browser when the
+  last window (the main viewport) is closed."
+- **Do not rewrite existing built-in pickers/`:help` in this issue**: "keep the existing picker untouched for
+  now; migration is a separate final issue requiring manual review before going live." (C-PICK-MIGRATE, #806.)
+
+SCRIPTING.md "Text buffers and floating windows", KEYS.md "Floating windows" (T200-T207).
+
 ## 2026-12-04 One streaming search API on buffers, bookmarks and history (C-SEARCH-API)
 
 Issue #802. `web.buffers.list()` was the only read API; scripts could not read bookmarks or history, and the

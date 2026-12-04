@@ -74,6 +74,9 @@ impl State {
             if let Some(e) = self.pick_overlay.element(renderer, &self.keys, &self.layout, &mut self.bar) {
                 elements.push(ShellElement::Bar(e));
             }
+            // C-FLOATWIN: the floating windows over the page, topmost first.
+            let floats = self.float_overlays.elements(renderer, &self.keys, &self.layout, &mut self.bar);
+            elements.extend(floats.into_iter().map(ShellElement::Bar));
             let tracker = self.damage_tracker.as_mut().unwrap();
             match smithay::desktop::space::render_output(
                 &self.output,

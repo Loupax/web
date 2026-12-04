@@ -728,6 +728,27 @@ forwarded one does (C6).
 | T196 | INPUT (waiting) | focus loss (`release_all`), a buffer switch, any mode change | - | as before | the pending keys are dropped. The page never saw them, so it gets no stuck key (as T4c drops a held Esc); their releases are not delivered (T34) |
 | T197 | NORMAL (waiting) | keys wait for a mapping (T119) | - | NORMAL (waiting) | C-MAPTIMEOUT-EACH (proposed, the user decides): the bar shows them at its right end, as vim's `showcmd`, written as `web.map` writes keys (`'`, `'a`, `<C-x>`, `<lt>`); the message and the URL give way. They are cleared when the wait ends (a mapping runs, T120 replays, Esc, a timeout, INPUT, focus loss). NORMAL only: INPUT shows nothing (`BarView.pending`) |
 
+## Floating windows (C-FLOATWIN)
+
+User, 2026-12-04 (issue #803; DECISIONS.md "Text buffers and floating windows"). A script's floating
+windows (SCRIPTING.md "Text buffers and floating windows": `web.buffers.create`, `web.win.open`) are drawn
+over the page. One of them may have the keyboard ("focused"; the status bar's mode reads `FLOAT`); then
+every key is the window's and the page gets none. The built-in picker and `:help` are not floating windows
+(yet: C-PICK-MIGRATE).
+
+| ID | Mode | Key | Condition | Next | Action |
+|---|---|---|---|---|---|
+| T200 | FLOAT | any key press | a floating window is focused | FLOAT | **not delivered** to the page; no NORMAL binding, sequence or mapping runs (`j`, `k`, `i`, `/`, Enter do nothing to the page). The buffer's `onKey` gets it first (Vim notation, T207); `true` back ends it there. A window that takes the keyboard while INPUT is on leaves INPUT (NORMAL underneath). Key repeat is the shell's, as in the lines (C-BARREPEAT) |
+| T201 | FLOAT | `:` | the buffer is not editable, `onKey` did not take it | COMMAND | opens the `:` line for the window: Enter runs the line with the window still focused (so `:q` closes it, T204); Esc on the line goes back to FLOAT |
+| T202 | FLOAT | an editing key | the buffer is editable, `onKey` did not take it | FLOAT | the prompt editor edits as the `:` line does (T22, T26: Left/Right, Home/End, Backspace, Ctrl-w, Ctrl-u, paste, typed characters; `:` is typed); `onChange(text)` after each change. Enter and Tab type nothing (an `onKey` handles them) |
+| T203 | FLOAT | Esc | `onKey` did not take it (it returned anything but `true`, or threw) | FLOAT or NORMAL | the window closes (`onClose` runs). The safety hatch: a script with a broken `onKey` cannot keep the keyboard |
+| T204 | FLOAT | Enter on `:q` / `:quit` (typed or `web.cmd("q")`) | a floating window is focused | FLOAT or NORMAL | that window closes (`onClose` runs) and web does not quit (no T91). The keyboard goes to the window focused before it, else to the page (NORMAL). With no window focused, `:q` is as before (T91; on `:help` it goes back) |
+| T205 | any | mouse press | over a floating window (the picker not open) | same, or FLOAT | neither the press nor its release reaches the page; a focusable window clicked gets the keyboard |
+| T206 | FLOAT | mouse press | outside every floating window | as the click makes it | the focused window's `onOutsideClick` runs, or without one the window closes; the press then reaches the page as usual (T29 may enter INPUT) |
+| T207 | FLOAT | - | - | - | the notation `onKey` gets: a character as itself (`j`, `J`), `<lt>`, `<Space>`, `<CR>`, `<Esc>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, the arrows `<Up>` ..., `<Home>`, `<End>`, `<PageUp>`, `<PageDown>`, `<Insert>`, `<F1>`..`<F12>`; Ctrl and Alt as `<C-n>`, `<A-x>`, `<C-Down>`. A modifier's own press is not passed |
+
+`:source` closes the scripts' windows without `onClose` and gives the keyboard back to the page.
+
 ## What went away in scratchy (QKEYS3)
 
 `:set vim` / `:set novim` (`App::vim_enabled`), the SIGUSR1 toggle

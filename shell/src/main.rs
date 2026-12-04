@@ -17,6 +17,7 @@ mod desktop_selection;
 mod dmabuf;
 mod external;
 mod filepick;
+mod float;
 mod forget;
 mod history;
 mod host;
@@ -370,6 +371,7 @@ fn main() {
         exit_code: 0,
         bar: statusbar::Bar::new(),
         pick_overlay: picker::Overlay::new(),
+        float_overlays: float::Overlays::new(),
         swallowed_button: None,
         click_mods_out: 0,
         keys: keys::Keys::new(Some(state_dir.clone()), help_url, Some(sink)),

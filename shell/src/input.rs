@@ -128,6 +128,17 @@ impl State {
                         return;
                     }
                 }
+                // C-FLOATWIN T205/T206: a press over a floating window is kept from the page; one outside
+                // them, with a window focused, runs its onOutsideClick (or closes it) and reaches the page.
+                if state == ButtonState::Pressed && self.keys.vim_mode != crate::keys::VimMode::Pick {
+                    let pos = pointer.current_location();
+                    let swallow = self.keys.float_click(&self.layout, pos);
+                    self.apply_key_effects(Event::time_msec(&event));
+                    if swallow {
+                        self.swallowed_button = Some(button);
+                        return;
+                    }
+                }
                 if state == ButtonState::Released && self.swallowed_button == Some(button) {
                     self.swallowed_button = None;
                     return;

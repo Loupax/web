@@ -1,0 +1,1377 @@
+//! C-FLOATWIN: scratch text buffers and floating windows (SCRIPTING.md "Floating windows", KEYS.md
+//! "Floating windows"; DECISIONS.md 2026-12-04 "Text buffers and floating windows").
+//!
+//! Neovim's model: a **text buffer** (`web.buffers.create`, `nvim_create_buf`) holds lines, an optional
+//! one-line prompt editor and a selection; a **floating window** (`web.win.open`, `nvim_open_win`) shows a
+//! buffer in a rectangle over the page, given as ratios of the page area (so it follows a resize or a scale
+//! change). Several windows may be open; at most one has the keyboard (the top of `Floats::focus`), and then
+//! every key goes to it and none to the page (`Keys::float_key`).
+//!
+//! Three parts:
+//! - `Floats`, the pure model (buffers, windows, focus, geometry, what a window shows). It is shared
+//!   (`Rc<RefCell<_>>`) between `Keys` and the script runtime: `web.buffers.create` and the handle methods
+//!   change it directly, so `getText()` reads what is typed now. Nothing in it is JS: it outlives a
+//!   `:source`, and the shell itself can use it (C-PICK-MIGRATE moves the built-in pickers onto it).
+//! - The script side (`install_create`, `install_win`, `Callbacks`): the handles and the script's callbacks
+//!   (`onKey`, `onChange`, `onClose`, `onOutsideClick`), kept by `Scripts` so they go with the runtime.
+//! - The shell side (`impl Keys`): the key dispatch, `:q`, clicks, and the drawing (`Overlays`, as the
+//!   picker's `Overlay`, one memory buffer per window).
+//!
+//! Re-entrancy: a callback is never called while the model is borrowed, and a window closed from inside a
+//! call (`win.close()`, `buf.close()`) only queues its id in `Floats::closed`; its `onClose` runs after that
+//! call returned (`Keys::float_sync`).
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
+use rquickjs::function::Opt;
+use rquickjs::{Ctx, Exception, Function, Object, Persistent, Value};
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
+use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::input::keyboard::Keysym;
+use smithay::utils::{Logical, Point, Rectangle, Transform};
+use tiny_skia::{Pixmap, PixmapPaint};
+
+use crate::config::{
+    FLOAT_BORDER_FOCUSED, FLOAT_MAX_BUFFERS, FLOAT_MAX_LINES, FLOAT_MAX_WINDOWS, GHOST_FG, PICKER_BG, PICKER_ROW_H, PICKER_SEL_BG,
+    STATUS_BAR_FG, STATUS_BAR_MODE_FG, STATUS_BAR_PAD_X,
+};
+use crate::keys::{is_modifier_sym, KeyInput, KeyMode, Keys, TextEditBuffer, VimMode};
+use crate::layout::Layout;
+use crate::statusbar::Painter;
+
+// ---------- the model ----------
+
+pub type Rgb = (u8, u8, u8);
+
+/// A run of text in one style (`{ text, fg?, bg? }`); no colour: the window's own.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Span {
+    pub text: String,
+    pub fg: Option<Rgb>,
+    pub bg: Option<Rgb>,
+}
+
+/// One line of a text buffer: its spans, left to right.
+pub type Line = Vec<Span>;
+
+/// A line of plain text (control characters, a newline too, become spaces: a line is one row).
+pub fn plain(text: &str) -> Line {
+    vec![Span {
+        text: one_row(text),
+        fg: None,
+        bg: None,
+    }]
+}
+
+fn one_row(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// `web.buffers.create`'s options (the callbacks are the script side's).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BufOpts {
+    pub editable: bool,
+    pub prompt: String,
+}
+
+/// A scratch text buffer: never in `:ls` or `web.buffers.list()`.
+#[derive(Debug, Clone)]
+pub struct TextBuf {
+    pub lines: Vec<Line>,
+    /// The highlighted row (may be past the end: then nothing is highlighted).
+    pub selected: Option<usize>,
+    /// A first row pinned by `setScroll`; None: the window scrolls to keep `selected` visible.
+    pub scroll: Option<usize>,
+    /// The prompt editor is on (drawn as the first row under the title, `prompt` before the text).
+    pub editable: bool,
+    pub prompt: String,
+    /// The prompt's text and cursor (the `:` line's editor).
+    pub edit: TextEditBuffer,
+    /// Made by a script: `:source` removes it.
+    pub script: bool,
+}
+
+/// A window's rectangle as ratios (0.0..=1.0) of the page area (`Layout::page`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Geom {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Default for Geom {
+    /// A window opened without a geometry: centred, 80% of the page each way.
+    fn default() -> Geom {
+        Geom {
+            x: 0.1,
+            y: 0.1,
+            w: 0.8,
+            h: 0.8,
+        }
+    }
+}
+
+/// `web.win.open`'s options (the callbacks are the script side's).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WinOpts {
+    pub geom: Geom,
+    pub title: String,
+    pub border: bool,
+    pub z: i32,
+    pub focusable: bool,
+    /// Focus it now (default: when focusable).
+    pub enter: bool,
+}
+
+impl Default for WinOpts {
+    fn default() -> WinOpts {
+        WinOpts {
+            geom: Geom::default(),
+            title: String::new(),
+            border: true,
+            z: 0,
+            focusable: true,
+            enter: true,
+        }
+    }
+}
+
+/// `win.update`'s options: what is given changes, the rest stays.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WinUpdate {
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub w: Option<f64>,
+    pub h: Option<f64>,
+    pub title: Option<String>,
+    pub border: Option<bool>,
+    pub z: Option<i32>,
+    pub focusable: Option<bool>,
+}
+
+/// A floating window: a buffer shown in a rectangle over the page.
+#[derive(Debug, Clone)]
+pub struct FloatWin {
+    pub id: u64,
+    pub buf: u64,
+    pub geom: Geom,
+    pub title: String,
+    pub border: bool,
+    pub z: i32,
+    pub focusable: bool,
+    /// Made by a script: `:source` removes it.
+    pub script: bool,
+    /// When it was opened (ties of `z`: the later one is on top).
+    seq: u64,
+    /// The first line shown while the buffer's scroll is not pinned (kept so the list moves as little as
+    /// possible, as the picker's).
+    top: usize,
+}
+
+/// Every text buffer and floating window, and which window has the keyboard.
+#[derive(Debug, Default)]
+pub struct Floats {
+    next_buf: u64,
+    next_win: u64,
+    seq: u64,
+    bufs: BTreeMap<u64, TextBuf>,
+    /// In the order opened.
+    wins: Vec<FloatWin>,
+    /// Focus history, the focused window last. Closing or blurring the focused one gives the keyboard
+    /// to the one before it, else back to the page (NORMAL).
+    focus: Vec<u64>,
+    /// Windows closed whose `onClose` has not run yet (`Keys::float_sync`).
+    pub closed: Vec<u64>,
+}
+
+impl Floats {
+    pub fn create_buf(&mut self, opts: BufOpts, script: bool) -> Result<u64, String> {
+        if self.bufs.len() >= FLOAT_MAX_BUFFERS {
+            return Err(format!("at most FLOAT_MAX_BUFFERS ({FLOAT_MAX_BUFFERS}) text buffers"));
+        }
+        self.next_buf += 1;
+        let id = self.next_buf;
+        self.bufs.insert(
+            id,
+            TextBuf {
+                lines: Vec::new(),
+                selected: None,
+                scroll: None,
+                editable: opts.editable,
+                prompt: one_row(&opts.prompt),
+                edit: TextEditBuffer::default(),
+                script,
+            },
+        );
+        Ok(id)
+    }
+
+    pub fn buf(&self, id: u64) -> Option<&TextBuf> {
+        self.bufs.get(&id)
+    }
+
+    pub fn buf_mut(&mut self, id: u64) -> Option<&mut TextBuf> {
+        self.bufs.get_mut(&id)
+    }
+
+    /// Removes a buffer and closes every window showing it. False: there was none.
+    pub fn close_buf(&mut self, id: u64) -> bool {
+        if self.bufs.remove(&id).is_none() {
+            return false;
+        }
+        let showing: Vec<u64> = self.wins.iter().filter(|w| w.buf == id).map(|w| w.id).collect();
+        for w in showing {
+            self.close_win(w);
+        }
+        true
+    }
+
+    /// Opens a window on buffer `buf`; focused at once when `enter` and `focusable`.
+    pub fn open_win(&mut self, buf: u64, opts: WinOpts, script: bool) -> Result<u64, String> {
+        if !self.bufs.contains_key(&buf) {
+            return Err(format!("text buffer {buf} is closed"));
+        }
+        if self.wins.len() >= FLOAT_MAX_WINDOWS {
+            return Err(format!("at most FLOAT_MAX_WINDOWS ({FLOAT_MAX_WINDOWS}) floating windows"));
+        }
+        self.next_win += 1;
+        self.seq += 1;
+        let id = self.next_win;
+        self.wins.push(FloatWin {
+            id,
+            buf,
+            geom: opts.geom,
+            title: one_row(&opts.title),
+            border: opts.border,
+            z: opts.z,
+            focusable: opts.focusable,
+            script,
+            seq: self.seq,
+            top: 0,
+        });
+        if opts.focusable && opts.enter {
+            self.focus.push(id);
+        }
+        Ok(id)
+    }
+
+    pub fn win(&self, id: u64) -> Option<&FloatWin> {
+        self.wins.iter().find(|w| w.id == id)
+    }
+
+    fn win_mut(&mut self, id: u64) -> Result<&mut FloatWin, String> {
+        self.wins
+            .iter_mut()
+            .find(|w| w.id == id)
+            .ok_or_else(|| format!("floating window {id} is closed"))
+    }
+
+    /// `win.setBuffer`: the window shows `buf` from its first line.
+    pub fn set_win_buf(&mut self, win: u64, buf: u64) -> Result<(), String> {
+        if !self.bufs.contains_key(&buf) {
+            return Err(format!("text buffer {buf} is closed"));
+        }
+        let w = self.win_mut(win)?;
+        w.buf = buf;
+        w.top = 0;
+        Ok(())
+    }
+
+    /// `win.update`. A window made unfocusable loses the keyboard.
+    pub fn update_win(&mut self, id: u64, u: WinUpdate) -> Result<(), String> {
+        let w = self.win_mut(id)?;
+        let g = &mut w.geom;
+        g.x = u.x.unwrap_or(g.x);
+        g.y = u.y.unwrap_or(g.y);
+        g.w = u.w.unwrap_or(g.w);
+        g.h = u.h.unwrap_or(g.h);
+        if let Some(t) = u.title {
+            w.title = one_row(&t);
+        }
+        w.border = u.border.unwrap_or(w.border);
+        w.z = u.z.unwrap_or(w.z);
+        if let Some(f) = u.focusable {
+            w.focusable = f;
+            if !f {
+                self.focus.retain(|&x| x != id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Closes a window (its `onClose` is queued in `closed`). False: there was none.
+    pub fn close_win(&mut self, id: u64) -> bool {
+        let Some(i) = self.wins.iter().position(|w| w.id == id) else {
+            return false;
+        };
+        self.wins.remove(i);
+        self.focus.retain(|&x| x != id);
+        self.closed.push(id);
+        true
+    }
+
+    /// Gives window `id` the keyboard.
+    pub fn focus(&mut self, id: u64) -> Result<(), String> {
+        let w = self.win_mut(id)?;
+        if !w.focusable {
+            return Err(format!("floating window {id} is not focusable"));
+        }
+        self.focus.retain(|&x| x != id);
+        self.focus.push(id);
+        Ok(())
+    }
+
+    /// Takes the keyboard from window `id` (if it had it, the window focused before it gets it back).
+    pub fn blur(&mut self, id: u64) {
+        self.focus.retain(|&x| x != id);
+    }
+
+    /// The window with the keyboard, if any.
+    pub fn focused(&self) -> Option<u64> {
+        self.focus.last().copied()
+    }
+
+    #[cfg(test)]
+    pub fn window_count(&self) -> usize {
+        self.wins.len()
+    }
+
+    #[cfg(test)]
+    pub fn buffer_count(&self) -> usize {
+        self.bufs.len()
+    }
+
+    /// The windows bottom to top: by `z`, ties in the order opened.
+    pub fn stacking(&self) -> Vec<u64> {
+        let mut v: Vec<(i32, u64, u64)> = self.wins.iter().map(|w| (w.z, w.seq, w.id)).collect();
+        v.sort();
+        v.into_iter().map(|(_, _, id)| id).collect()
+    }
+
+    /// Window `id`'s rectangle in this layout (None: closed, or nothing of it is on the page).
+    pub fn rect(&self, layout: &Layout, id: u64) -> Option<Rectangle<i32, Logical>> {
+        win_rect(layout, self.win(id)?.geom)
+    }
+
+    /// The topmost window under `p`.
+    pub fn hit(&self, layout: &Layout, p: Point<f64, Logical>) -> Option<u64> {
+        self.stacking()
+            .into_iter()
+            .rev()
+            .find(|&id| self.rect(layout, id).is_some_and(|r| r.to_f64().contains(p)))
+    }
+
+    /// What window `id` shows in this layout, and where. Keeps the selected line visible (unless the
+    /// buffer's scroll is pinned), moving the first line shown as little as possible.
+    pub fn view(&mut self, layout: &Layout, id: u64) -> Option<(Rectangle<i32, Logical>, WinView)> {
+        let focused = self.focused() == Some(id);
+        let i = self.wins.iter().position(|w| w.id == id)?;
+        let rect = win_rect(layout, self.wins[i].geom)?;
+        let w = &self.wins[i];
+        let b = self.bufs.get(&w.buf)?;
+        let room = line_rows(rect.size.h, !w.title.is_empty(), b.editable, w.border);
+        let n = b.lines.len();
+        let top = match b.scroll {
+            Some(s) => s.min(n.saturating_sub(1)),
+            None => {
+                let mut t = w.top;
+                if let Some(sel) = b.selected.filter(|&s| s < n) {
+                    t = crate::picker::scroll_top(t, sel, room);
+                }
+                t.min(n.saturating_sub(room))
+            }
+        };
+        let rows = b
+            .lines
+            .iter()
+            .enumerate()
+            .skip(top)
+            .take(room)
+            .map(|(j, l)| (l.clone(), b.selected == Some(j)))
+            .collect();
+        let view = WinView {
+            title: w.title.clone(),
+            border: w.border,
+            focused,
+            prompt: b.editable.then(|| (b.prompt.clone(), b.edit.text.clone(), b.edit.cursor)),
+            rows,
+            top,
+        };
+        self.wins[i].top = top;
+        Some((rect, view))
+    }
+
+    /// `:source`: every window and buffer a script made goes, without `onClose` (the runtime that would
+    /// run it is being replaced). The shell's own stay.
+    pub fn close_script_owned(&mut self) {
+        self.wins.retain(|w| !w.script);
+        self.bufs.retain(|_, b| !b.script);
+        let wins = &self.wins;
+        self.focus.retain(|id| wins.iter().any(|w| w.id == *id));
+        self.closed.clear();
+    }
+
+    /// The windows for the shell's log (the live check reads it): bottom to top, `*` the focused one.
+    /// Empty when none is open.
+    pub fn log(&self) -> String {
+        if self.wins.is_empty() {
+            return String::new();
+        }
+        let f = self.focused();
+        let ids: Vec<String> = self
+            .stacking()
+            .into_iter()
+            .map(|id| if Some(id) == f { format!("{id}*") } else { id.to_string() })
+            .collect();
+        format!(" floats [{}]", ids.join(","))
+    }
+}
+
+/// What a window shows (compared to skip repainting an unchanged one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WinView {
+    pub title: String,
+    pub border: bool,
+    pub focused: bool,
+    /// An editable buffer's prompt, text and cursor (byte offset in the text).
+    pub prompt: Option<(String, String, usize)>,
+    /// The lines shown, top to bottom, and whether each is the selected one.
+    pub rows: Vec<(Line, bool)>,
+    /// The buffer line the first row is.
+    pub top: usize,
+}
+
+// ---------- geometry (logical px; drawn at the window's scale as the picker is) ----------
+
+/// The rectangle of a window with geometry `g`: ratios of the page area, each edge rounded on its own, cut
+/// at the page's right and bottom edges. None when nothing of it is left.
+pub fn win_rect(layout: &Layout, g: Geom) -> Option<Rectangle<i32, Logical>> {
+    let page = layout.page();
+    let (pw, ph) = (page.size.w as f64, page.size.h as f64);
+    let x0 = (g.x * pw).round() as i32;
+    let y0 = (g.y * ph).round() as i32;
+    let x1 = ((g.x + g.w).min(1.0) * pw).round() as i32;
+    let y1 = ((g.y + g.h).min(1.0) * ph).round() as i32;
+    if x1 - x0 < 1 || y1 - y0 < 1 {
+        return None;
+    }
+    Some(Rectangle::new((page.loc.x + x0, page.loc.y + y0).into(), (x1 - x0, y1 - y0).into()))
+}
+
+/// How many buffer lines fit in a window `h` logical px tall: whole `PICKER_ROW_H` rows inside the border,
+/// less the title row and the prompt row.
+pub fn line_rows(h: i32, title: bool, editable: bool, border: bool) -> usize {
+    let inner = h - if border { 2 } else { 0 };
+    let total = (inner / PICKER_ROW_H).max(0) as usize;
+    total.saturating_sub(title as usize + editable as usize)
+}
+
+// ---------- keys ----------
+
+/// A key press in Vim's notation, as `onKey` gets it: `j`, `J`, `<lt>`, `<Space>`, `<CR>`, `<Esc>`,
+/// `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, `<Up>`, `<Down>`, `<Left>`, `<Right>`, `<Home>`, `<End>`,
+/// `<PageUp>`, `<PageDown>`, `<Insert>`, `<F1>`..`<F12>`, and with modifiers `<C-n>`, `<A-x>`,
+/// `<C-Down>`, `<S-Up>` (Shift is named only on keys that type nothing; a letter under Ctrl is lower case).
+/// None: a modifier's own press, a key with Super, or a key that is none of these.
+pub fn key_notation(key: &KeyInput) -> Option<String> {
+    use Keysym as K;
+    if is_modifier_sym(key.sym) || key.logo {
+        return None;
+    }
+    let s = key.sym;
+    let f = [
+        K::F1,
+        K::F2,
+        K::F3,
+        K::F4,
+        K::F5,
+        K::F6,
+        K::F7,
+        K::F8,
+        K::F9,
+        K::F10,
+        K::F11,
+        K::F12,
+    ];
+    let fname;
+    let named = match s {
+        _ if s == K::Return || s == K::KP_Enter => Some("CR"),
+        _ if s == K::Escape => Some("Esc"),
+        _ if s == K::Tab => Some("Tab"),
+        _ if s == K::ISO_Left_Tab => Some("Tab"),
+        _ if s == K::BackSpace => Some("BS"),
+        _ if s == K::Delete || s == K::KP_Delete => Some("Del"),
+        _ if s == K::Up || s == K::KP_Up => Some("Up"),
+        _ if s == K::Down || s == K::KP_Down => Some("Down"),
+        _ if s == K::Left || s == K::KP_Left => Some("Left"),
+        _ if s == K::Right || s == K::KP_Right => Some("Right"),
+        _ if s == K::Home || s == K::KP_Home => Some("Home"),
+        _ if s == K::End || s == K::KP_End => Some("End"),
+        _ if s == K::Page_Up || s == K::KP_Page_Up => Some("PageUp"),
+        _ if s == K::Page_Down || s == K::KP_Page_Down => Some("PageDown"),
+        _ if s == K::Insert || s == K::KP_Insert => Some("Insert"),
+        _ if s == K::space => Some("Space"),
+        _ => match f.iter().position(|&k| k == s) {
+            Some(i) => {
+                fname = format!("F{}", i + 1);
+                Some(fname.as_str())
+            }
+            None => None,
+        },
+    };
+    let mut mods = String::new();
+    if key.ctrl {
+        mods.push_str("C-");
+    }
+    if key.alt {
+        mods.push_str("A-");
+    }
+    if let Some(name) = named {
+        if key.shift || s == K::ISO_Left_Tab {
+            mods.push_str("S-");
+        }
+        return Some(format!("<{mods}{name}>"));
+    }
+    let c = key.ch?;
+    let c = if key.ctrl { c.to_ascii_lowercase() } else { c };
+    let text = if c == '<' { "lt".to_string() } else { c.to_string() };
+    if mods.is_empty() {
+        return Some(if c == '<' { "<lt>".to_string() } else { text });
+    }
+    Some(format!("<{mods}{text}>"))
+}
+
+fn plain_esc(key: &KeyInput) -> bool {
+    key.sym == Keysym::Escape && !key.ctrl && !key.alt && !key.logo
+}
+
+impl Keys {
+    /// A floating window has the keyboard.
+    pub fn float_focused(&self) -> bool {
+        self.floats.borrow().focused().is_some()
+    }
+
+    /// A key press while a floating window has the keyboard (KEYS.md "Floating windows", T200-T206):
+    /// 1. the buffer's `onKey(key)`; `true` back: done;
+    /// 2. a buffer that is not editable: `:` opens the `:` line (`:q` there closes this window);
+    /// 3. Esc (not taken by `onKey`) closes the window, whatever the script did (T203);
+    /// 4. an editable buffer: the prompt's editing keys (the `:` line's), then `onChange(text)`;
+    /// 5. anything else is swallowed: the page never gets a key.
+    pub(crate) fn float_key(&mut self, key: &KeyInput) {
+        if is_modifier_sym(key.sym) {
+            return;
+        }
+        let Some(win) = self.floats.borrow().focused() else { return };
+        let Some(buf) = self.floats.borrow().win(win).map(|w| w.buf) else {
+            return;
+        };
+        if let Some(notation) = key_notation(key) {
+            let cb = self.scripts.as_ref().and_then(|s| s.float_callbacks().borrow().on_key(buf));
+            if let Some(f) = cb {
+                self.script_sync();
+                if let Some(s) = self.scripts.as_mut() {
+                    let (taken, r) = s.call_float(f, Some(notation));
+                    self.finish_script_call(r);
+                    if taken {
+                        return;
+                    }
+                }
+                // The callback moved the keyboard (closed this window, focused another): the key is spent.
+                if self.floats.borrow().focused() != Some(win) {
+                    return;
+                }
+            }
+        }
+        let editable = self.floats.borrow().buf(buf).is_some_and(|b| b.editable);
+        let plain = !key.ctrl && !key.alt && !key.logo;
+        if plain_esc(key) {
+            self.close_float(win);
+        } else if !editable && plain && key.ch == Some(':') {
+            self.open_line_with("");
+        } else if editable {
+            self.float_edit(buf, key);
+        }
+    }
+
+    /// The prompt editor of buffer `buf`: the `:` line's editing keys (Left/Right, Home/End, Backspace,
+    /// Ctrl-w, Ctrl-u, the paste chords, typed characters) on the buffer's text; `onChange` when it changed.
+    fn float_edit(&mut self, buf: u64, key: &KeyInput) {
+        let Some(edit) = self.floats.borrow().buf(buf).map(|b| b.edit.clone()) else {
+            return;
+        };
+        let before = edit.text.clone();
+        let saved = std::mem::replace(&mut self.line, edit);
+        let s = key.sym;
+        if s == Keysym::Right || s == Keysym::KP_Right {
+            self.line.move_right();
+        } else if s == Keysym::End || s == Keysym::KP_End {
+            self.line.cursor = self.line.text.len();
+        } else if !matches!(s, Keysym::Return | Keysym::KP_Enter | Keysym::Tab | Keysym::ISO_Left_Tab) {
+            self.line_edit_key(key);
+        }
+        let edit = std::mem::replace(&mut self.line, saved);
+        let text = edit.text.clone();
+        if let Some(b) = self.floats.borrow_mut().buf_mut(buf) {
+            b.edit = edit;
+        }
+        if text == before {
+            return;
+        }
+        let cb = self.scripts.as_ref().and_then(|s| s.float_callbacks().borrow().on_change(buf));
+        if let Some(f) = cb {
+            self.script_sync();
+            if let Some(s) = self.scripts.as_mut() {
+                let (_, r) = s.call_float(f, Some(text));
+                self.finish_script_call(r);
+            }
+        }
+    }
+
+    /// Closes floating window `id` and runs its `onClose` (T202).
+    pub fn close_float(&mut self, id: u64) {
+        self.floats.borrow_mut().close_win(id);
+        self.float_sync();
+    }
+
+    /// `:q` / `:quit` with a floating window focused closes it (T204). False: none is focused.
+    pub(crate) fn close_focused_float(&mut self) -> bool {
+        let Some(id) = self.floats.borrow().focused() else {
+            return false;
+        };
+        self.close_float(id);
+        true
+    }
+
+    /// After a script call or a window closed: the `onClose` of every window closed meanwhile (each may close
+    /// more), then the mode: a focused window means NORMAL (the keys are the window's, not a field's).
+    pub(crate) fn float_sync(&mut self) {
+        loop {
+            let closed = std::mem::take(&mut self.floats.borrow_mut().closed);
+            if closed.is_empty() {
+                break;
+            }
+            for id in closed {
+                let cb = self
+                    .scripts
+                    .as_ref()
+                    .and_then(|s| s.float_callbacks().borrow_mut().take_on_close(id));
+                if let Some(f) = cb {
+                    self.effects.push(crate::keys::Effect::Log(format!("float {id}: onClose")));
+                    self.script_sync();
+                    if let Some(s) = self.scripts.as_mut() {
+                        let (_, r) = s.call_float(f, None);
+                        self.finish_script_call(r);
+                    }
+                }
+            }
+        }
+        if self.key_mode == KeyMode::Input && self.float_focused() && self.vim_mode == VimMode::Normal {
+            self.set_key_mode(KeyMode::Normal);
+        }
+    }
+
+    /// A mouse press at `pos` (T205, T206). Over a floating window: kept from the page (returns true), and a
+    /// focusable window gets the keyboard. Elsewhere, with a window focused: its `onOutsideClick`, or without
+    /// one the window closes; the click goes on to the page.
+    pub fn float_click(&mut self, layout: &Layout, pos: Point<f64, Logical>) -> bool {
+        let (hit, focused) = {
+            let f = self.floats.borrow();
+            (f.hit(layout, pos), f.focused())
+        };
+        if let Some(id) = hit {
+            if focused != Some(id) && self.floats.borrow().win(id).is_some_and(|w| w.focusable) {
+                let _ = self.floats.borrow_mut().focus(id);
+                self.float_sync();
+            }
+            return true;
+        }
+        let Some(id) = focused else { return false };
+        let cb = self.scripts.as_ref().and_then(|s| s.float_callbacks().borrow().on_outside(id));
+        match cb {
+            Some(f) => {
+                self.script_sync();
+                if let Some(s) = self.scripts.as_mut() {
+                    let (_, r) = s.call_float(f, None);
+                    self.finish_script_call(r);
+                }
+            }
+            None => self.close_float(id),
+        }
+        false
+    }
+
+    /// The floating windows for the shell's log (empty when none is open).
+    pub fn float_log(&self) -> String {
+        self.floats.borrow().log()
+    }
+}
+
+// ---------- the script side ----------
+
+type Cb = Persistent<Function<'static>>;
+
+#[derive(Default)]
+struct BufCbs {
+    on_key: Option<Cb>,
+    on_change: Option<Cb>,
+}
+
+#[derive(Default)]
+struct WinCbs {
+    on_close: Option<Cb>,
+    on_outside: Option<Cb>,
+}
+
+/// The script's callbacks per buffer and window. Kept by `Scripts` (persistent JS values must go before the
+/// runtime does; `clear` in its `Drop`).
+#[derive(Default)]
+pub struct Callbacks {
+    bufs: HashMap<u64, BufCbs>,
+    wins: HashMap<u64, WinCbs>,
+}
+
+impl Callbacks {
+    pub fn clear(&mut self) {
+        self.bufs.clear();
+        self.wins.clear();
+    }
+
+    pub fn on_key(&self, buf: u64) -> Option<Cb> {
+        self.bufs.get(&buf).and_then(|b| b.on_key.clone())
+    }
+
+    pub fn on_change(&self, buf: u64) -> Option<Cb> {
+        self.bufs.get(&buf).and_then(|b| b.on_change.clone())
+    }
+
+    pub fn on_outside(&self, win: u64) -> Option<Cb> {
+        self.wins.get(&win).and_then(|w| w.on_outside.clone())
+    }
+
+    /// The window is gone: its callbacks go, `onClose` is handed back to be called.
+    pub fn take_on_close(&mut self, win: u64) -> Option<Cb> {
+        self.wins.remove(&win).and_then(|w| w.on_close)
+    }
+}
+
+type Shared = Rc<RefCell<Floats>>;
+type SharedCbs = Rc<RefCell<Callbacks>>;
+
+fn type_error(ctx: &Ctx<'_>, msg: &str) -> rquickjs::Error {
+    Exception::throw_type(ctx, msg)
+}
+
+/// An options argument: undefined or a plain object.
+fn options<'js>(ctx: &Ctx<'js>, v: Option<Value<'js>>, what: &str) -> rquickjs::Result<Option<Object<'js>>> {
+    match v {
+        None => Ok(None),
+        Some(v) if v.is_undefined() => Ok(None),
+        Some(v) if v.is_object() && !v.is_array() && !v.is_function() => Ok(v.as_object().cloned()),
+        Some(v) => Err(type_error(
+            ctx,
+            &format!("{what}: options must be an object, not {}", v.type_name()),
+        )),
+    }
+}
+
+/// Property `key` of `o`, undefined when missing.
+fn prop<'js>(o: &Object<'js>, key: &str) -> rquickjs::Result<Value<'js>> {
+    o.get::<_, Value>(key)
+}
+
+fn opt_bool(ctx: &Ctx<'_>, o: &Object<'_>, key: &str, what: &str) -> rquickjs::Result<Option<bool>> {
+    let v = prop(o, key)?;
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    v.as_bool()
+        .map(Some)
+        .ok_or_else(|| type_error(ctx, &format!("{what}: {key} must be true or false")))
+}
+
+fn opt_string(ctx: &Ctx<'_>, o: &Object<'_>, key: &str, what: &str) -> rquickjs::Result<Option<String>> {
+    let v = prop(o, key)?;
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    match v.as_string() {
+        Some(s) => Ok(Some(s.to_string()?)),
+        None => Err(type_error(ctx, &format!("{what}: {key} must be a string"))),
+    }
+}
+
+fn opt_func<'js>(ctx: &Ctx<'js>, o: &Object<'js>, key: &str, what: &str) -> rquickjs::Result<Option<Cb>> {
+    let v = prop(o, key)?;
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    match v.as_function() {
+        Some(f) => Ok(Some(Persistent::save(ctx, f.clone()))),
+        None => Err(type_error(ctx, &format!("{what}: {key} must be a function"))),
+    }
+}
+
+/// A geometry ratio: a number from 0 to 1.
+fn opt_ratio(ctx: &Ctx<'_>, o: &Object<'_>, key: &str, what: &str) -> rquickjs::Result<Option<f64>> {
+    let v = prop(o, key)?;
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    match v.as_number().filter(|n| (0.0..=1.0).contains(n)) {
+        Some(n) => Ok(Some(n)),
+        None => Err(type_error(
+            ctx,
+            &format!("{what}: {key} must be a number from 0 to 1 (a ratio of the page area)"),
+        )),
+    }
+}
+
+fn opt_int(ctx: &Ctx<'_>, o: &Object<'_>, key: &str, what: &str) -> rquickjs::Result<Option<i32>> {
+    let v = prop(o, key)?;
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    match v.as_number().filter(|n| n.fract() == 0.0 && n.abs() <= 1_000_000.0) {
+        Some(n) => Ok(Some(n as i32)),
+        None => Err(type_error(ctx, &format!("{what}: {key} must be an integer"))),
+    }
+}
+
+/// A row index argument: a non-negative integer, or null (none).
+fn index_or_null(ctx: &Ctx<'_>, v: &Value<'_>, what: &str) -> rquickjs::Result<Option<usize>> {
+    if v.is_null() || v.is_undefined() {
+        return Ok(None);
+    }
+    match v.as_number().filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n <= u32::MAX as f64) {
+        Some(n) => Ok(Some(n as usize)),
+        None => Err(type_error(ctx, &format!("{what}: a line index (an integer from 0) or null"))),
+    }
+}
+
+/// A colour: `[r, g, b]` (integers 0-255) or `"#rrggbb"`.
+fn color_of(ctx: &Ctx<'_>, v: &Value<'_>, what: &str) -> rquickjs::Result<Option<Rgb>> {
+    if v.is_undefined() || v.is_null() {
+        return Ok(None);
+    }
+    let bad = || type_error(ctx, &format!("{what}: a colour is [r, g, b] (0-255) or \"#rrggbb\""));
+    if let Some(s) = v.as_string() {
+        let s = s.to_string()?;
+        let hex = s
+            .strip_prefix('#')
+            .filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+        let Some(h) = hex else { return Err(bad()) };
+        let byte = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(0);
+        return Ok(Some((byte(0), byte(2), byte(4))));
+    }
+    let Some(a) = v.as_array() else { return Err(bad()) };
+    if a.len() != 3 {
+        return Err(bad());
+    }
+    let mut c = [0u8; 3];
+    for (i, slot) in c.iter_mut().enumerate() {
+        let n: Value = a.get(i)?;
+        let n = n
+            .as_number()
+            .filter(|n| n.fract() == 0.0 && (0.0..=255.0).contains(n))
+            .ok_or_else(bad)?;
+        *slot = n as u8;
+    }
+    Ok(Some((c[0], c[1], c[2])))
+}
+
+/// `setLines`/`appendLines`'s argument: an array of lines, each a string or an array of spans
+/// `{ text, fg?, bg? }`.
+fn lines_of(ctx: &Ctx<'_>, v: &Value<'_>, what: &str) -> rquickjs::Result<Vec<Line>> {
+    let Some(arr) = v.as_array() else {
+        return Err(type_error(ctx, &format!("{what}: lines must be an array")));
+    };
+    if arr.len() > FLOAT_MAX_LINES {
+        return Err(Exception::throw_range(
+            ctx,
+            &format!("{what}: more than FLOAT_MAX_LINES ({FLOAT_MAX_LINES}) lines"),
+        ));
+    }
+    let mut out = Vec::with_capacity(arr.len());
+    for i in 0..arr.len() {
+        let line: Value = arr.get(i)?;
+        if let Some(s) = line.as_string() {
+            out.push(plain(&s.to_string()?));
+            continue;
+        }
+        let bad_line = || {
+            type_error(
+                ctx,
+                &format!("{what}: line {i} must be a string or an array of {{ text, fg?, bg? }} spans"),
+            )
+        };
+        let Some(spans) = line.as_array() else { return Err(bad_line()) };
+        let mut l = Vec::with_capacity(spans.len());
+        for j in 0..spans.len() {
+            let span: Value = spans.get(j)?;
+            let Some(o) = span.as_object().filter(|_| !span.is_array() && !span.is_function()) else {
+                return Err(bad_line());
+            };
+            let text = match prop(o, "text")?.as_string() {
+                Some(s) => one_row(&s.to_string()?),
+                None => return Err(type_error(ctx, &format!("{what}: line {i} span {j}: text must be a string"))),
+            };
+            let fg = color_of(ctx, &prop(o, "fg")?, what)?;
+            let bg = color_of(ctx, &prop(o, "bg")?, what)?;
+            l.push(Span { text, fg, bg });
+        }
+        out.push(l);
+    }
+    Ok(out)
+}
+
+/// Runs `f` on text buffer `id`, or throws when it is closed.
+fn with_buf<T>(ctx: &Ctx<'_>, floats: &Shared, id: u64, what: &str, f: impl FnOnce(&mut TextBuf) -> T) -> rquickjs::Result<T> {
+    let mut fl = floats.borrow_mut();
+    match fl.buf_mut(id) {
+        Some(b) => Ok(f(b)),
+        None => Err(type_error(ctx, &format!("{what}: text buffer {id} is closed"))),
+    }
+}
+
+/// The text buffer a `web.win` argument names: a handle from `web.buffers.create` (an object with its `id`).
+fn buf_arg(ctx: &Ctx<'_>, floats: &Shared, v: &Value<'_>, what: &str) -> rquickjs::Result<u64> {
+    if v.is_number() {
+        return Err(type_error(
+            ctx,
+            &format!("{what}: page buffers are not shown in floating windows yet; pass a text buffer from web.buffers.create()"),
+        ));
+    }
+    let id = v
+        .as_object()
+        .map(|o| prop(o, "id"))
+        .transpose()?
+        .and_then(|id| id.as_number())
+        .filter(|n| n.fract() == 0.0 && *n >= 1.0)
+        .ok_or_else(|| type_error(ctx, &format!("{what}: not a text buffer (pass one from web.buffers.create())")))? as u64;
+    if floats.borrow().buf(id).is_none() {
+        return Err(type_error(ctx, &format!("{what}: text buffer {id} is closed")));
+    }
+    Ok(id)
+}
+
+/// `web.buffers.create` on the `web.buffers` object (before it is frozen).
+pub fn install_create<'js>(ctx: &Ctx<'js>, buffers: &Object<'js>, floats: &Shared, cbs: &SharedCbs) -> rquickjs::Result<()> {
+    let (fl, cb) = (floats.clone(), cbs.clone());
+    let create = Function::new(
+        ctx.clone(),
+        move |ctx: Ctx<'js>, opts: Opt<Value<'js>>| -> rquickjs::Result<Object<'js>> {
+            const WHAT: &str = "web.buffers.create";
+            let o = options(&ctx, opts.0, WHAT)?;
+            let mut bo = BufOpts::default();
+            let mut bcb = BufCbs::default();
+            if let Some(o) = &o {
+                bo.editable = opt_bool(&ctx, o, "editable", WHAT)?.unwrap_or(false);
+                bo.prompt = opt_string(&ctx, o, "prompt", WHAT)?.unwrap_or_default();
+                bcb.on_change = opt_func(&ctx, o, "onChange", WHAT)?;
+                bcb.on_key = opt_func(&ctx, o, "onKey", WHAT)?;
+            }
+            let id = fl
+                .borrow_mut()
+                .create_buf(bo, true)
+                .map_err(|m| Exception::throw_range(&ctx, &format!("{WHAT}: {m}")))?;
+            cb.borrow_mut().bufs.insert(id, bcb);
+            buf_handle(&ctx, id, &fl, &cb)
+        },
+    )?;
+    buffers.set("create", create)
+}
+
+/// A text buffer's handle: `id` and its methods, frozen.
+fn buf_handle<'js>(ctx: &Ctx<'js>, id: u64, floats: &Shared, cbs: &SharedCbs) -> rquickjs::Result<Object<'js>> {
+    let h = Object::new(ctx.clone())?;
+    h.set("id", id as f64)?;
+    let fl = floats.clone();
+    h.set(
+        "setLines",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, lines: Value<'js>| {
+            let lines = lines_of(&ctx, &lines, "setLines")?;
+            with_buf(&ctx, &fl, id, "setLines", |b| b.lines = lines)
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set(
+        "appendLines",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, lines: Value<'js>| {
+            let lines = lines_of(&ctx, &lines, "appendLines")?;
+            let room = with_buf(&ctx, &fl, id, "appendLines", |b| FLOAT_MAX_LINES.saturating_sub(b.lines.len()))?;
+            if lines.len() > room {
+                return Err(Exception::throw_range(
+                    &ctx,
+                    &format!("appendLines: more than FLOAT_MAX_LINES ({FLOAT_MAX_LINES}) lines"),
+                ));
+            }
+            with_buf(&ctx, &fl, id, "appendLines", |b| b.lines.extend(lines))
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set(
+        "clear",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+            with_buf(&ctx, &fl, id, "clear", |b| b.lines.clear())
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set(
+        "setSelected",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Opt<Value<'js>>| {
+            let v = v.0.unwrap_or_else(|| Value::new_undefined(ctx.clone()));
+            let sel = index_or_null(&ctx, &v, "setSelected")?;
+            with_buf(&ctx, &fl, id, "setSelected", |b| b.selected = sel)
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set(
+        "setScroll",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Opt<Value<'js>>| {
+            let v = v.0.unwrap_or_else(|| Value::new_undefined(ctx.clone()));
+            let top = index_or_null(&ctx, &v, "setScroll")?;
+            with_buf(&ctx, &fl, id, "setScroll", |b| b.scroll = top)
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set(
+        "setEditable",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Value<'js>| {
+            let Some(on) = v.as_bool() else {
+                return Err(type_error(&ctx, "setEditable: true or false"));
+            };
+            with_buf(&ctx, &fl, id, "setEditable", |b| b.editable = on)
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set(
+        "getText",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+            with_buf(&ctx, &fl, id, "getText", |b| b.edit.text.clone())
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set(
+        "setText",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Value<'js>| {
+            let Some(s) = v.as_string() else {
+                return Err(type_error(&ctx, "setText: a string"));
+            };
+            let s = s.to_string()?;
+            with_buf(&ctx, &fl, id, "setText", |b| {
+                b.edit.clear();
+                b.edit.insert_str(&s);
+            })
+        })?,
+    )?;
+    let (fl, cb) = (floats.clone(), cbs.clone());
+    h.set(
+        "close",
+        Function::new(ctx.clone(), move || {
+            // Closing twice is nothing (an onClose tearing down its siblings may race another).
+            if fl.borrow_mut().close_buf(id) {
+                cb.borrow_mut().bufs.remove(&id);
+            }
+        })?,
+    )?;
+    freeze(ctx, &h)?;
+    Ok(h)
+}
+
+fn freeze<'js>(ctx: &Ctx<'js>, o: &Object<'js>) -> rquickjs::Result<()> {
+    let freeze: Function = ctx.globals().get::<_, Object>("Object")?.get("freeze")?;
+    freeze.call::<_, Value>((o.clone(),))?;
+    Ok(())
+}
+
+/// The geometry and look options shared by `web.win.open` and `win.update`.
+fn win_update(ctx: &Ctx<'_>, o: &Object<'_>, what: &str) -> rquickjs::Result<WinUpdate> {
+    Ok(WinUpdate {
+        x: opt_ratio(ctx, o, "x", what)?,
+        y: opt_ratio(ctx, o, "y", what)?,
+        w: opt_ratio(ctx, o, "width", what)?,
+        h: opt_ratio(ctx, o, "height", what)?,
+        title: opt_string(ctx, o, "title", what)?,
+        border: opt_bool(ctx, o, "border", what)?,
+        z: opt_int(ctx, o, "zIndex", what)?,
+        focusable: opt_bool(ctx, o, "focusable", what)?,
+    })
+}
+
+/// `web.win` (frozen, with `open`) on the `web` object (before it is frozen).
+pub fn install_win<'js>(ctx: &Ctx<'js>, web: &Object<'js>, floats: &Shared, cbs: &SharedCbs) -> rquickjs::Result<()> {
+    let win = Object::new(ctx.clone())?;
+    let (fl, cb) = (floats.clone(), cbs.clone());
+    win.set(
+        "open",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, buf: Value<'js>, opts: Opt<Value<'js>>| -> rquickjs::Result<Object<'js>> {
+                const WHAT: &str = "web.win.open";
+                let buf = buf_arg(&ctx, &fl, &buf, WHAT)?;
+                let o = options(&ctx, opts.0, WHAT)?;
+                let mut wo = WinOpts::default();
+                let mut wcb = WinCbs::default();
+                let mut enter = None;
+                if let Some(o) = &o {
+                    let u = win_update(&ctx, o, WHAT)?;
+                    let g = &mut wo.geom;
+                    g.x = u.x.unwrap_or(g.x);
+                    g.y = u.y.unwrap_or(g.y);
+                    g.w = u.w.unwrap_or(g.w);
+                    g.h = u.h.unwrap_or(g.h);
+                    wo.title = u.title.unwrap_or_default();
+                    wo.border = u.border.unwrap_or(true);
+                    wo.z = u.z.unwrap_or(0);
+                    wo.focusable = u.focusable.unwrap_or(true);
+                    enter = opt_bool(&ctx, o, "enter", WHAT)?;
+                    wcb.on_close = opt_func(&ctx, o, "onClose", WHAT)?;
+                    wcb.on_outside = opt_func(&ctx, o, "onOutsideClick", WHAT)?;
+                }
+                wo.enter = enter.unwrap_or(wo.focusable);
+                if wo.enter && !wo.focusable {
+                    return Err(type_error(
+                        &ctx,
+                        &format!("{WHAT}: enter: a window that is not focusable cannot be entered"),
+                    ));
+                }
+                let id = fl
+                    .borrow_mut()
+                    .open_win(buf, wo, true)
+                    .map_err(|m| Exception::throw_range(&ctx, &format!("{WHAT}: {m}")))?;
+                cb.borrow_mut().wins.insert(id, wcb);
+                win_handle(&ctx, id, &fl)
+            },
+        )?,
+    )?;
+    freeze(ctx, &win)?;
+    web.set("win", win)
+}
+
+/// A floating window's handle: `id` and its methods, frozen.
+fn win_handle<'js>(ctx: &Ctx<'js>, id: u64, floats: &Shared) -> rquickjs::Result<Object<'js>> {
+    let h = Object::new(ctx.clone())?;
+    h.set("id", id as f64)?;
+    let err = |ctx: &Ctx<'js>, what: &str, m: String| type_error(ctx, &format!("{what}: {m}"));
+    let fl = floats.clone();
+    h.set(
+        "setBuffer",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, buf: Value<'js>| {
+            let buf = buf_arg(&ctx, &fl, &buf, "setBuffer")?;
+            fl.borrow_mut().set_win_buf(id, buf).map_err(|m| err(&ctx, "setBuffer", m))
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set(
+        "update",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>, opts: Value<'js>| {
+            let Some(o) = options(&ctx, Some(opts), "update")? else {
+                return Ok(());
+            };
+            let u = win_update(&ctx, &o, "update")?;
+            fl.borrow_mut().update_win(id, u).map_err(|m| err(&ctx, "update", m))
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set(
+        "focus",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+            fl.borrow_mut().focus(id).map_err(|m| err(&ctx, "focus", m))
+        })?,
+    )?;
+    let fl = floats.clone();
+    h.set("blur", Function::new(ctx.clone(), move || fl.borrow_mut().blur(id))?)?;
+    let fl = floats.clone();
+    h.set(
+        "close",
+        Function::new(ctx.clone(), move || {
+            // Its onClose runs after this call returns (`Keys::float_sync`); closing twice is nothing.
+            fl.borrow_mut().close_win(id);
+        })?,
+    )?;
+    freeze(ctx, &h)?;
+    Ok(h)
+}
+
+// ---------- drawing ----------
+
+fn color(c: Rgb) -> cosmic_text::Color {
+    cosmic_text::Color::rgb(c.0, c.1, c.2)
+}
+
+fn fill(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, c: Rgb) {
+    let mut paint = tiny_skia::Paint::default();
+    paint.set_color_rgba8(c.0, c.1, c.2, 255);
+    if let Some(r) = tiny_skia::Rect::from_xywh(x, y, w, h) {
+        pm.fill_rect(r, &paint, tiny_skia::Transform::identity(), None);
+    }
+}
+
+/// A window's pixels, `w` x `h` physical px at `scale`: the border (the focused window's in
+/// `FLOAT_BORDER_FOCUSED`), the title row, the prompt row (with the caret when focused), then the lines,
+/// the selected one on `PICKER_SEL_BG`; spans in their colours, clipped at the right edge.
+pub fn paint(painter: &mut Painter, view: &WinView, w: u32, h: u32, scale: f32) -> Option<Pixmap> {
+    painter.scale = scale;
+    let mut pm = Pixmap::new(w.max(1), h.max(1))?;
+    let b = if view.border { scale.round().max(1.0) as u32 } else { 0 };
+    let edge = if view.focused { FLOAT_BORDER_FOCUSED } else { GHOST_FG };
+    pm.fill(tiny_skia::Color::from_rgba8(edge.0, edge.1, edge.2, 255));
+    let (iw, ih) = (w.saturating_sub(2 * b), h.saturating_sub(2 * b));
+    if iw == 0 || ih == 0 {
+        return Some(pm);
+    }
+    fill(&mut pm, b as f32, b as f32, iw as f32, ih as f32, PICKER_BG);
+    let row_h = ((PICKER_ROW_H as f32 * scale).round() as u32).max(1);
+    let pad = STATUS_BAR_PAD_X * scale;
+    let avail = (iw as f32 - 2.0 * pad).max(0.0);
+    let bottom = b + ih;
+    let mut y = b;
+    // One row: drawn into its own pixmap (the painter's text is as tall as the pixmap), then copied in.
+    let put = |pm: &mut Pixmap, y: &mut u32, row: Pixmap| {
+        pm.draw_pixmap(
+            b as i32,
+            *y as i32,
+            row.as_ref(),
+            &PixmapPaint::default(),
+            tiny_skia::Transform::identity(),
+            None,
+        );
+        *y += row_h;
+    };
+    let new_row = |y: u32, bg: Rgb| -> Option<Pixmap> {
+        let rh = row_h.min(bottom.saturating_sub(y));
+        let mut row = Pixmap::new(iw, rh.max(1))?;
+        row.fill(tiny_skia::Color::from_rgba8(bg.0, bg.1, bg.2, 255));
+        Some(row)
+    };
+    if !view.title.is_empty() && y < bottom {
+        let mut row = new_row(y, PICKER_BG)?;
+        painter.text(&mut row, &view.title, pad, avail, color(STATUS_BAR_MODE_FG));
+        put(&mut pm, &mut y, row);
+    }
+    if let Some((prompt, text, cursor)) = &view.prompt {
+        if y < bottom {
+            let mut row = new_row(y, PICKER_BG)?;
+            let pw = painter.text(&mut row, prompt, pad, avail, color(GHOST_FG));
+            painter.text(&mut row, text, pad + pw, (avail - pw).max(0.0), color(STATUS_BAR_FG));
+            if view.focused {
+                let cx = pad + pw + painter.measure(&text[..(*cursor).min(text.len())]);
+                let rh = row.height() as f32;
+                if cx <= pad + avail {
+                    fill(
+                        &mut row,
+                        cx,
+                        3.0 * scale,
+                        (1.5 * scale).round().max(1.0),
+                        (rh - 6.0 * scale).max(1.0),
+                        STATUS_BAR_FG,
+                    );
+                }
+            }
+            put(&mut pm, &mut y, row);
+        }
+    }
+    for (line, selected) in &view.rows {
+        if y >= bottom {
+            break;
+        }
+        let mut row = new_row(y, if *selected { PICKER_SEL_BG } else { PICKER_BG })?;
+        let rh = row.height() as f32;
+        let mut x = pad;
+        for span in line {
+            let room = pad + avail - x;
+            if room <= 0.0 {
+                break;
+            }
+            let sw = painter.measure(&span.text);
+            if let Some(bg) = span.bg {
+                fill(&mut row, x, 0.0, sw.min(room), rh, bg);
+            }
+            painter.text(&mut row, &span.text, x, room + 0.5, color(span.fg.unwrap_or(STATUS_BAR_FG)));
+            x += sw;
+        }
+        put(&mut pm, &mut y, row);
+    }
+    Some(pm)
+}
+
+/// One window's memory buffer and what it was painted with.
+struct Overlay {
+    buffer: MemoryRenderBuffer,
+    drawn: Option<(WinView, u32, u32, u32)>,
+}
+
+/// The floating windows as the compositor draws them: a memory buffer per window, repainted when its view,
+/// size or scale changes (as the picker's `Overlay`).
+#[derive(Default)]
+pub struct Overlays {
+    map: HashMap<u64, Overlay>,
+}
+
+impl Overlays {
+    pub fn new() -> Overlays {
+        Overlays::default()
+    }
+
+    /// The render elements of every open window, topmost first, each painted at the framebuffer's resolution
+    /// and drawn 1:1 into its logical rectangle.
+    pub fn elements(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        keys: &Keys,
+        layout: &Layout,
+        bar: &mut crate::statusbar::Bar,
+    ) -> Vec<MemoryRenderBufferRenderElement<GlesRenderer>> {
+        let mut floats = keys.floats.borrow_mut();
+        let order = floats.stacking();
+        self.map.retain(|id, _| order.contains(id));
+        let mut out = Vec::new();
+        for id in order.into_iter().rev() {
+            let Some((rect, view)) = floats.view(layout, id) else { continue };
+            let (loc, px) = crate::picker::to_physical(rect, layout.scale);
+            let (w, h) = (px.w as u32, px.h as u32);
+            let s120 = (layout.scale * 120.0).round() as u32;
+            let o = self.map.entry(id).or_insert_with(|| Overlay {
+                buffer: MemoryRenderBuffer::new(Fourcc::Abgr8888, (1, 1), 1, Transform::Normal, None),
+                drawn: None,
+            });
+            if !o
+                .drawn
+                .as_ref()
+                .is_some_and(|(v, dw, dh, ds)| v == &view && *dw == w && *dh == h && *ds == s120)
+            {
+                let Some(pm) = paint(bar.painter(), &view, w, h, layout.scale as f32) else {
+                    continue;
+                };
+                let (pw, ph) = (pm.width() as i32, pm.height() as i32);
+                let mut ctx = o.buffer.render();
+                ctx.resize((pw, ph));
+                let _ = ctx.draw(|mem| {
+                    mem.copy_from_slice(pm.data());
+                    Ok::<_, ()>(vec![Rectangle::from_size((pw, ph).into())])
+                });
+                ctx.update_opaque_regions(Some(vec![Rectangle::from_size((pw, ph).into())]));
+                drop(ctx);
+                o.drawn = Some((view, w, h, s120));
+            }
+            match MemoryRenderBufferRenderElement::from_buffer(
+                renderer,
+                loc.to_f64(),
+                &o.buffer,
+                None,
+                Some(Rectangle::from_size((px.w as f64, px.h as f64).into())),
+                Some(rect.size),
+                Kind::Unspecified,
+            ) {
+                Ok(e) => out.push(e),
+                Err(e) => eprintln!("[web] floating window {id}: {e:?}"),
+            }
+        }
+        out
+    }
+}
