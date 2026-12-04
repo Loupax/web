@@ -170,10 +170,11 @@ commands), so a user command never shadows a built-in one; defining the same nam
 replaces it. `:Name a b` calls `fn(["a", "b"])` (the arguments split as built-in commands
 split theirs). User commands are offered by the command-line completion with the built-ins.
 
-### `web.map(mode, keys, rhs)`
+### `web.map(mode, keys, rhs, opts)`
 
 Maps a key sequence in a mode. `mode`: `"n"` (NORMAL), `"i"` (INPUT, below), or `"p"` (the picker,
-below). `rhs`: a string starting with `:`, or a function (called with no arguments).
+below). `rhs`: a string starting with `:`, or a function (called with no arguments). `opts` is
+optional: `{ timeout }`, see "A timeout per mapping" below.
 
 A string `rhs` is one `:` line, as in a vim mapping (user, 2026-11-24: "both prefill a
 command and run a command use the exact same interface"):
@@ -199,6 +200,41 @@ mapping, the shell waits up to `web.settings.mapTimeout` ms (default 250; vim's 
 next key; on a timeout or a key that matches nothing, the pending keys are handled as
 they would have been without the mapping. Other keys (`<A-...>`, `<Space>`, arrows, ...)
 come when a mapping needs them.
+
+**A timeout per mapping** (C-MAPTIMEOUT-EACH, user, 2026-12-03: "allow the user to set their own timeouts per mapping,
+with a default to the global setting"). The fourth argument, `{ timeout }`, is how long this mapping waits
+between its keys: an integer from 1 to 10000 (milliseconds) or `Infinity` (until the next key comes). Without it
+the mapping waits `web.settings.mapTimeout`, read at the time of the wait (setting it after the `web.map` line
+still applies).
+
+```js
+// Marks: 'a .. 'z wait for the letter as long as it takes (Esc cancels)
+for (const k of "abcdefghijklmnopqrstuvwxyz") {
+  web.map("n", "'" + k, () => jumpTo(k), { timeout: Infinity });
+}
+web.map("n", "jk", ":echo hi<CR>", { timeout: 100 });   // a shorter wait than the default
+web.map("n", "gh", ":go https://example.com<CR>");       // no option: web.settings.mapTimeout
+```
+
+- After each key the wait is the **longest** `timeout` among the mappings the typed keys are a proper prefix of
+  (each its own, else the default), so a sibling on the default never cuts a longer wait short. `'a` (`Infinity`)
+  with `'b` (default): after `'` the wait is unbounded. A mapping the keys complete runs at once whatever its
+  `timeout`. Each new key computes the wait again.
+- `Infinity` leaves no deadline: nothing is flushed and no timer runs until a key comes. A key that continues no
+  mapping ends the wait as before (KEYS.md T120, vim's rule, kept on purpose: "let's not mess up with muscle
+  memory between nvim and web"): `'q` with no `'q` mapping runs `'` (nothing, if unmapped alone), then `q` as
+  without mappings. **Esc cancels an unbounded wait**: it continues no mapping, so the pending keys are
+  replayed (a lone `'` does nothing) and the Esc does its own job (clears search highlights).
+- The bar shows the pending keys at its right end in NORMAL (`'`, `'a`, `<C-x>`; KEYS.md T197).
+- `opts` must be a plain object, else `TypeError: web.map: options must be an object`. Its only key is
+  `timeout`; another key throws `TypeError: web.map: unknown option "<name>" (known: "timeout")` (a typo such as
+  `timout` does not pass silently). A `timeout` that is not an integer from 1 to 10000 or `Infinity` throws
+  `TypeError: web.map: timeout must be an integer from 1 to 10000 (milliseconds) or Infinity`. `undefined` for
+  `opts` or `timeout` is the same as leaving it out. A refused `web.map` maps nothing.
+- Mapping the same keys again replaces the mapping, its timeout included (no `opts`: back to the default).
+- `"i"` mappings take it too; an `Infinity` prefix holds that key in every text field until the next key (no
+  warning). `"p"` mappings are one key and never wait: a `timeout` there throws `TypeError: web.map: a "p" mapping
+  has no timeout (it is one key)`.
 
 #### Mode `"i"`: keys in INPUT (2026-11-30, user; C-INPUTMAP)
 
@@ -289,7 +325,7 @@ web.buffers.focusExisting = true;
 #### `web.settings.mapTimeout`
 
 Milliseconds the shell waits for the next key while the keys typed are the start of a longer `web.map`
-mapping (vim's `timeoutlen`), in NORMAL and, for `"i"` mappings, in INPUT (C-INPUTMAP). Default `250` (`MAP_TIMEOUT_MS` in config.rs; vim's is 1000). The getter returns
+mapping (vim's `timeoutlen`); the default for mappings without their own `timeout` (C-MAPTIMEOUT-EACH), in NORMAL and, for `"i"` mappings, in INPUT (C-INPUTMAP). Default `250` (`MAP_TIMEOUT_MS` in config.rs; vim's is 1000). The getter returns
 the current value, the default included.
 
 ```js

@@ -83,6 +83,8 @@ without the final <code>&lt;CR&gt;</code>, <code>web.map("n", "ge", ":go ")</cod
 line with that text typed. A mapping wins over the keys above (even <code>:</code>, as in vim; Esc
 cannot be mapped). While the keys typed are the start of a longer mapping, web waits up to
 <code>web.settings.mapTimeout</code> (250 ms by default) for the next one, then handles them as without the mapping.
+A mapping can wait differently: <code>web.map("n", "'a", fn, { timeout: Infinity })</code> waits as long as it takes (1 to 10000 ms
+or <code>Infinity</code>; Esc cancels), and the bar shows the keys waiting.
 The URL copy that used to be built in is a mapping now:
 <code>web.map("n", "yy", ":let @+ = @%&lt;CR&gt;")</code> (a lone <code>y</code> then yanks after the wait).</p>
 <p>The modes of <code>web.map</code>: <code>"n"</code> (NORMAL, above), <code>"i"</code> (INPUT: keys

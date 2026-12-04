@@ -34,7 +34,7 @@ use rquickjs::{Context, Ctx, Exception, Function, JsLifetime, Module, Object, Pe
 
 use crate::buffers::BufferInfo;
 use crate::config::{SCRIPT_BUDGET_MS, SCRIPT_CHAIN_MAX, SCRIPT_DEPTH_MAX, SCRIPT_MEMORY_MAX, SCRIPT_MODULE_MAX};
-use crate::keys::{parse_map_keys, parse_map_rhs, resolve_mapping, Effect, Keys, MapKey, MapLine, MapStep};
+use crate::keys::{parse_map_keys, parse_map_rhs, resolve_mapping, Effect, Keys, MapKey, MapLine, MapStep, Timeout};
 use crate::picker::PickAction;
 
 /// One script to load: where it is, the name the bar gives it (`init.js`) and the config directory
@@ -413,6 +413,8 @@ struct Mapping {
     notation: String,
     keys: Vec<MapKey>,
     rhs: MapRhs,
+    /// C-MAPTIMEOUT-EACH: `{ timeout }`; None = `web.settings.mapTimeout` at the time of the wait.
+    timeout: Option<Timeout>,
 }
 
 /// C-PICKDEL: whether Ctrl-d in each picker asks before deleting (default: yes).
@@ -429,6 +431,14 @@ impl Default for DeleteConfirm {
             bookmarks: true,
             buffers: true,
         }
+    }
+}
+
+impl Registry {
+    /// C-MAPTIMEOUT-EACH: a mapping's wait: its own `timeout`, else `web.settings.mapTimeout` now.
+    fn effective(&self, m: &Mapping) -> Timeout {
+        m.timeout
+            .unwrap_or(Timeout::Ms(self.map_timeout.unwrap_or(crate::config::MAP_TIMEOUT_MS)))
     }
 }
 
@@ -659,7 +669,7 @@ impl Scripts {
     /// `resolve_mapping` over the mappings.
     pub fn resolve_map(&self, typed: &[Option<MapKey>], can_wait: bool) -> MapStep {
         let r = self.reg.borrow();
-        resolve_mapping(typed, r.maps.iter().map(|m| m.keys.as_slice()), can_wait)
+        resolve_mapping(typed, r.maps.iter().map(|m| (m.keys.as_slice(), r.effective(m))), can_wait)
     }
 
     /// Mapping `index`'s keys (as written) and what it does.
@@ -675,7 +685,7 @@ impl Scripts {
     /// C-INPUTMAP: `resolve_mapping` over the INPUT mappings.
     pub fn resolve_input_map(&self, typed: &[Option<MapKey>], can_wait: bool) -> MapStep {
         let r = self.reg.borrow();
-        resolve_mapping(typed, r.input_maps.iter().map(|m| m.keys.as_slice()), can_wait)
+        resolve_mapping(typed, r.input_maps.iter().map(|m| (m.keys.as_slice(), r.effective(m))), can_wait)
     }
 
     /// C-INPUTMAP: INPUT mapping `index`'s keys (as written) and what it does.
@@ -843,9 +853,49 @@ impl Scripts {
     }
 }
 
-/// `web.map(mode, keys, rhs)`: checks everything at map time (an error throws, so it shows as
+/// C-MAPTIMEOUT-EACH: `web.map`'s fourth argument. Only `timeout` is known (a typo must not pass silently):
+/// an integer from 1 to 10000 (ms, as `web.settings.mapTimeout`) or `Infinity`; `undefined` is none.
+fn parse_map_options<'js>(ctx: &Ctx<'js>, opts: Option<Value<'js>>) -> rquickjs::Result<Option<Timeout>> {
+    let Some(v) = opts.filter(|v| !v.is_undefined()) else {
+        return Ok(None);
+    };
+    let obj = match v.as_object() {
+        Some(o) if !o.is_array() && !o.is_function() => o.clone(),
+        _ => return Err(Exception::throw_type(ctx, "web.map: options must be an object")),
+    };
+    for key in obj.keys::<String>() {
+        let key = key?;
+        if key != "timeout" {
+            return Err(Exception::throw_type(
+                ctx,
+                &format!("web.map: unknown option \"{key}\" (known: \"timeout\")"),
+            ));
+        }
+    }
+    let t: Value = obj.get("timeout")?;
+    if t.is_undefined() {
+        return Ok(None);
+    }
+    match t.as_number() {
+        Some(n) if n == f64::INFINITY => Ok(Some(Timeout::Infinite)),
+        Some(n) if n.fract() == 0.0 && (1.0..=10000.0).contains(&n) => Ok(Some(Timeout::Ms(n as u64))),
+        _ => Err(Exception::throw_type(
+            ctx,
+            "web.map: timeout must be an integer from 1 to 10000 (milliseconds) or Infinity",
+        )),
+    }
+}
+
+/// `web.map(mode, keys, rhs, opts)`: checks everything at map time (an error throws, so it shows as
 /// `init.js:LINE: web.map: ...`) and stores the mapping, replacing one with the same keys.
-fn web_map<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>, mode: String, keys: String, rhs: Value<'js>) -> rquickjs::Result<()> {
+fn web_map<'js>(
+    ctx: &Ctx<'js>,
+    reg: &Rc<RefCell<Registry>>,
+    mode: String,
+    keys: String,
+    rhs: Value<'js>,
+    opts: Option<Value<'js>>,
+) -> rquickjs::Result<()> {
     if mode != "n" && mode != "i" && mode != "p" {
         return Err(Exception::throw_type(
             ctx,
@@ -853,7 +903,14 @@ fn web_map<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>, mode: String, keys:
         ));
     }
     let parsed = parse_map_keys(&keys).map_err(|m| Exception::throw_type(ctx, &m))?;
+    let timeout = parse_map_options(ctx, opts)?;
     if mode == "p" {
+        if timeout.is_some() {
+            return Err(Exception::throw_type(
+                ctx,
+                "web.map: a \"p\" mapping has no timeout (it is one key)",
+            ));
+        }
         if parsed.len() != 1 || !parsed[0].ctrl {
             return Err(Exception::throw_type(
                 ctx,
@@ -867,6 +924,7 @@ fn web_map<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>, mode: String, keys:
             notation: keys,
             keys: parsed,
             rhs: MapRhs::Func(Persistent::save(ctx, f.clone())),
+            timeout: None,
         };
         let mut r = reg.borrow_mut();
         match r.pick_maps.iter_mut().find(|m| m.keys == mapping.keys) {
@@ -891,6 +949,7 @@ fn web_map<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>, mode: String, keys:
         notation: keys,
         keys: parsed,
         rhs,
+        timeout,
     };
     // C-INPUTMAP: "i" is parsed exactly as "n", into its own table.
     let maps = if mode == "i" { &mut r.input_maps } else { &mut r.maps };
@@ -935,9 +994,12 @@ fn install_web<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>) -> rquickjs::Re
     let r = reg.clone();
     web.set(
         "map",
-        Function::new(ctx.clone(), move |ctx: Ctx<'js>, mode: String, keys: String, rhs: Value<'js>| {
-            web_map(&ctx, &r, mode, keys, rhs)
-        })?,
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, mode: String, keys: String, rhs: Value<'js>, opts: rquickjs::function::Opt<Value<'js>>| {
+                web_map(&ctx, &r, mode, keys, rhs, opts.0)
+            },
+        )?,
     )?;
     let r = reg.clone();
     web.set(

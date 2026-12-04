@@ -254,15 +254,30 @@ impl Painter {
             }
             return Some(pm);
         }
-        let lay = status_layout(avail, gap, min_url, &view.mode, &view.url, &view.message, &mut |t| self.measure(t));
+        // C-MAPTIMEOUT-EACH T197: the keys waiting for a mapping take the right end; the message
+        // and the URL give way.
+        let pend_w = self.measure(&view.pending);
+        let pend_room = if pend_w > 0.0 { pend_w + gap } else { 0.0 };
+        let lay = status_layout(
+            (avail - pend_room).max(0.0),
+            gap,
+            min_url,
+            &view.mode,
+            &view.url,
+            &view.message,
+            &mut |t| self.measure(t),
+        );
         let mode_w = self.text(&mut pm, &lay.mode, pad, avail, rgb(mode_rgb));
         let url_x = pad + mode_w + gap;
         let msg_w = self.measure(&lay.message);
-        let url_max = (w as f32 - pad - msg_w - if msg_w > 0.0 { gap } else { 0.0 } - url_x).max(0.0);
+        let url_max = (w as f32 - pad - pend_room - msg_w - if msg_w > 0.0 { gap } else { 0.0 } - url_x).max(0.0);
         self.text(&mut pm, &lay.url, url_x, url_max + 0.5, fg);
         if msg_w > 0.0 {
-            let x = w as f32 - pad - msg_w;
+            let x = w as f32 - pad - pend_room - msg_w;
             self.text(&mut pm, &lay.message, x, msg_w + 0.5, fg);
+        }
+        if pend_w > 0.0 {
+            self.text(&mut pm, &view.pending, w as f32 - pad - pend_w, pend_w + 0.5, fg);
         }
         Some(pm)
     }

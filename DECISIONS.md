@@ -17,6 +17,10 @@ cases)".
   not mess up with muscle memory between nvim and web." Dropping the whole sequence with a message was
   considered and rejected.
 - **Esc cancels an unbounded wait**: it continues no mapping, so T120 replays the pending keys, then Esc does T7.
+- **To decide (the PR proposes these defaults, each easy to change):** (1) showcmd: the pending keys are shown at
+  the right of the bar in NORMAL only (`BarView.pending`, `Keys::pending_notation`); (2) `Infinity` is allowed in
+  `"i"` mappings, as C-INPUTMAP allows any key (a one-line check in `web_map` would refuse it); (3) the option is
+  named `timeout` (`parse_map_options` in script.rs), as Neovim's word, not `motionTimeout`.
 
 ## 2026-11-30 INPUT mappings map any key (C-INPUTMAP)
 

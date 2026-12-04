@@ -515,6 +515,7 @@ fn pickmsg_the_bar_paints_it_right_of_the_filter() {
         line: Some(('>', "ab".into(), 2, None)),
         ghost: String::new(),
         flash: false,
+        pending: String::new(),
     };
     let plain = p.paint(&v, 600, 24).unwrap();
     v.message = "not deleted".into();

@@ -232,6 +232,17 @@ impl MapKey {
     }
 }
 
+impl MapKey {
+    /// The key as `web.map` writes it (`<C-x>`, `<lt>`, else the character): the bar's pending keys.
+    pub fn notation(&self) -> String {
+        match (self.ctrl, self.ch) {
+            (true, c) => format!("<C-{c}>"),
+            (false, '<') => "<lt>".to_string(),
+            (false, c) => c.to_string(),
+        }
+    }
+}
+
 /// A modifier key's own press (Shift_L, Control_R, ISO_Level3_Shift, ...): it never takes part in
 /// a mapping, so holding Shift for the `T` of `gT` does not break the sequence.
 pub fn is_modifier_sym(sym: Keysym) -> bool {
@@ -323,11 +334,23 @@ pub fn parse_map_rhs(rhs: &str) -> Result<MapLine, String> {
     Ok(MapLine { text, run: false })
 }
 
+/// C-MAPTIMEOUT-EACH: how long keys wait for the rest of a mapping (`web.map`'s `{ timeout }`).
+/// The order is the "longest wait wins" rule: any `Ms` is shorter than `Infinite`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Timeout {
+    /// Milliseconds.
+    Ms(u64),
+    /// No deadline: until the next key.
+    Infinite,
+}
+
 /// What the keys pending so far do (`resolve_mapping`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapStep {
-    /// They are the start of a longer mapping: wait for the next key (up to the mapping timeout, `web.settings.mapTimeout`, default `MAP_TIMEOUT_MS`).
-    Wait,
+    /// They are the start of a longer mapping: wait for the next key, this long (the longest
+    /// `timeout` of the mappings they are a proper prefix of; each is its own `web.map` `timeout`, else
+    /// `web.settings.mapTimeout`, default `MAP_TIMEOUT_MS`).
+    Wait(Timeout),
     /// Mapping `index` matches the first `len` of them: run it; the rest are handled after.
     Fire { index: usize, len: usize },
     /// No mapping: the first one is handled as without mappings; the rest are matched again.
@@ -335,16 +358,28 @@ pub enum MapStep {
 }
 
 /// The pending-sequence matcher (vim's): `typed` are the pending keys (`None` = a key no mapping
-/// can hold), `maps` every mapping's keys. While `can_wait` and `typed` is a proper prefix of some
-/// mapping: `Wait`. Else the longest mapping `typed` starts with fires; else the first key is
-/// replayed. A timeout is the same call with `can_wait` false.
-pub fn resolve_mapping<'a>(typed: &[Option<MapKey>], maps: impl Iterator<Item = &'a [MapKey]> + Clone, can_wait: bool) -> MapStep {
+/// can hold), `maps` every mapping's keys with its effective timeout. While `can_wait` and `typed`
+/// is a proper prefix of some mapping: `Wait` with the longest timeout of those mappings. Else the
+/// longest mapping `typed` starts with fires; else the first key is replayed. A timeout is the same
+/// call with `can_wait` false.
+pub fn resolve_mapping<'a>(
+    typed: &[Option<MapKey>],
+    maps: impl Iterator<Item = (&'a [MapKey], Timeout)> + Clone,
+    can_wait: bool,
+) -> MapStep {
     let starts = |m: &[MapKey], t: &[Option<MapKey>]| t.len() <= m.len() && t.iter().zip(m).all(|(t, m)| *t == Some(*m));
-    if can_wait && maps.clone().any(|m| m.len() > typed.len() && starts(m, typed)) {
-        return MapStep::Wait;
+    if can_wait {
+        let longest = maps
+            .clone()
+            .filter(|(m, _)| m.len() > typed.len() && starts(m, typed))
+            .map(|(_, t)| t)
+            .max();
+        if let Some(t) = longest {
+            return MapStep::Wait(t);
+        }
     }
     let mut best: Option<(usize, usize)> = None;
-    for (i, m) in maps.enumerate() {
+    for (i, (m, _)) in maps.enumerate() {
         if m.len() <= typed.len() && starts(m, &typed[..m.len()]) && best.is_none_or(|(_, len)| m.len() > len) {
             best = Some((i, m.len()));
         }
@@ -650,6 +685,9 @@ pub struct BarView {
     pub ghost: String,
     /// C-BELL: the visual bell is lit (the bar takes `BELL_BG`/`BELL_FG`).
     pub flash: bool,
+    /// C-MAPTIMEOUT-EACH T197: the keys waiting for a mapping in NORMAL, as `web.map` writes them
+    /// (drawn at the right end; empty = none).
+    pub pending: String,
 }
 
 /// The shell's keyboard state (KEYS.md), fed by the compositor.
@@ -1076,8 +1114,12 @@ impl Keys {
                 None => MapStep::Replay,
             };
             match step {
-                MapStep::Wait => {
-                    self.map_deadline = Some(now + Duration::from_millis(self.map_timeout_ms()));
+                MapStep::Wait(t) => {
+                    // C-MAPTIMEOUT-EACH: an unbounded wait has pending keys and no deadline.
+                    self.map_deadline = match t {
+                        Timeout::Ms(n) => Some(now + Duration::from_millis(n)),
+                        Timeout::Infinite => None,
+                    };
                     break;
                 }
                 MapStep::Fire { index, len } => {
@@ -1246,8 +1288,12 @@ impl Keys {
                 None => MapStep::Replay,
             };
             match step {
-                MapStep::Wait => {
-                    self.map_deadline = Some(now + Duration::from_millis(self.map_timeout_ms()));
+                MapStep::Wait(t) => {
+                    // C-MAPTIMEOUT-EACH: an unbounded wait has pending keys and no deadline.
+                    self.map_deadline = match t {
+                        Timeout::Ms(n) => Some(now + Duration::from_millis(n)),
+                        Timeout::Infinite => None,
+                    };
                     break;
                 }
                 MapStep::Fire { index, len } => {
@@ -2224,6 +2270,19 @@ impl Keys {
         };
     }
 
+    /// C-MAPTIMEOUT-EACH T197: the keys waiting for a mapping, shown in NORMAL only (vim's showcmd).
+    fn pending_notation(&self) -> String {
+        if self.key_mode != KeyMode::Normal || self.vim_mode != VimMode::Normal {
+            return String::new();
+        }
+        self.map_pending
+            .iter()
+            .filter(|p| !is_modifier_sym(p.key.sym))
+            .filter_map(|p| MapKey::from_input(&p.key))
+            .map(|k| k.notation())
+            .collect()
+    }
+
     /// What the status bar shows now.
     pub fn bar_view(&self) -> BarView {
         let prompt = match self.vim_mode {
@@ -2254,6 +2313,7 @@ impl Keys {
                 n => format!("[{n}!] [{}] {}", self.buffers.current, self.url),
             },
             flash: self.bell.lit,
+            pending: self.pending_notation(),
             message: match question {
                 Some(q) => q,
                 // C-PICKMSG: PICK draws the filter line, so the message beside it is the one set in PICK.

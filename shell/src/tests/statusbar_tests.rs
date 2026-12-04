@@ -51,6 +51,7 @@ fn view(mode: &str, line: Option<&str>, ghost: &str) -> BarView {
         line: line.map(|l| (':', l.to_string(), l.len(), None)),
         ghost: ghost.into(),
         flash: false,
+        pending: String::new(),
     }
 }
 

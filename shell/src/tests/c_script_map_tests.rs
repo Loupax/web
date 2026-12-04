@@ -116,15 +116,15 @@ fn map_rhs_cr_rule() {
 fn map_matcher_steps() {
     let ks = |s: &str| parse_map_keys(s).unwrap();
     let maps = [ks("a"), ks("abc"), ks("xy")];
-    let it = || maps.iter().map(|m| m.as_slice());
+    let it = || maps.iter().map(|m| (m.as_slice(), Timeout::Ms(250)));
     let typed = |s: &str| ks(s).into_iter().map(Some).collect::<Vec<_>>();
-    assert_eq!(resolve_mapping(&typed("x"), it(), true), MapStep::Wait);
+    assert_eq!(resolve_mapping(&typed("x"), it(), true), MapStep::Wait(Timeout::Ms(250)));
     assert_eq!(resolve_mapping(&typed("xy"), it(), true), MapStep::Fire { index: 2, len: 2 });
     assert_eq!(resolve_mapping(&typed("xz"), it(), true), MapStep::Replay);
     assert_eq!(resolve_mapping(&typed("x"), it(), false), MapStep::Replay, "timeout: no full match");
     assert_eq!(
         resolve_mapping(&typed("a"), it(), true),
-        MapStep::Wait,
+        MapStep::Wait(Timeout::Ms(250)),
         "a is also the start of abc"
     );
     assert_eq!(resolve_mapping(&typed("a"), it(), false), MapStep::Fire { index: 0, len: 1 });
@@ -650,4 +650,27 @@ fn map_no_regression_a_pseudo_random_stream() {
         waited += same_with_and_without_mappings(&ev);
     }
     assert!(waited > 200, "the streams made the mapped shell wait {waited} times");
+}
+
+/// C-MAPTIMEOUT-EACH: `Wait` carries the longest timeout of the mappings the keys are a proper prefix of.
+#[test]
+fn map_matcher_wait_is_the_longest_timeout() {
+    let ks = |s: &str| parse_map_keys(s).unwrap();
+    let typed = |s: &str| ks(s).into_iter().map(Some).collect::<Vec<_>>();
+    let maps = [
+        (ks("jk"), Timeout::Ms(100)),
+        (ks("jj"), Timeout::Ms(600)),
+        (ks("'a"), Timeout::Infinite),
+        (ks("'b"), Timeout::Ms(250)),
+        (ks("jkl"), Timeout::Ms(50)),
+    ];
+    let it = || maps.iter().map(|(m, t)| (m.as_slice(), *t));
+    assert_eq!(resolve_mapping(&typed("j"), it(), true), MapStep::Wait(Timeout::Ms(600)));
+    assert_eq!(resolve_mapping(&typed("'"), it(), true), MapStep::Wait(Timeout::Infinite));
+    // `jk` is complete but also a prefix of `jkl`: only the longer mapping's timeout counts.
+    assert_eq!(resolve_mapping(&typed("jk"), it(), true), MapStep::Wait(Timeout::Ms(50)));
+    // The timeout of a mapping the keys complete does not matter.
+    assert_eq!(resolve_mapping(&typed("'a"), it(), true), MapStep::Fire { index: 2, len: 2 });
+    assert_eq!(resolve_mapping(&typed("'"), it(), false), MapStep::Replay);
+    assert!(Timeout::Ms(10_000) < Timeout::Infinite);
 }
