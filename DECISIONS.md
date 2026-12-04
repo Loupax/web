@@ -37,6 +37,12 @@ disposition=CEF_WOD_NEW_FOREGROUND_TAB action=Open`. User, 2026-12-04:
 
 This amends C-FOCUSEXISTING's "no `window.open`" scope for these popups only.
 
+Choices made in step 2 (agent, open for the user in the PR's "To decide"): the host decides (the shell sends
+`set-focus-existing`; the host matches its own pages' current and original URLs), only for popups from the
+page shown, and only for `http:`/`https:`/`file:` URLs. Chromium gives a `rel=opener` `target=_blank` link
+and a `target=_blank` form the same disposition, and `OnBeforePopup` cannot tell them from `window.open`,
+so they switch too on a match (a form posted to an open URL is switched to, not submitted).
+
 ## 2026-12-04 Page previews in floating windows (C-FLOATPAGE)
 
 Issue #804, from the 2026-12-04 planning session: a floating window (C-FLOATWIN) may show "a **read-only,

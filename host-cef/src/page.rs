@@ -174,6 +174,8 @@ struct Pages {
     /// `popup-open`'s one-shot allow.
     allow: Option<Allow>,
     allow_seq: u64,
+    /// C-FOCUSEXISTING-POPUP: the shell's `set-focus-existing` (`web.buffers.focusExisting`).
+    focus_existing: bool,
 }
 
 thread_local! {
@@ -724,7 +726,15 @@ fn before_popup(
             }
             ok
         });
-    let action = newtab::popup_action(disp, user_gesture != 0, allowed);
+    let mut action = newtab::popup_action(disp, user_gesture != 0, allowed);
+    // C-FOCUSEXISTING-POPUP: a click's window.open new tab from the page on screen to a URL a page
+    // already shows goes to the shell as `blank-link` (it switches to that buffer).
+    if action == newtab::PopupAction::Open
+        && with_pages(|ps| ps.shown == Some(id))
+        && newtab::focus_existing_popup(disp, user_gesture != 0, with_pages(|ps| ps.focus_existing), &url, open_pages)
+    {
+        action = newtab::PopupAction::BlankLink;
+    }
     // C-FOCUSEXISTING-POPUP step 1: one line per popup, to see what Slack's popups look like.
     log!("{}", newtab::popup_log_line(id, &url, user_gesture != 0, noopener, disp, action));
     log!(
@@ -775,7 +785,24 @@ fn before_popup(
             1
         }
         newtab::PopupAction::Drop => 1,
+        newtab::PopupAction::BlankLink => {
+            log!("popup to the shell as blank-link (focusExisting: a page shows {url})");
+            emit(Event::BlankLink { tab: id, url });
+            1
+        }
     }
+}
+
+/// C-FOCUSEXISTING-POPUP: every page's URL and the URL it was requested as before redirects (when it
+/// differs), as the shell matches them for `blank-link`.
+fn open_pages() -> Vec<(String, Option<String>)> {
+    with_pages(|ps| ps.pages.values().map(|p| (p.url.clone(), p.browser.clone())).collect::<Vec<_>>())
+        .into_iter()
+        .map(|(url, b)| {
+            let original = original_url(b.as_ref(), &url);
+            (url, original)
+        })
+        .collect()
 }
 
 /// C-POPUPS `popup-open <tab> <n>`: blocked popup `n` of page `tab`, taken out of its record. Its
@@ -1506,6 +1533,11 @@ pub fn run_command(line: &str) {
             });
             return crate::bufsearch::start(req, &query, mode, max_per_tab, snippet_len, pages);
         }
+        // C-FOCUSEXISTING-POPUP: read by before_popup; needs no page.
+        Command::SetFocusExisting { on } => {
+            log!("focusExisting {on}");
+            return with_pages(|ps| ps.focus_existing = on);
+        }
         Command::NewTab { req, .. } if with_pages(|ps| ps.quitting) => {
             // A browser created while CEF shuts down crashes the host (seen live by C4).
             return emit(Event::Error {
@@ -1653,6 +1685,7 @@ pub fn run_command(line: &str) {
         | Command::CloseAll
         | Command::ForgetSite { .. }
         | Command::Caret { .. }
+        | Command::SetFocusExisting { .. }
         | Command::NewTab { .. }
         | Command::ShowTab { .. }
         | Command::SetVisible { .. }

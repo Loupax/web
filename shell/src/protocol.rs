@@ -279,6 +279,11 @@ pub enum Command {
     Caret {
         on: bool,
     },
+    /// C-FOCUSEXISTING-POPUP: `web.buffers.focusExisting` for the host's popups (PROTOCOL.md
+    /// "Popups"): on, a click's `window.open` new tab to a URL a page already shows becomes `blank-link`.
+    SetFocusExisting {
+        on: bool,
+    },
     /// Forget a site's cookies and storage (P-FORGET-SHELL; `:forget-site`, `web --forget-site`).
     ForgetSite {
         site: String,
@@ -772,6 +777,12 @@ mod tests {
             (Command::Selection { req: 7 }, r#"{"cmd":"selection","req":7}"#),
             (Command::Caret { on: true }, r#"{"cmd":"caret","on":true}"#),
             (Command::Caret { on: false }, r#"{"cmd":"caret","on":false}"#),
+            // C-FOCUSEXISTING-POPUP.
+            (Command::SetFocusExisting { on: true }, r#"{"cmd":"set-focus-existing","on":true}"#),
+            (
+                Command::SetFocusExisting { on: false },
+                r#"{"cmd":"set-focus-existing","on":false}"#,
+            ),
             (
                 Command::ForgetSite {
                     site: "https://a.example/".into(),

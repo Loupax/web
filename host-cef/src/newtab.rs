@@ -8,6 +8,8 @@
 //!   outside the popup path: real Ctrl/Shift clicks on links; a middle-click never gets here, `MIDDLE_JS` cancels it first).
 //! - `BLANK_JS` (C-FOCUSEXISTING): a real plain left-click on a `target=_blank` link never reaches
 //!   `OnBeforePopup` either: the renderer cancels it and the shell opens it (`blank-link`).
+//! - `focus_existing_popup` (C-FOCUSEXISTING-POPUP): with `set-focus-existing` on, a click's
+//!   `window.open` new tab to a URL a page already shows is cancelled and becomes `blank-link` too.
 //!
 //! The context menu is gone altogether since C-NOMENU: see `HostContextMenuHandler`.
 
@@ -24,6 +26,9 @@ pub enum PopupAction {
     LoadInPlace,
     /// Cancel it and do nothing: no new page, and this page is not navigated either.
     Drop,
+    /// C-FOCUSEXISTING-POPUP: cancel it and hand its URL to the shell as `blank-link` (a page
+    /// already shows it: `focus_existing_popup`). Never returned by `popup_action`.
+    BlankLink,
 }
 
 /// What to do with a popup, by disposition (Chromium's) and whether the page had a user gesture
@@ -50,6 +55,25 @@ pub fn popup_action(disposition: D, user_gesture: bool, allowed: bool) -> PopupA
         D::CEF_WOD_UNKNOWN | D::CEF_WOD_CURRENT_TAB | D::CEF_WOD_SINGLETON_TAB => PopupAction::LoadInPlace,
         _ => PopupAction::Drop,
     }
+}
+
+/// C-FOCUSEXISTING-POPUP (DECISIONS.md 2026-12-04): whether a popup `popup_action` lets through
+/// (`Open`) goes to the shell as `blank-link` instead, so `web.buffers.focusExisting` switches to the
+/// buffer already showing it. Only with the setting on (`set-focus-existing`), a user gesture, the
+/// NEW_FOREGROUND_TAB disposition (`window.open(url)` without window features: Slack's link clicks;
+/// NEW_POPUP windows, OAuth and payment, keep their opener), a web or file URL, and a page whose URL
+/// or original URL (before redirects) is `url` byte for byte: `open` gives every page's
+/// `(url, original)`, called only when the rest holds. Anything else opens as before (`window.opener`
+/// and `Referer` kept). CEF always reports `no_javascript_access` 0, so it plays no part.
+pub fn focus_existing_popup<I>(disposition: D, user_gesture: bool, focus_existing: bool, url: &str, open: impl FnOnce() -> I) -> bool
+where
+    I: IntoIterator<Item = (String, Option<String>)>,
+{
+    focus_existing
+        && user_gesture
+        && matches!(disposition, D::CEF_WOD_NEW_FOREGROUND_TAB)
+        && link_click_url(url).is_some()
+        && open().into_iter().any(|(u, o)| u == url || o.as_deref() == Some(url))
 }
 
 /// C-FOCUSEXISTING-POPUP step 1: the one log line per popup, written before the host decides:
@@ -237,6 +261,122 @@ mod tests {
         ] {
             assert_eq!(link_click_url(bad), None, "{bad}");
         }
+    }
+
+    fn pages() -> Vec<(String, Option<String>)> {
+        vec![
+            ("https://a.test/one".into(), None),
+            ("https://b.test/final".into(), Some("https://b.test/redirect".into())),
+        ]
+    }
+
+    const ALL: [D; 13] = [
+        D::CEF_WOD_UNKNOWN,
+        D::CEF_WOD_CURRENT_TAB,
+        D::CEF_WOD_SINGLETON_TAB,
+        D::CEF_WOD_NEW_FOREGROUND_TAB,
+        D::CEF_WOD_NEW_BACKGROUND_TAB,
+        D::CEF_WOD_NEW_POPUP,
+        D::CEF_WOD_NEW_WINDOW,
+        D::CEF_WOD_SAVE_TO_DISK,
+        D::CEF_WOD_OFF_THE_RECORD,
+        D::CEF_WOD_IGNORE_ACTION,
+        D::CEF_WOD_SWITCH_TO_TAB,
+        D::CEF_WOD_NEW_PICTURE_IN_PICTURE,
+        D::CEF_WOD_NEW_SPLIT_VIEW,
+    ];
+
+    #[test]
+    fn focus_existing_takes_a_gesture_new_tab_to_an_open_url() {
+        let fg = D::CEF_WOD_NEW_FOREGROUND_TAB;
+        // The URL a page shows, and the URL a page was requested as before a redirect.
+        assert!(focus_existing_popup(fg, true, true, "https://a.test/one", pages));
+        assert!(focus_existing_popup(fg, true, true, "https://b.test/redirect", pages));
+        assert!(focus_existing_popup(fg, true, true, "https://b.test/final", pages));
+        // No page has it (exact match only: a fragment, a trailing slash, another case differ).
+        for u in [
+            "https://a.test/one#x",
+            "https://a.test/one/",
+            "https://A.test/one",
+            "https://c.test/",
+            "",
+        ] {
+            assert!(!focus_existing_popup(fg, true, true, u, pages), "{u}");
+        }
+        // Only web and file URLs, even when a page shows it.
+        let blank = || vec![("about:blank".to_string(), None)];
+        assert!(!focus_existing_popup(fg, true, true, "about:blank", blank));
+        let js = || vec![("javascript:alert(1)".to_string(), None)];
+        assert!(!focus_existing_popup(fg, true, true, "javascript:alert(1)", js));
+        let file = || vec![("file:///tmp/a.html".to_string(), None)];
+        assert!(focus_existing_popup(fg, true, true, "file:///tmp/a.html", file));
+    }
+
+    #[test]
+    fn focus_existing_leaves_everything_else_alone() {
+        let url = "https://a.test/one";
+        for d in ALL {
+            for gesture in [false, true] {
+                for on in [false, true] {
+                    let want = on && gesture && d == D::CEF_WOD_NEW_FOREGROUND_TAB;
+                    assert_eq!(
+                        focus_existing_popup(d, gesture, on, url, pages),
+                        want,
+                        "{d:?} gesture {gesture} setting {on}"
+                    );
+                    // No match: never.
+                    assert!(!focus_existing_popup(d, gesture, on, "https://c.test/", pages), "{d:?}");
+                }
+            }
+        }
+        // NEW_POPUP (window.open with features: OAuth, payment) keeps its opener even on a match.
+        assert!(!focus_existing_popup(D::CEF_WOD_NEW_POPUP, true, true, url, pages));
+    }
+
+    #[test]
+    fn focus_existing_lists_the_pages_only_when_it_has_to() {
+        let called = std::cell::Cell::new(0);
+        let open = || {
+            called.set(called.get() + 1);
+            pages()
+        };
+        assert!(!focus_existing_popup(
+            D::CEF_WOD_NEW_FOREGROUND_TAB,
+            true,
+            false,
+            "https://a.test/one",
+            open
+        ));
+        assert!(!focus_existing_popup(D::CEF_WOD_NEW_POPUP, true, true, "https://a.test/one", open));
+        assert!(!focus_existing_popup(
+            D::CEF_WOD_NEW_FOREGROUND_TAB,
+            false,
+            true,
+            "https://a.test/one",
+            open
+        ));
+        assert_eq!(called.get(), 0);
+        assert!(focus_existing_popup(
+            D::CEF_WOD_NEW_FOREGROUND_TAB,
+            true,
+            true,
+            "https://a.test/one",
+            open
+        ));
+        assert_eq!(called.get(), 1);
+    }
+
+    #[test]
+    fn popup_log_line_names_the_blank_link_action() {
+        assert!(popup_log_line(
+            8,
+            "https://a.test/one",
+            true,
+            false,
+            D::CEF_WOD_NEW_FOREGROUND_TAB,
+            PopupAction::BlankLink
+        )
+        .ends_with("disposition=CEF_WOD_NEW_FOREGROUND_TAB action=BlankLink"));
     }
 
     #[test]

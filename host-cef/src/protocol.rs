@@ -63,6 +63,12 @@ pub enum Command {
     Caret {
         on: bool,
     },
+    /// C-FOCUSEXISTING-POPUP: `web.buffers.focusExisting` on/off (off at every start). On: a gesture
+    /// `window.open` new tab from the page shown, to a URL a page already shows, is cancelled and
+    /// reported as `blank-link` (PROTOCOL.md "Popups").
+    SetFocusExisting {
+        on: bool,
+    },
     /// C4: a new page (`url`, default about:blank), hidden until `show-tab`; answered by
     /// `tab-created` with the same `req`.
     NewTab {
@@ -1105,6 +1111,12 @@ mod tests {
             (r#"{"cmd":"zoom","factor":1.5}"#, Command::Zoom { factor: 1.5 }),
             (r#"{"cmd":"caret","on":true}"#, Command::Caret { on: true }),
             (r#"{"cmd":"caret","on":false}"#, Command::Caret { on: false }),
+            // C-FOCUSEXISTING-POPUP.
+            (r#"{"cmd":"set-focus-existing","on":true}"#, Command::SetFocusExisting { on: true }),
+            (
+                r#"{"cmd":"set-focus-existing","on":false}"#,
+                Command::SetFocusExisting { on: false },
+            ),
             (r#"{"cmd":"quit"}"#, Command::Quit),
             (r#"{"cmd":"close-all"}"#, Command::CloseAll),
         ];
@@ -1191,6 +1203,8 @@ mod tests {
             r#"{"cmd":"zoom","factor":"big"}"#,
             r#"{"cmd":"caret"}"#,
             r#"{"cmd":"caret","on":"yes"}"#,
+            r#"{"cmd":"set-focus-existing"}"#,
+            r#"{"cmd":"set-focus-existing","on":1}"#,
             r#"{"cmd":"selection"}"#,
             r#"{"cmd":"selection","req":"7"}"#,
             r#"{"url":"x"}"#,

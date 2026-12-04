@@ -803,6 +803,9 @@ pub struct Keys {
     /// `:set caret` (C-CARETCMD): Chromium's caret browsing, as last asked of the host. Off at
     /// start, not kept between runs (the host also turns it off at its start).
     pub caret: bool,
+    /// C-FOCUSEXISTING-POPUP: `web.buffers.focusExisting` as last sent to the host
+    /// (`set-focus-existing`; off at the host's start). `Keys::sync_focus_existing`.
+    pub host_focus_existing: bool,
     /// The open picker (C-PICK, `picker.rs`), while `vim_mode` is `Pick`.
     pub picker: Option<crate::picker::Picker>,
     /// C-FILEPICK: the open file chooser (`filepick.rs`), while its picker is shown.
@@ -866,6 +869,7 @@ impl Keys {
             open_popups: 0,
             popup_return: None,
             caret: false,
+            host_focus_existing: false,
             picker: None,
             filedlg: None,
             file_dir: None,

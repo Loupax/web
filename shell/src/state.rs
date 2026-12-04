@@ -618,6 +618,11 @@ impl State {
                 if protocol != 1 {
                     self.log(&format!("host speaks protocol {protocol} ({engine}); this shell knows 1"));
                 }
+                // C-FOCUSEXISTING-POPUP: the host starts with focusExisting off; what init.js set
+                // before it connected is sent now.
+                self.keys.host_focus_existing = false;
+                self.keys.sync_focus_existing();
+                self.apply_key_effects(0);
             }
             Event::TabCreated {
                 tab,

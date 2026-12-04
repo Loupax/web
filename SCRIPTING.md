@@ -345,8 +345,14 @@ web.buffers.focusExisting = true;
 - Exact URLs only: a different `#fragment`, query or trailing slash is another page. A buffer that was
   redirected (`http:` to `https:`, GitHub's `/issues/7` to `/pull/7`) matches the URL it was requested as
   too, as long as it shows that page; once it navigates elsewhere the old URL stops matching.
-- Only those clicks: a middle-click (KEYS.md T105) always opens a new buffer, which is the way around it.
-  `window.open`, forms, `:new`, `:go` and a `web URL` from outside never look for an open buffer.
+- A click's `window.open(url)` too (2026-12-04, C-FOCUSEXISTING-POPUP, KEYS.md T240): sites such as Slack
+  cancel the link click and open the URL with `window.open`. When a page opens a new tab from a user
+  gesture (no window features; also a `rel=opener` link or a `target=_blank` form) to a URL an open buffer
+  matches as above, that buffer is shown the same way and no popup opens. With no match it opens as a popup
+  as before (`window.opener` and `Referer` kept). Popup windows (`window.open` with features, e.g.
+  `"popup,width=500"`: OAuth and payment) and `window.open` without a user gesture are never switched.
+- A middle-click (KEYS.md T105) always opens a new buffer, which is the way around it. `:new`, `:go` and a
+  `web URL` from outside never look for an open buffer.
 - Only `true` or `false`; any other value is a script error and the setting keeps its value. `:source` puts
   it back to `false` before it runs the files again.
 

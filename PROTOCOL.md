@@ -120,6 +120,7 @@ C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4
 | `find-clear` | `{"cmd":"find-clear"}` | end the find: highlights go, the active match stays selected. CEF/Chromium then focuses the link or control holding the active match (only now, not while the find is open; C-ENTER), so an Enter given to the page afterwards follows that link or presses that button |
 | `zoom <n>` | `{"cmd":"zoom","factor":1.25}` | page zoom as a factor, 1.0 = 100 %, 0.25..5 |
 | `caret on\|off` | `{"cmd":"caret","on":true}` | the engine's caret browsing (a text caret in the page that the arrow keys move; `:set caret`, C-CARETCMD). Off at every host start, also when an earlier run turned it on; takes effect at once, no reload. web-host-cef: Chrome's preference `settings.a11y.caretbrowsing.enabled` set with `CefRequestContext::SetPreference` on the global request context (`CefString::from("")` as the error out-parameter, see "Third-party cookies off"), read back and logged (`caret: ...=true: set=1 now=Some(true)`); a failure is an `error` event. Needs no page |
+| `set-focus-existing on\|off` | `{"cmd":"set-focus-existing","on":true}` | C-FOCUSEXISTING-POPUP: the shell's `web.buffers.focusExisting`. Off at every host start; the shell sends it after `hello` when on, and whenever a script call or `:source` changes it. On: a gesture `window.open` new tab to a URL a page already shows becomes `blank-link` ("Popups"). Needs no page |
 | `forget-site <site>` | `{"cmd":"forget-site","site":"https://mail.example.com/"}` | forget a site: cookies and storage (below); answered by `forgot` |
 | `new-tab <req> [url]` | `{"cmd":"new-tab","req":3,"url":"example.com"}` | create a page (default `about:blank`; no scheme means `https://`), hidden; answered by `tab-created` with the same `req`. While quitting: an `error` |
 | `show-tab <id>` | `{"cmd":"show-tab","tab":4}` | show page `id` (visible, keyboard focus), hide every other page (but those kept visible by `set-visible`); unknown id: `error` |
@@ -140,7 +141,7 @@ C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4
 **`tab` on page commands.** `open`, `back`, `forward`, `reload`, `stop`, `find`, `find-clear`,
 `blur-field`, `focus-field`, `selection`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
 hidden; without it on the shown page. An unknown `tab` is an `error`, except for the field commands
-("Field edit"). `forget-site` and `caret` are host-wide. `search-text` without `tab` means every page,
+("Field edit"). `forget-site`, `caret` and `set-focus-existing` are host-wide. `search-text` without `tab` means every page,
 not the shown one; with an unknown `tab` it is answered `skipped: closed` ("Searching page text").
 
 Commands that need no answer get none; a command the host cannot use (not JSON,
@@ -195,7 +196,8 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
   or, with `web.buffers.focusExisting`, shows a buffer already at that URL (KEYS.md T170). Kept apart from
   `open-link` because a middle-click ignores that setting. Left to the popup path ("Popups"): links with
   `download`, with `rel` containing `opener`, other schemes, and clicks a page handler stopped from reaching
-  `window` (`stopPropagation`). Pages cannot send it, as `open-link`.
+  `window` (`stopPropagation`). Pages cannot send it, as `open-link`. Since C-FOCUSEXISTING-POPUP (2026-12-04)
+  the host also sends it for a popup it cancels with `set-focus-existing` on ("Popups").
 - `notify` (C-BELL): page `tab` (any frame of it) showed a Web Notification ("Notifications" below).
   `title`, `body`, `tag` as the page gave them (`tag` `""` when none), `origin` the notifying
   frame's origin (`null` when opaque). The host caps them (title 200, body 500, tag 100, origin 200
@@ -532,6 +534,19 @@ By disposition (`host-cef/src/newtab.rs`) and gesture:
   the opener's `sessionStorage` (it had no `window.opener` before either). What still comes here as a
   `target=_blank` link: one with `rel=opener` (its `window.opener` works), `download`, a script's
   `a.click()` (untrusted), a click a page handler stopped (`stopPropagation`), and forms.
+- **focusExisting** (C-FOCUSEXISTING-POPUP, 2026-12-04, DECISIONS.md; Slack opens links with
+  `e.preventDefault(); window.open(url)`, which `blank-link`'s renderer script never sees): with
+  `set-focus-existing` on, a popup the rule above lets through is **cancelled and reported as `blank-link`**
+  (the page's `window.open` returns `null`; no `tab-created`) when all of these hold: the disposition is
+  **foreground tab** (`window.open(url)` without window features; also a `rel=opener` `target=_blank` link
+  and a `target=_blank` form), it had a **user gesture**, it comes from the **page shown** (`show-tab`; the
+  shell ignores `blank-link` from other pages), its URL is `http:`/`https:`/`file:`, and **a page of the
+  host already shows that URL**: its current URL or the URL it was requested as before redirects (the
+  visible navigation entry's original URL, as in `url`'s `original`), byte for byte. The shell then
+  switches to that buffer as for any `blank-link` (KEYS.md T170). Everything else opens as before, with
+  `window.opener` and `Referer`: no match, the setting off, no gesture, and **popup windows**
+  (`window.open` with features: OAuth and payment). CEF reports `no_javascript_access` 0 for every popup,
+  explicit `noopener` too, so it plays no part. The log line below says `action=BlankLink`.
 - the same **without** a gesture: cancelled (the page's `window.open` returns `null`, as with Chrome's
   blocker), recorded in its page and reported as `popup-blocked`. A page forgets its blocked popups when
   it starts a cross-document load (reload included); the shell clears its list on the same `load start`.
@@ -540,7 +555,7 @@ By disposition (`host-cef/src/newtab.rs`) and gesture:
 - this tab (`CURRENT_TAB`, ...): loaded in the page that asked.
 
 The host logs one line per popup before it decides (C-FOCUSEXISTING-POPUP, stderr, so the session journal):
-`popup from <tab>: url=<target_url> gesture=<0|1> noopener=<0|1> disposition=<name> action=<Open|Block|LoadInPlace|Drop>`
+`popup from <tab>: url=<target_url> gesture=<0|1> noopener=<0|1> disposition=<name> action=<Open|Block|LoadInPlace|Drop|BlankLink>`
 (`journalctl --user -b | grep 'popup from'`; `noopener` is CEF's `no_javascript_access` as `OnBeforePopup` gets it).
 
 **`popup-open <id> <n>`** takes blocked popup `n` out of the page's record and:

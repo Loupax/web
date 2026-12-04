@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>fe P</title>
+<style>
+  /* C-FOCUSEXISTING-POPUP live check (c_focusexisting_popup_live.py). Red page P: target=_blank links
+     whose click handler cancels the click and opens the URL itself, as Slack does:
+     e.preventDefault(); window.open(url) (NEW_FOREGROUND_TAB), or with window features (NEW_POPUP). */
+  html, body { margin: 0; font: 20px sans-serif; background: #ff0000; }
+  .box { position: absolute; left: 40px; width: 300px; height: 60px; line-height: 60px; text-align: center;
+         border: 2px solid #345; background: #fff; }
+  #tob { top: 40px; } #tobx { top: 140px; } #popup { top: 240px; }
+</style>
+<a id="tob" class="box js" href="fe-b.html" target="_blank">link one: B</a>
+<a id="tobx" class="box js" href="fe-b.html#x" target="_blank">link two: B#x</a>
+<a id="popup" class="box" href="fe-b.html" target="_blank">link three: B, popup window</a>
+<script>
+  for (const a of document.querySelectorAll('a.js')) {
+    a.addEventListener('click', e => { e.preventDefault(); window.open(a.href); });
+  }
+  document.getElementById('popup').addEventListener('click', e => {
+    e.preventDefault();
+    window.open(e.currentTarget.href, '_blank', 'popup,width=400,height=300');
+  });
+</script>

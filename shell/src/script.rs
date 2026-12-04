@@ -1579,6 +1579,7 @@ impl Keys {
         s.held.extend(r.lines);
         self.effects
             .push(Effect::Log(format!("{label}: ran in {} ms", start.elapsed().as_millis())));
+        self.sync_focus_existing();
         match r.error {
             Some(e) => {
                 self.script_error(e);
@@ -1610,6 +1611,8 @@ impl Keys {
         // called us may still be draining them); with none waiting, no timer is left running.
         self.stop_idle_map_timer();
         let (ran, failed) = self.load_scripts_with(&files, budget);
+        // C-FOCUSEXISTING-POPUP: a file that no longer sets it (or none at all) turns it off in the host.
+        self.sync_focus_existing();
         self.effects
             .push(Effect::Log(format!("script: sourced {ran} file(s), {failed} failed")));
         if failed == 0 {
@@ -1705,6 +1708,19 @@ impl Keys {
         self.run_script_lines(r.lines);
         // C-FLOATWIN: the onClose of windows the call closed, and the mode a focused window wants.
         self.float_sync();
+        self.sync_focus_existing();
+    }
+
+    /// C-FOCUSEXISTING-POPUP: tells the host `web.buffers.focusExisting` (`set-focus-existing`) when it
+    /// differs from what the host was last told, so the host can turn a click's `window.open` to an
+    /// open URL into `blank-link`. Called after every call into JS (the init file, `:source`, a
+    /// command, mapping, handler) and at `hello` (a new host starts with it off).
+    pub fn sync_focus_existing(&mut self) {
+        let on = self.scripts.as_ref().is_some_and(|s| s.focus_existing());
+        if on != self.host_focus_existing {
+            self.host_focus_existing = on;
+            self.effects.push(Effect::Send(crate::protocol::Command::SetFocusExisting { on }));
+        }
     }
 
     /// `web.cmd`'s lines, each as typed after `:` (a chain past the depth limit drops the rest).

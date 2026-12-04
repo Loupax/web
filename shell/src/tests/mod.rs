@@ -25,6 +25,7 @@ mod c_filepick_tests;
 mod c_flicker_tests;
 mod c_floatpage_tests;
 mod c_floatwin_tests;
+mod c_focusexisting_popup_tests;
 mod c_focusexisting_tests;
 mod c_focuskeys_tests;
 mod c_inputmap_tests;

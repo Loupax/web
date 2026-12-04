@@ -19,7 +19,8 @@ Session 1, init.js `web.buffers.focusExisting = true;`:
   - a middle-click on the B link: a new buffer (`open-link`), the setting is ignored;
   - the link to /fe-redir (a 302 to fe-b.html?r=1; C-FOCUSEXISTING-REDIRECT): a new buffer 5 whose `url` event
     carries `original` = the link's URL; back to buffer 1 and a second click: buffer 5 is shown, `already open`;
-  - the rel=opener link: Chromium's popup path as before (`tab-created` with `opener`, window.opener kept).
+  - the rel=opener link: Chromium's popup path; B is open, so the host turns it into `blank-link`
+    (C-FOCUSEXISTING-POPUP) and buffer 2 is shown.
 Session 2, init.js without the setting: a click on the B link twice opens two new buffers.
 Exit 0 when every step passed. Needs what test/live.py needs, and PIL."""
 
@@ -97,7 +98,8 @@ def session(a, out, name, init, wl, nest_env, url_a, url_b, results, steps):
     for sub in ("config/web/profiles/default", "state", "data", "web-state"):
         os.makedirs(os.path.join(d, sub), mode=0o700)
     with open(os.path.join(d, "config/web/profiles/default/init.js"), "w") as f:
-        f.write(init)
+        # Ctrl-^ has had no built-in key since #770 (KEYS.md T84): the vim mapping the steps use.
+        f.write(init + 'web.map("n", "<C-^>", ":bufferAlternate<CR>");\n')
     env = dict(os.environ, WAYLAND_DISPLAY=wl, XDG_CONFIG_HOME=os.path.join(d, "config"),
                XDG_STATE_HOME=os.path.join(d, "state"), XDG_DATA_HOME=os.path.join(d, "data"))
     env.pop("WAYLAND_SOCKET", None)
@@ -305,17 +307,21 @@ def steps_on(c):
     c["step"]("T170 redirect: a buffer matches the URL its page was requested as", redirect)
 
     def opener():
+        # BLANK_JS leaves a rel=opener link to Chromium's popup path; since C-FOCUSEXISTING-POPUP the host
+        # turns that popup (a gesture NEW_FOREGROUND_TAB) into `blank-link` when a buffer has the URL (B is
+        # buffer 2). With no match it stays a popup with window.opener (c_focusexisting_popup_live.py).
         k = log.mark()
         click("opener")
-        m = log.wait(r'host event: \{"event":"tab-created","tab":(\d+),"opener":\d+,"cause":"popup"', k, 15)
-        log.wait(r'host event: \{"event":"title","tab":' + m.group(1) + r',"title":"fe B opener=yes"', k, 15)
-        if any('"event":"blank-link"' in l for l in log.lines[k:]):
-            raise Fail("a rel=opener link sent blank-link")
-        buffers.append(6)
-        current(k, 6, 6)
-        return f"rel=opener: Chromium's popup (tab {m.group(1)}, window.opener kept), not blank-link"
+        log.wait(r"popup from \d+: url=" + re.escape(c["url_b"]) + r" gesture=1 noopener=0 "
+                 r"disposition=CEF_WOD_NEW_FOREGROUND_TAB action=BlankLink", k, 10)
+        blank_event(c, k, c["url_b"])
+        current(k, 2, 5)
+        bar(k, r"NORMAL \| already open: \[2\] fe B opener=no")
+        c["no_new_page"](k, "the rel=opener link to an open URL")
+        c["shows"](BLUE, "b-opener-switched.png")
+        return "rel=opener to B (open in buffer 2): the host's popup became blank-link, buffer 2 shown, no new page"
 
-    c["step"]("T94 a rel=opener target=_blank link stays a popup", opener)
+    c["step"]("T94/T240 a rel=opener target=_blank link to an open URL switches (focusExisting popups)", opener)
 
 
 def steps_off(c):
