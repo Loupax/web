@@ -162,3 +162,8 @@
       the user sends one Slack click's journal lines. Step 2 (after that): apply focusExisting to gesture popups in the
       variant that fits (noopener or not; URL at OnBeforePopup or at first navigation), set-focus-existing command,
       DECISIONS.md amends C-FOCUSEXISTING's "no window.open". Full spec and tests: issue #797.
+
+=== from TODO.txt: --- (no header)
+- [x] C-BARCOPY DONE 3e1cfcd #813 [M] [WIP] (C-FIELDEDIT done #810) (issue #800)
+      Mouse selection on the status bar (PRIMARY; triple-click = full unelided segment), `:messages [filter]` picker,
+      `<C-y>` in PICK yanks the row. Two "To decide" points go in its PR. Full spec: issue #800.
