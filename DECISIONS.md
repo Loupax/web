@@ -2,6 +2,20 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-04 focusExisting for gesture popups: gate on the disposition (C-FOCUSEXISTING-POPUP)
+
+Issue #797. Slack opens links with `window.open`, so `web.buffers.focusExisting` (C-FOCUSEXISTING) never saw
+them. The step-1 log (#798) on the user's Slack click: `url=<the real link> gesture=1 noopener=0
+disposition=CEF_WOD_NEW_FOREGROUND_TAB action=Open`. User, 2026-12-04:
+
+- "`noopener=0` comes in for every popup in CEF (`no_javascript_access` is an output parameter initialized to
+  `0`, even for explicit `noopener`), so Step 2 cannot gate on `no_javascript_access`."
+- "Instead, gate on `CEF_WOD_NEW_FOREGROUND_TAB` + `user_gesture` (leaving `CEF_WOD_NEW_POPUP` OAuth/payment
+  windows alone), and ideally only cancel/emit `blank-link` when an open tab already matches the URL (or
+  `original`), so non-matching popups still open normally with `window.opener` and `Referer` intact."
+
+This amends C-FOCUSEXISTING's "no `window.open`" scope for these popups only.
+
 ## 2026-12-04 Page previews in floating windows (C-FLOATPAGE)
 
 Issue #804, from the 2026-12-04 planning session: a floating window (C-FLOATWIN) may show "a **read-only,

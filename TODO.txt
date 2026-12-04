@@ -547,7 +547,7 @@ stop early on a hard failure.
       `await web.cmd("b app.slack.com")` falling back to `new`), DECISIONS.md. Tests: ok true/false for a good line,
       an unknown command, `:b nomatch`, a user command that throws; order of several awaited lines; promise ignored
       = no unhandled rejection; `:source` while a promise is pending drops it without error.
-- [ ] C-FOCUSEXISTING-POPUP [M] WAITING FOR USER (step 1 DONE 2026-12-03, 4edc438, #798; installed) (issue #797; user, 2026-12-03: Slack links opened through window.open skip focusExisting; checked live: tab-created cause=popup, no blank-link)
+- [ ] C-FOCUSEXISTING-POPUP [M] [WIP step 2] (step 1 DONE 2026-12-03, 4edc438, #798; user log 2026-12-04: real URL, gesture=1, noopener=0 always, NEW_FOREGROUND_TAB) (issue #797; user, 2026-12-03: Slack links opened through window.open skip focusExisting; checked live: tab-created cause=popup, no blank-link)
       Step 1 (done): log URL, user_gesture, no_javascript_access and disposition in OnBeforePopup; merge, reinstall,
       the user sends one Slack click's journal lines. Step 2 (after that): apply focusExisting to gesture popups in the
       variant that fits (noopener or not; URL at OnBeforePopup or at first navigation), set-focus-existing command,
