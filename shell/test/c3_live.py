@@ -216,15 +216,16 @@ def main():
             k2 = log.mark()
             inject("key:esc", "wait:80", "key:esc", "wait:500")
             bar(r"NORMAL \|", k2)
+            # C-ESCHOLD (T1, T2): the first Esc is held back and Esc Esc swallows both; the page sees neither.
             _, down2, up2 = page_saw()
-            if down2.count("Escape") != 1 or up2.count("Escape") != 1:
-                raise Fail(f"the page should see exactly the first Esc: {down2} / {up2}")
+            if "Escape" in down2 or "Escape" in up2:
+                raise Fail(f"the page saw an Esc of Esc Esc (T2): {down2} / {up2}")
             inject("key:x", "wait:400")
             _, down3, _ = page_saw()
             if down3.count("x") != 1:
                 raise Fail(f"x in NORMAL reached the page: {down3}")
-            return "i -> INPUT (the page got x, never i); Esc Esc -> NORMAL, the page saw one Esc down and up"
-        step("T6 T5 T1 T2 T34 T21: i, typing, Esc Esc", input_mode)
+            return "i -> INPUT (the page got x, never i); Esc Esc -> NORMAL, the page saw no Esc, down or up (C-ESCHOLD)"
+        step("T6 T5 T1 T2 T34 T21: i, typing, Esc Esc (neither Esc reaches the page)", input_mode)
 
         def slow_esc():
             k = log.mark()
@@ -359,11 +360,35 @@ def main():
             k = log.mark()
             command("let @% = @+", wait=300)
             bar(r"NORMAL \| web: register @% is read-only", k)
+            return ":let @+ = @% copies the URL (the nested desktop's clipboard; c6_live.py checks its content); @% is read-only"
+        step(":let @+ = @% (C6)", let_yy)
+
+        def yank():
+            # C-YANK (T54, T183-T185): `y` is `:yank`, it copies the page's selection; the built-in `yy` is gone.
             k = log.mark()
-            inject("key:y", "wait:50", "key:y", "wait:300")
+            inject("key:y", "wait:300")
+            bar(r"NORMAL \| web: nothing selected", k)
+            k = log.mark()
+            command("yank", wait=300)
+            bar(r"NORMAL \| web: nothing selected", k)
+            k = log.mark()
+            command("yank link", wait=300)
+            bar(r"NORMAL \| web: usage: :yank", k)
+            # `/live` Enter finds the word, Esc ends the find and Chromium leaves the active match selected (KEYS.md "Yank")
+            k = log.mark()
+            inject("key:slash", *keys_for("live"), "wait:500", "key:ret", "wait:800")
+            log.wait(r"find-result", k)
+            inject("key:esc", "wait:500")
+            k = log.mark()
+            inject("key:y", "wait:300")
             bar(r"NORMAL \| Copied to clipboard", k)
-            return ":let @+ = @% and yy copy (the nested desktop's clipboard; c6_live.py checks its content); @% is read-only"
-        step(":let @+ = @%, yy (C6)", let_yy)
+            if any("] bar: INPUT" in l for l in log.lines[k:]):
+                raise Fail("y left NORMAL")
+            k = log.mark()
+            command("yank", wait=300)
+            bar(r"NORMAL \| Copied to clipboard", k)
+            return "y and :yank with nothing selected: `web: nothing selected`; `:yank link`: usage; after `/live` Enter Esc (the match stays selected), y and :yank: `Copied to clipboard` (T54, T183-T185)"
+        step("T54 T183-T185: y / :yank copy the page's selection", yank)
 
         def esc_cancels():
             k = log.mark()
@@ -399,14 +424,15 @@ def main():
         def quit_():
             k = log.mark()
             command("q", wait=300)
-            log.wait(r"quitting: :q", k)
+            # C-CLOSE-POLITE (T91): `:q` sends close-all; the host closes the pages and exits, then so does the shell.
+            log.wait(r'command: \{"cmd":"close-all"\}', k)
             try:
                 code = proc.wait(timeout=15)
             except subprocess.TimeoutExpired:
                 raise Fail("the shell did not exit")
             if code != 0:
                 raise Fail(f"exit {code}")
-            return ":q quit web (exit 0)"
+            return ":q sent close-all, the host closed its pages and web exited 0 (C-CLOSE-POLITE)"
         step(":q quits", quit_)
     except Fail as e:
         results.append(("start", False, str(e)))
