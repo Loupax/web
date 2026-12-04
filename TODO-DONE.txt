@@ -146,3 +146,8 @@
 === from TODO.txt: --- (no header)
 - [x] C-FLOATPAGE DONE 0384b8a #811 [M] [WIP] (C-FLOATWIN done #808) (issue #804) A floating window shows a read-only GPU-scaled preview of an
       open page buffer; no reflow. Verify live that hidden tabs keep their last dmabuf. Full spec: issue #804.
+
+=== from TODO.txt: --- (no header)
+- [x] C4LIVE-T91 DONE e5b879a #812 [XS] [WIP] (from #811) web/shell/test/c4_live.py step T91 fails (11/12): its log regex expects
+      `quit: closing N page(s)`, but since C-CLOSE-POLITE (#758) the shell sends close-all and the host logs
+      `close-all: asking N page(s) to close`. Update the check to the current log lines; 12/12 live.

@@ -560,9 +560,6 @@ stop early on a hard failure.
 - [ ] C-BARCOPY [M] [WIP] (C-FIELDEDIT done #810) (issue #800)
       Mouse selection on the status bar (PRIMARY; triple-click = full unelided segment), `:messages [filter]` picker,
       `<C-y>` in PICK yanks the row. Two "To decide" points go in its PR. Full spec: issue #800.
-- [ ] C4LIVE-T91 [XS] [WIP] (from #811) web/shell/test/c4_live.py step T91 fails (11/12): its log regex expects
-      `quit: closing N page(s)`, but since C-CLOSE-POLITE (#758) the shell sends close-all and the host logs
-      `close-all: asking N page(s) to close`. Update the check to the current log lines; 12/12 live.
 - [x] C-PICKDEL-MAP [S] (DONE 2026-11-25, a9ecd2c, #753: T167-T168; messages and script errors show beside the filter as T169) (after C-PICKDEL; user, 2026-11-25; KEYS.md T167-T168; SCRIPTING.md "web.map" mode "p") Picker
       mappings for scripts: `web.map("p", "<C-x>", fn)` calls `fn(row)` on the selected row. Read first: script.rs
       `web_map`, `call_map`, keys.rs `run_mapping`, `finish_script_call`, picker.rs `pick_key`.
