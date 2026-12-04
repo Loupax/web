@@ -142,3 +142,7 @@
 - [x] C-FIELDEDIT DONE a64bfb5 #810 [M] [WIP] (issue #799) `:fieldEdit` (INPUT default `<C-e>`): a focused text field's contents to a
       private temp file, `web.settings.editor` (no $EDITOR guessing), written back to that field; `web.map(mode,
       keys, null)` unsets a binding. No password fields, no contenteditable. Full spec: issue #799.
+
+=== from TODO.txt: --- (no header)
+- [x] C-FLOATPAGE DONE 0384b8a #811 [M] [WIP] (C-FLOATWIN done #808) (issue #804) A floating window shows a read-only GPU-scaled preview of an
+      open page buffer; no reflow. Verify live that hidden tabs keep their last dmabuf. Full spec: issue #804.
