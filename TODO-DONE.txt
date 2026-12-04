@@ -128,3 +128,12 @@
       The wait after a prefix is the longest timeout among the mappings it is a proper prefix of; Infinity = no deadline;
       T120 unchanged (user: keep Neovim's replay); Esc ends an unbounded wait via T120 (test it). "p" + timeout throws.
       To decide in the PR: showcmd in the bar, Infinity in "i", the name. Full spec and tests: issue #795.
+
+=== from TODO.txt: --- (no header)
+- [x] C-FLOATWIN DONE dcbd513 #808 [L] [WIP] (issue #803; user, 2026-12-04 planning session: Neovim buffer + window model) Scratch text
+      buffers (`web.buffers.create`) and floating windows (`web.win.open`) over the page, focus/input isolation,
+      window-scoped `:q`. Built-in pickers and :help untouched (C-PICK-MIGRATE). Full spec and tests: issue #803.
+
+=== from TODO.txt: --- (no header)
+- [x] C-LEADER DONE 29a5008 #809 [S] [WIP] (#796 merged) (issue #801) `<Space>`/`<Leader>`
+      in web.map, `web.settings.leader` (default "\\"), built-in Space/Shift-Space scroll removed. Full spec: issue #801.
