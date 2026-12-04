@@ -16,6 +16,7 @@ mod control;
 mod desktop_selection;
 mod dmabuf;
 mod external;
+mod field_edit;
 mod filepick;
 mod float;
 mod forget;
@@ -399,6 +400,22 @@ fn main() {
         .insert_source(search_rx, |ev, _, state| {
             if let calloop::channel::Event::Msg(b) = ev {
                 state.keys.search_batch(b);
+                state.apply_key_effects(0);
+            }
+        })
+        .unwrap();
+    // C-FIELDEDIT: `:fieldEdit`'s editors end on threads of their own; their ends come here.
+    let (edit_tx, edit_rx) = calloop::channel::channel::<field_edit::Exited>();
+    let edit_tx = std::sync::Mutex::new(edit_tx);
+    state.keys.field_edits.sink = Some(Arc::new(move |e| {
+        let _ = edit_tx.lock().unwrap_or_else(|e| e.into_inner()).send(e);
+    }));
+    event_loop
+        .handle()
+        .insert_source(edit_rx, |ev, _, state| {
+            if let calloop::channel::Event::Msg(e) = ev {
+                state.log(&format!("fieldEdit {}: the editor ended: {:?}", e.id, e.status));
+                state.keys.field_editor_exited(e);
                 state.apply_key_effects(0);
             }
         })

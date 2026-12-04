@@ -306,7 +306,8 @@ impl State {
     pub fn send_to(&mut self, tab: u64, cmd: Command) {
         use std::io::Write;
         let line = cmd.line_for(tab);
-        self.log(&format!("command: {}", line.trim_end()));
+        // C-FIELDEDIT: a field-write's text never goes to the log.
+        self.log(&format!("command: {}", cmd.log_line_for(tab)));
         if let Some(c) = &mut self.control {
             if let Err(e) = c.write_all(line.as_bytes()) {
                 self.log(&format!("control socket: {e}"));
@@ -522,11 +523,30 @@ impl State {
                 return;
             }
         };
-        match &ev {
-            // C-YANK: the selected text never goes to the log (a copied password, a message); its
-            // length does, as in the host's log.
-            Event::Selection { tab, req, text } => self.log(&format!("host event: selection {tab} {req} {} chars", text.chars().count())),
-            _ => self.log(&format!("host event: {line}")),
+        // C-YANK, C-FIELDEDIT: page text (a selection, a field) never goes to the log (a copied
+        // password, a message); its length does, as in the host's log.
+        match ev.log_text() {
+            Some(t) => self.log(&format!("host event: {t}")),
+            None => self.log(&format!("host event: {line}")),
+        }
+        // C-FIELDEDIT: the answers to `:fieldEdit`'s read and write (field_edit.rs).
+        match ev {
+            Event::FieldReadResult {
+                tab,
+                id,
+                ok,
+                ref text,
+                ref reason,
+                ..
+            } => {
+                self.keys.field_read_result(tab, id, ok, text, reason);
+                return self.apply_key_effects(0);
+            }
+            Event::FieldWriteResult { tab, id, ok, ref reason } => {
+                self.keys.field_write_result(tab, id, ok, reason);
+                return self.apply_key_effects(0);
+            }
+            _ => {}
         }
         // C-BELL: a notification of any buffer, shown or not.
         if let Event::Notify {

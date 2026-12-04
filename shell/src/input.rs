@@ -323,6 +323,8 @@ impl State {
                 Effect::OpenExternal(url) => {
                     self.keys.message = crate::external::open(&url, crate::config::EXTERNAL_BROWSER);
                 }
+                // C-FIELDEDIT: the editor on a thread; its end comes back through the channel.
+                Effect::SpawnEditor { id, argv } => self.keys.field_spawn(id, argv),
             }
         }
     }

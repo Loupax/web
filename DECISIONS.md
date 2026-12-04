@@ -2,6 +2,36 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-04 `:fieldEdit` edits a field in your editor (C-FIELDEDIT)
+
+Issue #799 (planning session, 2026-12-04): "when a text `<input>` or `<textarea>` has focus, write its
+contents to a private temporary file, launch the user's configured editor (`web.settings.editor`), and once
+the editor saves and exits, write the updated contents back into that exact field. Also add
+`web.map(mode, keys, null)` to strictly unset/disable bindings so the default `<C-e>` can be unset or
+remapped." The user's choices, quoted from the issue:
+
+- **Command**: "`:fieldEdit` (no arguments)."
+- **No guessing `$EDITOR` / `$TERMINAL`**: "`web` is a GUI browser with no controlling TTY, while `$EDITOR`
+  is usually a TUI editor (`nvim`/`vim`) and GUI editors need varying wait flags (`--wait`, `-f`,
+  `--nofork`). Rather than guessing the user's terminal or editor flags, the editor is configured
+  explicitly via `web.settings.editor` in `init.js`. If unset, triggering `:fieldEdit` shows an informative
+  sticky error in the status bar."
+- **Supported fields**: "`<textarea>` and `<input>` of types `text`, `search`, `url`, `email`, `tel`,
+  `number` (matching `field.js` minus `password`), not `disabled` and not `readOnly`. Explicitly refuses
+  `<input type="password">`, other input types, and `contenteditable` (out of scope for v1)."
+- **Default binding**: "`<C-e>` in INPUT mode (`:fieldEdit<CR>`), with the ability to unset and reset it
+  from `init.js`."
+- **Unsetting bindings**: "`web.map(mode, keys, null)` — no separate `web.unmap` function. Strict `null`
+  only: `undefined`, `false`, etc. are rejected with `TypeError`."
+- **Preserved file on lost target**: "if the field/tab is gone when the editor saves and exits, keep the
+  temp file and display its path as a sticky message in the status bar (and log it). Making the status bar
+  selectable/copyable is a separate cross-cutting improvement that will unblock copying paths and other
+  status-bar text without clobbering the `+` clipboard."
+- **Multiple concurrent sessions & multiple instances**: "allowed. Temp files must not collide across
+  concurrent sessions or across multiple `web` instances/profiles, and per-session state must route each
+  editor's contents back to the exact field it came from (including multiple fields in the same form, or
+  multiple sessions on the same field)."
+
 ## 2026-12-04 Text buffers and floating windows (C-FLOATWIN)
 
 Issue #803, from the 2026-12-04 planning session: rather than one hardcoded scriptable picker API, separate

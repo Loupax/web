@@ -11,7 +11,8 @@ clicks: `shell/test/c_popups_live.py`).
 A host holds **any number of pages** (the shell's buffers, KEYS.md "Buffers"); v0 had one. Protocol 1
 is v0 plus `new-tab`, `show-tab`, `close-tab`, an optional `tab` on page commands and `req` on
 `tab-created`; every v0 field keeps its meaning. C-POPUPS added `popup-open`, `popup-blocked` and
-`tab-created`'s `opener`/`cause` (compatible additions, still protocol 1). (Measured by C4-SPIKE, `notes/C4-SPIKE.md`.)
+`tab-created`'s `opener`/`cause` (compatible additions, still protocol 1); C-FIELDEDIT `field-read`,
+`field-write`, `field-cancel` and their results (also compatible). (Measured by C4-SPIKE, `notes/C4-SPIKE.md`.)
 
 - **One window per page.** Each page is a browser with its own top-level window, the page only (no
   toolbar, tab strip or menus): CEF 156 cannot put two Chrome-style browsers in one window.
@@ -114,15 +115,18 @@ is v0 plus `new-tab`, `show-tab`, `close-tab`, an optional `tab` on page command
 | `blur-field` | `{"cmd":"blur-field","tab":4}` | C-AUTOFOCUS: blur the page's focused text field (in the frame of the last `editable-focused true`, else the main frame); the page keeps it as its last field. Answered by `field-result` (`op` `blur`; `ok` false when no field had the focus). The page's blur handlers run |
 | `focus-field last\|first` | `{"cmd":"focus-field","which":"last"}` | C-AUTOFOCUS: focus the last text field focused in the document (`last`: in the frame of the last `editable-focused true`, else the main frame; only if still connected, rendered, not disabled or read-only) or the first visible one (`first`: main frame; input text/search/url/tel/email/password/number, textarea, contenteditable; the first in the viewport, else the first in the document). Answered by `field-result` (`ok`: a field has the focus now) |
 | `selection <req>` | `{"cmd":"selection","tab":4,"req":7}` | C-YANK: the page's selected text. Answered by a `selection` event with the same `req`. The frame asked is the page's **focused frame** (CEF `CefBrowser::GetFocusedFrame`), else the main frame. No frame at all: a `selection` event with empty `text` at once ("Selection (C-YANK)") |
+| `field-read <tab> <id>` | `{"cmd":"field-read","tab":1,"id":1,"max_bytes":4194304}` | C-FIELDEDIT: read the focused text field of the page's focused frame (else its main frame) and keep that element as `id`. Answered by `field-read-result` with the same `id` ("Field edit") |
+| `field-write <tab> <id> <n> chars` | `{"cmd":"field-write","tab":1,"id":1,"text":"..."}` | C-FIELDEDIT: write `text` into field `id` (the element `field-read` kept, in the frame it was read from) and let it go. Answered by `field-write-result`. The text form (the host's log) never holds the text |
+| `field-cancel <tab> <id>` | `{"cmd":"field-cancel","tab":1,"id":1}` | C-FIELDEDIT: let field `id` go without writing. No answer |
 | `popup-open <id> <n>` | `{"cmd":"popup-open","tab":1,"popup":7}` | open blocked popup `n` of page `id` ("Popups"); answered by a `tab-created` with `opener` (`cause` `popup-open` or `popup-fresh`); an unknown page or popup (already opened, or forgotten at a new document): `error` |
 | `file-dialog-result <id> <path>...` | `{"cmd":"file-dialog-result","id":3,"paths":["/home/u/a.png"]}` | C-FILEPICK: the answer to a `file-dialog` event; no `paths` (or an empty list) = cancelled. Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
 | `close-all` | `{"cmd":"close-all"}` | C-CLOSE-POLITE: close **every** page politely: each runs its `beforeunload` (CEF `CloseBrowser(false)`), so a page may show its "Leave site?" dialog; a page whose user chooses to stay stays open and the host keeps running normally (`new-tab` etc. still work). `tab-closed` is sent for each page that closes; the host exits after the last one has closed. Sent again, it asks the remaining pages again |
 | `quit` | `{"cmd":"quit"}` | close **every** page, forced (CEF `CloseBrowser(true)`). CEF 156 still runs `beforeunload` then and would show the dialog: the host answers it "Leave" itself while quitting (`beforeunload answered Leave without a dialog`). If a page still has not closed 2 s later (a dialog that was already on screen), the host ends anyway (`quit: N page(s) did not close; ending anyway`, then it exits with status 0 without CEF's shutdown). **SIGTERM to the host is the same as `quit`** (it logs `SIGTERM: forced quit`) |
 
 **`tab` on page commands.** `open`, `back`, `forward`, `reload`, `stop`, `find`, `find-clear`,
-`blur-field`, `focus-field`, `selection` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
-hidden; without it on the shown page. An unknown `tab` is an `error`. `forget-site` and `caret` are
-host-wide.
+`blur-field`, `focus-field`, `selection`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
+hidden; without it on the shown page. An unknown `tab` is an `error`, except for the field commands
+("Field edit"). `forget-site` and `caret` are host-wide.
 
 Commands that need no answer get none; a command the host cannot use (not JSON,
 unknown `cmd`, missing field, zoom out of range) gets an `error` event.
@@ -141,6 +145,8 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 | `editable-focused <id> true\|false` | `{"event":"editable-focused","tab":1,"focused":true}` |
 | `field-result <id> <op> <ok>` | `{"event":"field-result","tab":1,"op":"last","ok":true}` |
 | `selection <tab> <req> <n> chars` | `{"event":"selection","tab":4,"req":7,"text":"..."}` (the text form never holds the text, "Selection (C-YANK)") |
+| `field-read-result <tab> <id> ok <kind> <n> chars`, `field-read-result <tab> <id> failed <reason>` | `{"event":"field-read-result","tab":1,"id":1,"ok":true,"kind":"textarea","text":"..."}`, `{"event":"field-read-result","tab":1,"id":1,"ok":false,"reason":"password"}` (the text form never holds the text, "Field edit") |
+| `field-write-result <tab> <id> ok`, `field-write-result <tab> <id> failed <reason>` | `{"event":"field-write-result","tab":1,"id":1,"ok":true}`, `{"event":"field-write-result","tab":1,"id":1,"ok":false,"reason":"disconnected"}` |
 | `find-result <tab> <id> <i> <n>` | `{"event":"find-result","tab":1,"id":7,"index":2,"count":5}`, optional `"wrapped":true` (only after `screen_top`: no match at or below the top of the screen, `index` is the first match) |
 | `crashed <id>` | `{"event":"crashed","tab":1,"reason":"TS_PROCESS_CRASHED (exit code 139)"}` |
 | `popup-blocked <id> <n> <url>` | `{"event":"popup-blocked","tab":1,"popup":7,"url":"https://idp.example/auth","name":"login","frame":"sub","features":"popup,width=400,height=300"}` |
@@ -259,6 +265,37 @@ with the same `req` answers it, once.
 - **Log:** the text form, which is what the host's log shows (`event_text`), is `selection <tab> <req>
   <n> chars`, with `n` the text's length in characters, never the text: a copied password or message
   must not land in a log. The shell logs the same form for the event it receives.
+
+## Field edit (C-FIELDEDIT)
+
+`:fieldEdit` (KEYS.md T208-T217) edits a page's text field in an external editor: `field-read` takes the
+field, `field-write` puts the edited text back into that very element, `field-cancel` lets it go. Compatible
+additions to protocol 1 (2026-12-04).
+
+- **Fields:** the focused element of the frame (through open shadow roots), if it is a `<textarea>` or an
+  `<input>` of type `text`, `search`, `url`, `email`, `tel` or `number`, neither `disabled` nor `readOnly`.
+  `reason` otherwise: `no-field` (nothing or a non-field focused; also no frame), `password`, `type` (another
+  input type, contenteditable), `disabled`, `read-only`, `too-large` (over `max_bytes` UTF-8 bytes, at most
+  4 MiB), `no-page` (the `tab` is gone), `error` (the script threw). `kind`: `input` or `textarea`.
+- **Frame:** `field-read` asks the page's focused frame (`CefBrowser::GetFocusedFrame`), else its main
+  frame, as `selection` does. The host remembers that frame per (`tab`, `id`); `field-write` and
+  `field-cancel` go to it even after the focus moved. Every `field-read` that answers `ok: true` is
+  followed by exactly one `field-write` or `field-cancel` from the shell.
+- **Write-back:** the element is checked again: still in the document (`isConnected`), still an allowed
+  field (a page that turned it into a password field, disabled or read-only is refused). The value goes
+  through the native `HTMLInputElement`/`HTMLTextAreaElement` `value` setter (a framework's own `value`
+  property on the element is bypassed, so React/Vue see the change), then `input` (`InputEvent`,
+  `inputType` `insertReplacementText`, bubbling, composed) and `change` (bubbling) are dispatched.
+  `reason` when it fails: `gone` (no such `id` in the frame: the document changed, `on_context_released`
+  dropped every kept element), `disconnected`, `password`, `type`, `disabled`, `read-only`, `frame-gone`
+  (the frame no longer exists), `tab-closed` (the `tab` is gone), `too-large`, `error`.
+- **Not forgeable:** web-host-cef installs `field_edit.js` in every frame's main world before any page
+  script; it keeps its own references to every getter, setter and constructor it uses and keeps the
+  elements in a `Map` of its own, and returns a function only the renderer holds (`field_edit.rs`), as
+  `selection.js` does. A page can neither start an edit nor choose the element written to.
+- **Log:** field text is never logged. The host's text form of `field-read-result` shows the length only;
+  its log of commands shows `field-write <tab> <id> <n> chars` instead of the line it received. The shell
+  logs the same forms.
 
 ## forget-site
 

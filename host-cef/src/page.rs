@@ -496,6 +496,7 @@ wrap_client! {
             let Some(msg) = message else { return 0 };
             if crate::notify::handle_message(page_of(&browser), msg) || crate::field::result_message(page_of(&browser), msg)
                 || crate::selection::result_message(page_of(&browser), msg)
+                || crate::field_edit::result_message(page_of(&browser), msg)
             {
                 return 1;
             }
@@ -877,6 +878,7 @@ wrap_life_span_handler! {
             });
             crate::notify::forget_tab(id);
             crate::filedialog::page_closed(id);
+            crate::field_edit::forget_tab(id);
             emit(Event::TabClosed { tab: id });
             // The last page gone ends the host only on `quit` (or standalone, when its window was
             // closed): the shell opens a new page before it closes its last one (PROTOCOL.md).
@@ -1489,6 +1491,13 @@ pub fn run_command(line: &str) {
         });
     };
     let Some(browser) = with_page(id, |p| p.browser.clone()).flatten() else {
+        // C-FIELDEDIT: the shell waits for these answers (a write keeps the editor's file).
+        match cmd {
+            Command::FieldRead { id: edit, .. } => return crate::field_edit::read_failed(id, edit, "no-page"),
+            Command::FieldWrite { id: edit, .. } => return crate::field_edit::write_failed(id, edit, "tab-closed"),
+            Command::FieldCancel { .. } => return crate::field_edit::forget_tab(id),
+            _ => {}
+        }
         return emit(Event::Error {
             message: format!("no tab {id}"),
         });
@@ -1568,6 +1577,10 @@ pub fn run_command(line: &str) {
         }
         // C-YANK: the focused frame's selection (else the main frame's).
         Command::Selection { req } => crate::selection::request(id, &browser, req),
+        // C-FIELDEDIT: read from the focused frame; write/cancel to the frame the read went to.
+        Command::FieldRead { id: edit, max_bytes } => crate::field_edit::read(id, &browser, edit, max_bytes),
+        Command::FieldWrite { id: edit, text } => crate::field_edit::write(id, &browser, edit, Some(&text)),
+        Command::FieldCancel { id: edit } => crate::field_edit::write(id, &browser, edit, None),
         Command::Zoom { factor } => match protocol::zoom_level(factor) {
             Ok(level) => {
                 if let Some(h) = host {

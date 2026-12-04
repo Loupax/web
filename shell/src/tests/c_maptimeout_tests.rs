@@ -145,7 +145,7 @@ fn settings_is_frozen() {
          try { web.settings = {}; } catch (e) { r.push('b'); }\n\
          web.command(\"V\", () => web.cmd(\"echo \" + r.join() + \"|\" + Object.keys(web.settings).join()));",
     );
-    assert_eq!(run(&mut k, "V"), "a,b|mapTimeout,leader");
+    assert_eq!(run(&mut k, "V"), "a,b|mapTimeout,leader,editor");
 }
 
 #[test]

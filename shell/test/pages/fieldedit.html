@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>fe start</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; }
+  .f { position: fixed; left: 10px; width: 300px; height: 30px; box-sizing: border-box; }
+  textarea.f { height: 60px; }
+</style>
+</head>
+<body>
+<!-- C-FIELDEDIT live check (c_field_edit_live.py): every field reports its `input` / `change` events
+     (and a Ctrl-e keydown) in the title, URL-encoded, so the test sees what the page got. The fields sit
+     at fixed places: left 10, 300 wide; the test clicks their centres. -->
+<input class="f" id="t1" value="one" style="top: 10px">
+<textarea class="f" id="ta" style="top: 50px">two
+lines</textarea>
+<input class="f" id="ctl" value="ctl" style="top: 120px">
+<input class="f" id="pw" type="password" value="secret" style="top: 160px">
+<input class="f" id="ro" value="ro" readonly style="top: 200px">
+<input class="f" id="a1" value="a1" style="top: 240px">
+<input class="f" id="a2" type="search" value="a2" style="top: 280px">
+<input class="f" id="same" value="same" style="top: 320px">
+<input class="f" id="nav" value="nav" style="top: 360px">
+<script>
+  // The last few events, newest last: two events of one write-back (input, change) may come in one
+  // title update.
+  var n = 0, recent = [];
+  function report(id, what, text) {
+    recent.push(id + "|" + what + "|" + encodeURIComponent(text));
+    if (recent.length > 4) recent.shift();
+    document.title = "fe n=" + (++n) + " " + recent.join(" ; ");
+  }
+  var proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  ["t1", "ta", "pw", "ro", "a1", "a2", "same", "nav"].forEach(function (id) {
+    var el = document.getElementById(id);
+    el.addEventListener("input", function (e) { report(id, "input:" + e.inputType, el.value); });
+    el.addEventListener("change", function () { report(id, "change", el.value); });
+    el.addEventListener("keydown", function (e) {
+      if (e.ctrlKey && e.key === "e") report(id, "ctrl-e", el.value);
+    });
+  });
+  // A controlled field, as React makes one: the element's own `value` property records what the
+  // framework set last; a change made through the native setter is what React's onChange detects.
+  var ctl = document.getElementById("ctl");
+  var tracked = "ctl";
+  Object.defineProperty(ctl, "value", {
+    configurable: true,
+    get: function () { return proto.get.call(this); },
+    set: function (v) { tracked = v; proto.set.call(this, v); },
+  });
+  ctl.addEventListener("input", function (e) {
+    var now = proto.get.call(ctl);
+    report("ctl", "input:" + e.inputType + ":" + (now === tracked ? "via-instance-setter" : "native"), now);
+  });
+  ctl.addEventListener("change", function () { report("ctl", "change", proto.get.call(ctl)); });
+</script>
+</body>
+</html>

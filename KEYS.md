@@ -663,7 +663,7 @@ consulted at all); with mappings, keys that start none of them are handled at on
 | T121 | NORMAL | a mapping whose rhs is a `:` line ending in `<CR>` (`<Enter>`, `<Return>`; any case) | - | as the line's command | the line runs as `web.cmd` runs it (T115 for a user command); its error shows in the bar as the command's would |
 | T122 | NORMAL | a mapping whose rhs is a `:` line without `<CR>` | - | COMMAND | the `:` line opens with that text typed, cursor at the end (`":go "`), with its ghost (T45); the URL fill-in of `:go ` (C-EDITURL) applies there once built |
 | T123 | NORMAL | a mapping whose rhs is a function | - | as the function's lines | calls it with no arguments, under `SCRIPT_BUDGET_MS`; the lines it hands to `web.cmd` run after it returns (T115); an exception: `init.js:LINE: message` |
-| T124 | - | start | `web.map` with a bad argument | - | refused when the mapping is made, nothing is mapped: `init.js:LINE: web.map: ...` (the script stops there, T117). Bad: a mode other than `"n"`, `"i"` (C-INPUTMAP) or `"p"` (C-PICKDEL-MAP); no keys; `<...>` in `keys` other than `<C-x>`/`<lt>`/`<Space>`/`<Leader>` (C-LEADER), a lone `<`; `<Space>` or `<Leader>` in a `"p"` mapping; an rhs neither a function nor a string starting with `:`; in the rhs any `<...>` but `<lt>` and a final `<CR>`, a `<CR>` before the end, a lone `<`; C-MAPTIMEOUT-EACH, the fourth argument: not a plain object (`web.map: options must be an object`), a key other than `timeout` (`unknown option "x" (known: "timeout")`), a `timeout` that is not an integer 1..10000 or `Infinity` (`timeout must be an integer from 1 to 10000 (milliseconds) or Infinity`), any `timeout` on a `"p"` mapping (`a "p" mapping has no timeout (it is one key)`); `undefined` is the same as none. Mapping the same keys again replaces the mapping, its timeout included |
+| T124 | - | start | `web.map` with a bad argument | - | refused when the mapping is made, nothing is mapped: `init.js:LINE: web.map: ...` (the script stops there, T117). Bad: a mode other than `"n"`, `"i"` (C-INPUTMAP) or `"p"` (C-PICKDEL-MAP); no keys; `<...>` in `keys` other than `<C-x>`/`<lt>`/`<Space>`/`<Leader>` (C-LEADER), a lone `<`; `<Space>` or `<Leader>` in a `"p"` mapping; an rhs neither a function nor a string starting with `:`; in the rhs any `<...>` but `<lt>` and a final `<CR>`, a `<CR>` before the end, a lone `<`; C-MAPTIMEOUT-EACH, the fourth argument: not a plain object (`web.map: options must be an object`), a key other than `timeout` (`unknown option "x" (known: "timeout")`), a `timeout` that is not an integer 1..10000 or `Infinity` (`timeout must be an integer from 1 to 10000 (milliseconds) or Infinity`), any `timeout` on a `"p"` mapping (`a "p" mapping has no timeout (it is one key)`); `undefined` is the same as none. Mapping the same keys again replaces the mapping, its timeout included. C-FIELDEDIT: an rhs `null` unmaps (T217); a fourth argument beside `null` throws (`web.map: unmapping (rhs null) takes no options`) |
 | T125 | COMMAND | Up / Down (KP too) | - | COMMAND | C-CMDHIST: Up recalls the newest older `:` line that Enter ran and that starts with what was typed when browsing began (nothing typed: every line); Down the next newer one; past the newest the typed text comes back. The cursor goes to the end. A repeat of a line moves it to the end of the list. Held keys repeat (C-BARREPEAT) |
 | T126 | COMMAND | Up / Down | no line matches, or Down while not browsing | COMMAND | nothing changes |
 | T127 | COMMAND | any other key | browsing | COMMAND | browsing ends, the recalled text stays as typed (the next Up filters by it). A recalled line shows no ghost, so Enter runs exactly it |
@@ -748,6 +748,40 @@ every key is the window's and the page gets none. The built-in picker and `:help
 | T207 | FLOAT | - | - | - | the notation `onKey` gets: a character as itself (`j`, `J`), `<lt>`, `<Space>`, `<CR>`, `<Esc>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, the arrows `<Up>` ..., `<Home>`, `<End>`, `<PageUp>`, `<PageDown>`, `<Insert>`, `<F1>`..`<F12>`; Ctrl and Alt as `<C-n>`, `<A-x>`, `<C-Down>`. A modifier's own press is not passed |
 
 `:source` closes the scripts' windows without `onClose` and gives the keyboard back to the page.
+
+C-FIELDEDIT: INPUT has one built-in mapping, `<C-e>` (T208). For T187 it is an `"i"` mapping (the matcher
+is consulted), but as one Ctrl chord it makes no other key wait: typing is exactly T1-T5.
+
+## Editing a field in an editor (C-FIELDEDIT)
+
+User, 2026-12-04 (issue #799; DECISIONS.md "`:fieldEdit` edits a field in your editor"): `:fieldEdit`
+(INPUT's `<C-e>`) puts the focused text field's text in a private temporary file, runs the editor
+`init.js` set (`web.settings.editor`, SCRIPTING.md), and when the editor exits writes the file's text back
+into that same field. Fields: `<textarea>` and `<input>` of type text, search, url, email, tel, number,
+neither disabled nor read-only; never a password field, never contenteditable (out of scope).
+`web.map(mode, keys, null)` (SCRIPTING.md "web.map") unmaps keys, built-in ones included.
+
+The host reads the field (`field-read`, PROTOCOL.md "Field edit") from the page's focused frame and keeps
+the element; the write-back (`field-write`) goes to exactly that element, re-checked (still in the
+document, still an allowed field), through the native `value` setter, then `input`
+(`insertReplacementText`) and `change` events, so framework-controlled fields (React, Vue) see it.
+Sessions are independent: several may run at once, on different fields or the same one (the last
+editor to exit writes last). The file is `$XDG_RUNTIME_DIR/web/edit/web-edit-<pid>-<id>-<random>.txt`
+(mode 0600, directory 0700; without `$XDG_RUNTIME_DIR`: `<state dir>/edit/`). web exiting leaves a
+running editor and its file alone.
+
+| ID | Mode | Key | Condition | Next | Action |
+|---|---|---|---|---|---|
+| T208 | INPUT | Ctrl-e | not replaced by an `"i"` mapping on `<C-e>`, not switched off (`web.map("i", "<C-e>", null)`) | INPUT | the built-in `"i"` mapping `:fieldEdit<CR>` runs (T194: the mode stays INPUT); the page gets neither the press nor the release |
+| T209 | any | `:fieldEdit` (typed, `<C-e>`, `web.cmd`, a mapping) | `web.settings.editor` is `null` (no `init.js`, or not set) | same | error `web: :fieldEdit: no editor configured (set web.settings.editor in init.js, e.g. ["foot", "-e", "nvim", "%s"])`, kept as T149 describes; nothing is asked of the page |
+| T210 | COMMAND | `:fieldEdit <anything>` Enter | an argument | NORMAL | error `web: usage: :fieldEdit` |
+| T211 | any | `:fieldEdit` | an editor is set | same | the current buffer's page is asked for its focused field (`field-read`); a refusal is an error naming why, kept as T149: `no text field focused`, `refused: a password field`, `the field is disabled`, `the field is read-only`, `the field is larger than 4 MiB` (`EDIT_FIELD_MAX`), `not a plain text field (...)` |
+| T212 | any | the field's text arrives | - | same | the file is made with the text, the editor starts (`%s` in its argv replaced by the path, else the path appended; no shell, stdio on /dev/null) and the bar says `editing the field in PROGRAM (save and quit to write it back)`. web stays usable meanwhile. A file that cannot be made: error, the page lets the field go |
+| T213 | any | the editor exits | status not 0 (vim's `:cq`), killed by a signal, or it could not start | same | cancelled: the file is removed, the page lets the field go (`field-cancel`), bar `field edit cancelled (exit N)` (could not start: the error, kept as T149). The field is untouched |
+| T214 | any | the editor exits | status 0 | same | the file is read (a regular file, UTF-8, at most `EDIT_FIELD_MAX`). One trailing newline is taken off when the field's text had none (editors add one). The same text as before: `field unchanged`, the file removed, no event reaches the page. Changed: `field-write` |
+| T215 | any | the write-back answer | written | same | `field updated`; the file is removed |
+| T216 | any | the write-back answer, or T214 | the field is gone (page closed, navigated, element removed, turned disabled/read-only/password), its buffer was killed, or the file is larger than `EDIT_FIELD_MAX` or unreadable | same | the file is **kept**; error `web: :fieldEdit: field gone; saved at PATH` (or the size / read reason with the path), kept as T149, and in the log |
+| T217 | - | start, `:source` | `web.map(mode, keys, null)` | - | unmaps (SCRIPTING.md "web.map"): `"i"` the user's mapping and the built-in `<C-e>` (the page gets it again); `"n"` the user's mapping, and the built-in key or sequence on those keys does nothing (T21); `"p"` the user's mapping and the picker's built-in Ctrl key. No mapping there: no error. Any rhs other than a `:` line, a function or `null` (`undefined`, `false`, `0`, `""`): `TypeError`, as T124. `:source` restores every built-in |
 
 ## What went away in scratchy (QKEYS3)
 

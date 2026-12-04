@@ -74,7 +74,7 @@ fn leader_defaults_to_a_backslash() {
     tap_key(&mut k, KeyInput::ch('y'), t);
     assert_eq!(k.message, "y");
     let mut k = shell(r#"web.command("V", () => web.cmd("echo " + web.settings.leader + "|" + Object.keys(web.settings)));"#);
-    assert_eq!(run(&mut k, "V"), "\\|mapTimeout,leader");
+    assert_eq!(run(&mut k, "V"), "\\|mapTimeout,leader,editor");
 }
 
 #[test]

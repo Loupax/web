@@ -76,7 +76,8 @@ pub fn start_reader() {
             if line.trim().is_empty() {
                 continue;
             }
-            log!("command: {line}");
+            // C-FIELDEDIT: a field-write's text never goes to the log.
+            log!("command: {}", crate::protocol::command_log_text(&line));
             post_task(ThreadId::UI, Some(&mut CommandTask::new(line)));
         }
         post_task(ThreadId::UI, Some(&mut ShellGoneTask::new()));

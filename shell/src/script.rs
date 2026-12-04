@@ -34,7 +34,10 @@ use rquickjs::{Context, Ctx, Exception, Function, JsLifetime, Module, Object, Pe
 
 use crate::buffers::BufferInfo;
 use crate::config::{SCRIPT_BUDGET_MS, SCRIPT_CHAIN_MAX, SCRIPT_DEPTH_MAX, SCRIPT_MEMORY_MAX, SCRIPT_MODULE_MAX};
-use crate::keys::{parse_map_keys_with, parse_map_rhs, resolve_mapping, Effect, Keys, MapKey, MapLine, MapStep, Timeout, DEFAULT_LEADER};
+use crate::keys::{
+    input_defaults, parse_map_keys_with, parse_map_rhs, resolve_mapping, Effect, InputDefault, Keys, MapKey, MapLine, MapStep, Timeout,
+    DEFAULT_LEADER,
+};
 use crate::picker::PickAction;
 
 /// One script to load: where it is, the name the bar gives it (`init.js`) and the config directory
@@ -465,6 +468,43 @@ struct Registry {
     /// C-SCRIPT-BUFLIST: the buffers as of the start of the current call (`Keys::script_sync`);
     /// what `web.buffers.list()` returns. Empty until `ready`.
     buffers: Vec<BufferInfo>,
+    /// C-FIELDEDIT: `web.settings.editor`, the argv template `:fieldEdit` runs (None: unset).
+    editor: Option<Vec<String>>,
+    /// C-FIELDEDIT: `web.map(mode, keys, null)`: the built-in bindings these keys no longer run.
+    disabled: Vec<(char, Vec<MapKey>)>,
+}
+
+/// C-FIELDEDIT: `web.map(mode, keys, null)`: the user's mapping on `keys` goes and the built-in one
+/// (KEYS.md; INPUT's `<C-e>`, a NORMAL key or sequence, a picker key) is switched off.
+fn web_unmap(reg: &Rc<RefCell<Registry>>, mode: &str, keys: Vec<MapKey>) {
+    let mut r = reg.borrow_mut();
+    let maps = match mode {
+        "i" => &mut r.input_maps,
+        "p" => &mut r.pick_maps,
+        _ => &mut r.maps,
+    };
+    maps.retain(|m| m.keys != keys);
+    let m = mode.chars().next().unwrap_or('n');
+    if !r.disabled.iter().any(|(dm, k)| *dm == m && *k == keys) {
+        r.disabled.push((m, keys));
+    }
+}
+
+/// C-FIELDEDIT: a built-in INPUT mapping runs unless switched off or replaced by a user mapping on
+/// the same keys.
+fn default_live(r: &Registry, keys: &[MapKey]) -> bool {
+    !r.disabled.iter().any(|(m, k)| *m == 'i' && k == keys) && !r.input_maps.iter().any(|m| m.keys == keys)
+}
+
+/// The built-in INPUT mappings that run now, in `input_defaults` order.
+fn live_defaults(r: &Registry) -> Vec<&'static InputDefault> {
+    input_defaults().iter().filter(|d| default_live(r, &d.keys)).collect()
+}
+
+/// C-FIELDEDIT: a mapping made again switches its keys' built-in binding back on (until `:source`
+/// this is the only way back).
+fn enable(r: &mut Registry, mode: char, keys: &[MapKey]) {
+    r.disabled.retain(|(m, k)| !(*m == mode && k == keys));
 }
 
 /// The QuickJS runtime and its one context.
@@ -719,20 +759,51 @@ impl Scripts {
         self.reg.borrow().maps.get(index).map(|m| (m.notation.clone(), m.rhs.clone()))
     }
 
-    /// C-INPUTMAP: whether any INPUT mapping exists (with none, INPUT is exactly T1-T5, KEYS.md T187).
+    /// C-INPUTMAP: whether any user INPUT mapping exists (tests; the key path asks
+    /// `input_maps_active`, which counts the built-in ones too).
+    #[cfg(test)]
     pub fn has_input_maps(&self) -> bool {
         !self.reg.borrow().input_maps.is_empty()
     }
 
-    /// C-INPUTMAP: `resolve_mapping` over the INPUT mappings.
-    pub fn resolve_input_map(&self, typed: &[Option<MapKey>], can_wait: bool) -> MapStep {
+    /// C-FIELDEDIT: whether INPUT keys go through the matcher: a user mapping, or a built-in one
+    /// (`input_defaults`) not switched off.
+    pub fn input_maps_active(&self) -> bool {
         let r = self.reg.borrow();
-        resolve_mapping(typed, r.input_maps.iter().map(|m| (m.keys.as_slice(), r.effective(m))), can_wait)
+        !r.input_maps.is_empty() || input_defaults().iter().any(|d| default_live(&r, &d.keys))
     }
 
-    /// C-INPUTMAP: INPUT mapping `index`'s keys (as written) and what it does.
+    /// C-INPUTMAP: `resolve_mapping` over the INPUT mappings: the user's (index 0..), then the
+    /// built-in ones neither switched off nor replaced by a user mapping on the same keys.
+    pub fn resolve_input_map(&self, typed: &[Option<MapKey>], can_wait: bool) -> MapStep {
+        let r = self.reg.borrow();
+        let defaults = live_defaults(&r);
+        let user = r.input_maps.iter().map(|m| (m.keys.as_slice(), r.effective(m)));
+        // A built-in mapping waits as a user mapping without its own `timeout`.
+        let wait = Timeout::Ms(r.map_timeout.unwrap_or(crate::config::MAP_TIMEOUT_MS));
+        resolve_mapping(typed, user.chain(defaults.iter().map(|d| (d.keys.as_slice(), wait))), can_wait)
+    }
+
+    /// C-INPUTMAP: INPUT mapping `index`'s keys (as written) and what it does (past the user's: a
+    /// built-in one, `resolve_input_map`).
     pub fn input_map_rhs(&self, index: usize) -> Option<(String, MapRhs)> {
-        self.reg.borrow().input_maps.get(index).map(|m| (m.notation.clone(), m.rhs.clone()))
+        let r = self.reg.borrow();
+        match r.input_maps.get(index) {
+            Some(m) => Some((m.notation.clone(), m.rhs.clone())),
+            None => live_defaults(&r)
+                .get(index - r.input_maps.len())
+                .map(|d| (d.notation.to_string(), MapRhs::Line(d.line.clone()))),
+        }
+    }
+
+    /// C-FIELDEDIT: whether `web.map(mode, keys, null)` switched the built-in binding on `keys` off.
+    pub fn is_disabled(&self, mode: char, keys: &[MapKey]) -> bool {
+        self.reg.borrow().disabled.iter().any(|(m, k)| *m == mode && k == keys)
+    }
+
+    /// C-FIELDEDIT: `web.settings.editor` (None: unset).
+    pub fn editor(&self) -> Option<Vec<String>> {
+        self.reg.borrow().editor.clone()
     }
 
     /// Calls a mapping's function (no arguments).
@@ -972,6 +1043,10 @@ fn web_map<'js>(
         ctrl: false,
     });
     let parsed = parse_map_keys_with(&keys, Some(leader)).map_err(|m| Exception::throw_type(ctx, &m))?;
+    // C-FIELDEDIT: an unmapping has no wait to set.
+    if rhs.is_null() && opts.as_ref().is_some_and(|o| !o.is_undefined()) {
+        return Err(Exception::throw_type(ctx, "web.map: unmapping (rhs null) takes no options"));
+    }
     let timeout = parse_map_options(ctx, opts)?;
     if mode == "p" {
         let low = keys.to_ascii_lowercase();
@@ -993,8 +1068,16 @@ fn web_map<'js>(
                 "web.map: a \"p\" mapping is one <C-x> key (letters type the filter)",
             ));
         }
+        // C-FIELDEDIT: strictly `null` unmaps (`undefined`, `false`, ... are refused).
+        if rhs.is_null() {
+            web_unmap(reg, &mode, parsed);
+            return Ok(());
+        }
         let Some(f) = rhs.as_function() else {
-            return Err(Exception::throw_type(ctx, "web.map: a \"p\" mapping's rhs is a function"));
+            return Err(Exception::throw_type(
+                ctx,
+                &format!("web.map: a \"p\" mapping's rhs must be a function or null, not {}", rhs.type_name()),
+            ));
         };
         let mapping = Mapping {
             notation: keys,
@@ -1003,13 +1086,17 @@ fn web_map<'js>(
             timeout: None,
         };
         let mut r = reg.borrow_mut();
+        enable(&mut r, 'p', &mapping.keys);
         match r.pick_maps.iter_mut().find(|m| m.keys == mapping.keys) {
             Some(old) => *old = mapping,
             None => r.pick_maps.push(mapping),
         }
         return Ok(());
     }
-    let rhs = if let Some(f) = rhs.as_function() {
+    let rhs = if rhs.is_null() {
+        web_unmap(reg, &mode, parsed);
+        return Ok(());
+    } else if let Some(f) = rhs.as_function() {
         MapRhs::Func(Persistent::save(ctx, f.clone()))
     } else if let Some(s) = rhs.as_string() {
         let s = s.to_string()?;
@@ -1017,7 +1104,7 @@ fn web_map<'js>(
     } else {
         return Err(Exception::throw_type(
             ctx,
-            &format!("web.map: rhs must be a ':' line or a function, not {}", rhs.type_name()),
+            &format!("web.map: rhs must be a ':' line, a function, or null, not {}", rhs.type_name()),
         ));
     };
     let mut r = reg.borrow_mut();
@@ -1027,6 +1114,7 @@ fn web_map<'js>(
         rhs,
         timeout,
     };
+    enable(&mut r, if mode == "i" { 'i' } else { 'n' }, &mapping.keys);
     // C-INPUTMAP: "i" is parsed exactly as "n", into its own table.
     let maps = if mode == "i" { &mut r.input_maps } else { &mut r.maps };
     match maps.iter_mut().find(|m| m.keys == mapping.keys) {
@@ -1236,6 +1324,7 @@ fn install_web<'js>(
         desc.set("set", set)?;
         desc.set("enumerable", true)?;
         define.call::<_, Value>((obj.clone(), "leader", desc))?;
+        define_editor(ctx, reg, &define, &obj)?;
         freeze.call::<_, Value>((obj.clone(),))?;
         web.set("settings", obj)?;
     }
@@ -1248,6 +1337,55 @@ fn install_web<'js>(
         return Err(Exception::throw_internal(ctx, "web:api: cannot keep the web object"));
     }
     ctx.globals().set("web", web)?;
+    Ok(())
+}
+
+/// C-FIELDEDIT: `web.settings.editor`'s message for a value it refuses.
+pub const EDITOR_TYPE_ERROR: &str =
+    "web.settings.editor must be null or a non-empty array of non-empty strings (an argv, e.g. [\"foot\", \"-e\", \"nvim\", \"%s\"])";
+
+/// C-FIELDEDIT: `web.settings.editor`, the argv `:fieldEdit` runs: `null` (the default) or a
+/// non-empty array of non-empty strings; anything else throws a TypeError and keeps the old value.
+/// The getter returns a fresh copy.
+fn define_editor<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>, define: &Function<'js>, obj: &Object<'js>) -> rquickjs::Result<()> {
+    let r = reg.clone();
+    let get = Function::new(ctx.clone(), move |ctx: Ctx<'js>| -> rquickjs::Result<Value<'js>> {
+        let Some(argv) = r.borrow().editor.clone() else {
+            return Ok(Value::new_null(ctx));
+        };
+        let arr = rquickjs::Array::new(ctx.clone())?;
+        for (i, a) in argv.into_iter().enumerate() {
+            arr.set(i, a)?;
+        }
+        Ok(arr.into_value())
+    })?;
+    let r = reg.clone();
+    let set = Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Value<'js>| {
+        if v.is_null() {
+            r.borrow_mut().editor = None;
+            return Ok(());
+        }
+        let refuse = || Exception::throw_type(&ctx, EDITOR_TYPE_ERROR);
+        let Some(arr) = v.as_array() else { return Err(refuse()) };
+        let mut argv = Vec::new();
+        for i in 0..arr.len() {
+            let item: Value = arr.get(i)?;
+            match item.as_string().map(|s| s.to_string()).transpose()? {
+                Some(s) if !s.is_empty() => argv.push(s),
+                _ => return Err(refuse()),
+            }
+        }
+        if argv.is_empty() {
+            return Err(refuse());
+        }
+        r.borrow_mut().editor = Some(argv);
+        Ok(())
+    })?;
+    let desc = Object::new(ctx.clone())?;
+    desc.set("get", get)?;
+    desc.set("set", set)?;
+    desc.set("enumerable", true)?;
+    define.call::<_, Value>((obj.clone(), "editor", desc))?;
     Ok(())
 }
 

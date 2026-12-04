@@ -112,6 +112,9 @@ instance in `:go` with the data in the URL.) (2026-12-04, C-SEARCH-API: `web.boo
 `web.history.search()` read the bookmarks and the whole history file: every URL and title you bookmarked or
 visited, with visit counts and times, can now leave the same way.) The confinement to `$XDG_CONFIG_HOME/web/`
 stops a script from reading arbitrary files through `import`; it does not make a module safe.
+(2026-12-04, C-FIELDEDIT: `web.settings.editor` names a program that `:fieldEdit` runs as you, so a
+script can make web run any executable with arguments of its choosing, once the user presses `<C-e>` in a
+field or runs `:fieldEdit`; it also sees the field's text in that program.)
 
 ## API (2026-11-24, user)
 
@@ -196,6 +199,28 @@ and vim's `noremap` is not needed. `web.cmd` always runs its line.
 A user mapping takes precedence over a built-in binding or sequence (config.rs `BINDINGS`,
 `KEY_SEQUENCES`) for the same keys; mapping the same keys again replaces the mapping.
 
+`rhs` `null` (2026-12-04, user; C-FIELDEDIT) unmaps: `web.map(mode, keys, null)` removes the user's
+mapping on exactly those keys and switches off the built-in binding on them, until `:source` (which
+restores every built-in) or a new `web.map` on the same keys. Only `null`: `undefined`, `false`, `0`, `""`
+or an object throw `TypeError` (`web.map: rhs must be a ':' line, a function, or null, not ...`; for
+`"p"`: `web.map: a "p" mapping's rhs must be a function or null, not ...`). Unmapping keys that have no
+mapping is not an error. An options object beside `null` (`web.map("n", "j", null, { timeout: 100 })`, even
+`{}`) throws `TypeError` `web.map: unmapping (rhs null) takes no options`; `undefined` there is no options.
+
+```js
+web.map("i", "<C-e>", null);              // <C-e> reaches the page again (no :fieldEdit)
+web.map("i", "<C-y>", ":fieldEdit<CR>");  // ... and :fieldEdit moves to <C-y>
+web.map("n", "y", null);                  // y does nothing (T21) instead of :yank
+web.map("p", "<C-d>", null);              // the picker's Ctrl-d deletes nothing
+```
+
+- `"i"`: INPUT's built-in mappings (only `<C-e>`, `:fieldEdit<CR>`, KEYS.md T208) are switched off; the keys
+  go to the page.
+- `"n"`: a built-in key (`y`, `h`) or sequence (`gg`, `gi`) given as `keys` does nothing; a first key (`g`)
+  given alone no longer starts its sequences.
+- `"p"`: the picker's built-in Ctrl key (`<C-d>`, `<C-n>`, `<C-p>`) does nothing. The keys follow the `"p"`
+  rule (one Ctrl key).
+
 `keys` notation (vim's): a character stands for itself (`"gh"`, `"G"`); `<C-x>` is Ctrl
 with `x`; `<lt>` is `<`; `<Space>` is the space key; `<Leader>` is the key `web.settings.leader` holds when `web.map`
 runs (C-LEADER, below; later changes do not touch mappings already made). Any length. While the keys typed so far are a prefix of a longer
@@ -250,6 +275,9 @@ default keybindings, let them": any key may be mapped, not only Ctrl chords.
 web.map("i", "jk", ":echo hi<CR>");   // jk typed quickly: the bar says hi, the field gets neither key
 web.map("i", "<C-l>", ":go ");        // opens the :go line (with the URL); Enter or Esc ends in NORMAL
 ```
+
+INPUT has one built-in mapping (C-FIELDEDIT, 2026-12-04): `<C-e>` runs `:fieldEdit<CR>` (KEYS.md T208). A
+user's `"i"` mapping on `<C-e>` replaces it, `web.map("i", "<C-e>", null)` switches it off.
 
 - **Mapping a plain letter delays that letter in every text field** by up to `web.settings.mapTimeout`
   (with `jk` mapped, a `j` reaches the field when the next key is not `k`, or after the wait). Keys that
@@ -323,7 +351,7 @@ web.buffers.focusExisting = true;
 
 `web.settings` is for settings that belong to no source (a source's own settings stay on its object:
 `web.history.deleteConfirmation`, `web.buffers.focusExisting`). It is frozen: no new keys.
-`Object.keys(web.settings)` is `["mapTimeout", "leader"]`.
+`Object.keys(web.settings)` is `["mapTimeout", "leader", "editor"]`.
 
 #### `web.settings.mapTimeout`
 
@@ -362,6 +390,34 @@ web.map("n", "<Leader><Leader>", openTelescope, { timeout: Infinity });
   Anything else (`""`, `"ab"`, `"<Leader>"`, `"<Nope>"`, a number, `null`) throws `TypeError` and the setting keeps its value.
 - The getter returns the key in map notation: `"<Space>"` for a space, `"<lt>"` for `<`, else the character.
 - `:source` puts it back to `"\\"` before it runs the files again.
+
+#### `web.settings.editor` (2026-12-04, user; C-FIELDEDIT)
+
+The program `:fieldEdit` (INPUT's `<C-e>`, KEYS.md T208-T217) edits a text field with: an argv, run
+directly (never through a shell). Each `%s` inside an element becomes the temporary file's path; with no
+`%s` anywhere the path is appended as the last element. web has no terminal and does not guess `$EDITOR`,
+`$VISUAL` or `$TERMINAL`, nor a GUI editor's wait flag: the editor must not return before it is closed.
+
+```js
+web.settings.editor = ["foot", "-e", "nvim", "%s"];   // a terminal editor in its own terminal window
+web.settings.editor = ["kitty", "nvim", "%s"];
+web.settings.editor = ["code", "--wait", "%s"];      // a GUI editor that waits until the tab is closed
+web.settings.editor = ["gvim", "-f", "%s"];
+web.settings.editor = null;                          // unset (the default)
+```
+
+- `null` (the default) or a non-empty array of non-empty strings. Anything else (a bare string, `[]`,
+  `[""]`, an array with a non-string, `undefined`, `false`, a number, an object) throws `TypeError`
+  "web.settings.editor must be null or a non-empty array of non-empty strings (...)" and the setting keeps
+  its value.
+- The getter returns `null` or a fresh copy of the array (changing it changes nothing).
+- Unset, `:fieldEdit` fails at once with `web: :fieldEdit: no editor configured (set web.settings.editor
+  in init.js, e.g. ["foot", "-e", "nvim", "%s"])`, kept in the bar until the next key.
+- A change (or `:source`, which puts it back to `null`) affects the next `:fieldEdit` only; editors already
+  running finish as they started.
+- The editor gets the field's text in a file of mode 0600 in `$XDG_RUNTIME_DIR/web/edit/` (0700). Your
+  editor may still keep its own copies (vim's swap and undo files, shada, an LSP); configure it if that
+  matters for what you type in web.
 
 ### `web.buffers.list()` (2026-11-25, user; C-SCRIPT-BUFLIST)
 

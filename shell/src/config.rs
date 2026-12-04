@@ -387,3 +387,10 @@ pub const SEARCH_BATCH: usize = 128;
 /// (C-MAPTIMEOUT): vim's default is 1000, web's is 250 (user, 2026-11-27). The same setting is how long the
 /// first Esc waits for a second one in INPUT (C-ESCHOLD, KEYS.md T1-T4).
 pub const MAP_TIMEOUT_MS: u64 = 250;
+/// C-FIELDEDIT: INPUT's built-in mappings (KEYS.md ":fieldEdit"): keys and their `:` line, as `web.map("i", ...)`
+/// takes them. A user's mapping on the same keys replaces one; `web.map("i", keys, null)` switches one off until
+/// `:source`. One Ctrl chord, so typing in a field never waits for a mapping.
+pub const INPUT_DEFAULT_MAPS: &[(&str, &str)] = &[("<C-e>", ":fieldEdit<CR>")];
+/// C-FIELDEDIT: the largest field text `:fieldEdit` reads from a page or back from the editor's file, in UTF-8
+/// bytes (also the host's cap). A larger field is refused; a larger file is kept and its path shown.
+pub const EDIT_FIELD_MAX: u64 = 4 * 1024 * 1024;

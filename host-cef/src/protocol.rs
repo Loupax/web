@@ -101,6 +101,23 @@ pub enum Command {
     Selection {
         req: u64,
     },
+    /// C-FIELDEDIT: the focused text field of the page's focused frame (else its main frame), read
+    /// for `:fieldEdit` and kept as `id` (password, disabled, read-only and non-text fields refused;
+    /// at most `max_bytes` UTF-8 bytes). Answered by `field-read-result` with the same `id`.
+    FieldRead {
+        id: u64,
+        max_bytes: u64,
+    },
+    /// C-FIELDEDIT: write `text` into field `id` (the same element, in the same frame) and let it
+    /// go. Answered by `field-write-result`. The text is never logged.
+    FieldWrite {
+        id: u64,
+        text: String,
+    },
+    /// C-FIELDEDIT: let field `id` go without writing. No answer.
+    FieldCancel {
+        id: u64,
+    },
     /// C-CLOSE-POLITE: closes every page politely (each runs `beforeunload`; a page whose user
     /// chose to stay stays open); the host exits once the last page has closed.
     CloseAll,
@@ -335,6 +352,29 @@ pub enum Event {
         req: u64,
         text: String,
     },
+    /// C-FIELDEDIT: the answer to `field-read`: the field's `kind` (`input`, `textarea`) and `text`,
+    /// or `reason` (`no-field`, `password`, `type`, `disabled`, `read-only`, `too-large`, ...). Its
+    /// text form shows only the length.
+    FieldReadResult {
+        tab: TabId,
+        id: u64,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    /// C-FIELDEDIT: the answer to `field-write`; `reason` when it failed (`gone`, `disconnected`,
+    /// `frame-gone`, `tab-closed`, `password`, `type`, `disabled`, `read-only`, ...).
+    FieldWriteResult {
+        tab: TabId,
+        id: u64,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
     /// `index`: 1-based active match (0 when there is none), `count`: matches.
     FindResult {
         tab: TabId,
@@ -441,6 +481,20 @@ pub fn parse_command_tab(line: &str) -> Result<(Command, Option<TabId>), String>
     Ok((cmd, tab))
 }
 
+/// C-FIELDEDIT: a command line as the host's log shows it: as received, except `field-write`, whose
+/// text is replaced by its length (`field-write 1 3 45 chars`; `-` for no `tab`).
+pub fn command_log_text(line: &str) -> String {
+    match parse_command_tab(line) {
+        Ok((Command::FieldWrite { id, text }, tab)) => {
+            let tab = tab.map(|t| t.to_string()).unwrap_or_else(|| "-".into());
+            format!("field-write {tab} {id} {} chars", text.chars().count())
+        }
+        // A line that is no command but mentions field-write may hold a field's text: not logged.
+        Err(_) if line.contains("field-write") => "(an unreadable field-write line, not logged)".to_string(),
+        _ => line.to_string(),
+    }
+}
+
 pub fn encode_event(ev: &Event) -> String {
     serde_json::to_string(ev).expect("events always serialize")
 }
@@ -503,6 +557,26 @@ pub fn event_text(ev: &Event) -> String {
         Event::EditableFocused { tab, focused } => format!("editable-focused {tab} {focused}"),
         Event::FieldResult { tab, op, ok } => format!("field-result {tab} {} {ok}", op.name()),
         Event::Selection { tab, req, text } => format!("selection {tab} {req} {} chars", text.chars().count()),
+        // C-FIELDEDIT: as `selection`, never the field's text.
+        Event::FieldReadResult {
+            tab,
+            id,
+            ok: true,
+            kind,
+            text,
+            ..
+        } => format!(
+            "field-read-result {tab} {id} ok {} {} chars",
+            kind.as_deref().unwrap_or(""),
+            text.as_deref().unwrap_or("").chars().count()
+        ),
+        Event::FieldReadResult { tab, id, reason, .. } => {
+            format!("field-read-result {tab} {id} failed {}", reason.as_deref().unwrap_or(""))
+        }
+        Event::FieldWriteResult { tab, id, ok: true, .. } => format!("field-write-result {tab} {id} ok"),
+        Event::FieldWriteResult { tab, id, reason, .. } => {
+            format!("field-write-result {tab} {id} failed {}", reason.as_deref().unwrap_or(""))
+        }
         Event::FindResult { tab, id, index, count, .. } => format!("find-result {tab} {id} {index} {count}"),
         Event::Crashed { tab, reason } => format!("crashed {tab} ({reason})"),
         Event::Forgot { site, result, failed, .. } => match result {
@@ -1589,5 +1663,127 @@ mod tests {
             Command::FileDialogResult { id: 8, paths: vec![] }
         );
         assert!(parse_command(r#"{"cmd":"file-dialog-result"}"#).is_err());
+    }
+
+    #[test]
+    fn field_edit_commands_and_events() {
+        let cases: Vec<(&str, Command, Option<TabId>)> = vec![
+            (
+                r#"{"cmd":"field-read","tab":1,"id":1,"max_bytes":4194304}"#,
+                Command::FieldRead { id: 1, max_bytes: 4194304 },
+                Some(1),
+            ),
+            (
+                r#"{"cmd":"field-write","tab":1,"id":2,"text":"a\nb"}"#,
+                Command::FieldWrite {
+                    id: 2,
+                    text: "a\nb".into(),
+                },
+                Some(1),
+            ),
+            (r#"{"cmd":"field-cancel","tab":3,"id":4}"#, Command::FieldCancel { id: 4 }, Some(3)),
+        ];
+        for (line, want, tab) in cases {
+            assert_eq!(parse_command_tab(line).unwrap(), (want.clone(), tab), "{line}");
+            let again = serde_json::to_string(&want).unwrap();
+            assert_eq!(parse_command(&again).unwrap(), want, "{again}");
+        }
+        for bad in [
+            r#"{"cmd":"field-read","id":1}"#,
+            r#"{"cmd":"field-write","id":1}"#,
+            r#"{"cmd":"field-cancel"}"#,
+            r#"{"cmd":"field-write","id":"1","text":"x"}"#,
+        ] {
+            assert!(parse_command(bad).is_err(), "{bad:?} parsed");
+        }
+        let ok = Event::FieldReadResult {
+            tab: 1,
+            id: 1,
+            ok: true,
+            kind: Some("textarea".into()),
+            text: Some("hunter2 w\u{f6}rld".into()),
+            reason: None,
+        };
+        assert_eq!(
+            encode_event(&ok),
+            r#"{"event":"field-read-result","tab":1,"id":1,"ok":true,"kind":"textarea","text":"hunter2 wörld"}"#
+        );
+        let failed = Event::FieldReadResult {
+            tab: 1,
+            id: 1,
+            ok: false,
+            kind: None,
+            text: None,
+            reason: Some("password".into()),
+        };
+        assert_eq!(
+            encode_event(&failed),
+            r#"{"event":"field-read-result","tab":1,"id":1,"ok":false,"reason":"password"}"#
+        );
+        let w = Event::FieldWriteResult {
+            tab: 1,
+            id: 1,
+            ok: false,
+            reason: Some("disconnected".into()),
+        };
+        assert_eq!(
+            encode_event(&w),
+            r#"{"event":"field-write-result","tab":1,"id":1,"ok":false,"reason":"disconnected"}"#
+        );
+        let w_ok = Event::FieldWriteResult {
+            tab: 1,
+            id: 1,
+            ok: true,
+            reason: None,
+        };
+        assert_eq!(encode_event(&w_ok), r#"{"event":"field-write-result","tab":1,"id":1,"ok":true}"#);
+        for ev in [&ok, &failed, &w, &w_ok] {
+            let back: Event = serde_json::from_str(&encode_event(ev)).unwrap();
+            assert_eq!(&back, ev);
+        }
+    }
+
+    #[test]
+    fn field_edit_logs_never_hold_the_text() {
+        let ok = Event::FieldReadResult {
+            tab: 1,
+            id: 1,
+            ok: true,
+            kind: Some("input".into()),
+            text: Some("hunter2 w\u{f6}rld".into()),
+            reason: None,
+        };
+        let t = event_text(&ok);
+        assert_eq!(t, "field-read-result 1 1 ok input 13 chars");
+        assert!(!t.contains("hunter2"));
+        let failed = Event::FieldReadResult {
+            tab: 1,
+            id: 2,
+            ok: false,
+            kind: None,
+            text: None,
+            reason: Some("password".into()),
+        };
+        assert_eq!(event_text(&failed), "field-read-result 1 2 failed password");
+        let w = Event::FieldWriteResult {
+            tab: 1,
+            id: 3,
+            ok: false,
+            reason: Some("gone".into()),
+        };
+        assert_eq!(event_text(&w), "field-write-result 1 3 failed gone");
+        // The command log: field-write's text never, every other line as received.
+        let line = r#"{"cmd":"field-write","tab":1,"id":1,"text":"hunter2\nsecret"}"#;
+        let t = command_log_text(line);
+        assert_eq!(t, "field-write 1 1 14 chars");
+        assert!(!t.contains("hunter2"));
+        assert_eq!(
+            command_log_text(r#"{"cmd":"field-write","id":5,"text":"x"}"#),
+            "field-write - 5 1 chars"
+        );
+        let broken = r#"{"cmd":"field-write","tab":1,"id":1,"text":"hunter2"#;
+        assert!(!command_log_text(broken).contains("hunter2"));
+        let other = r#"{"cmd":"field-read","tab":1,"id":1,"max_bytes":10}"#;
+        assert_eq!(command_log_text(other), other);
     }
 }

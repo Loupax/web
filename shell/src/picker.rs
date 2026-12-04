@@ -557,6 +557,12 @@ impl Keys {
             // T167/T168: a script's "p" mapping, before every built-in key.
             return;
         }
+        // C-FIELDEDIT: a built-in Ctrl key switched off by `web.map("p", keys, null)` does nothing.
+        let off = key.ctrl
+            && crate::keys::MapKey::from_input(key).is_some_and(|k| self.scripts.as_ref().is_some_and(|sc| sc.is_disabled('p', &[k])));
+        if off {
+            return;
+        }
         if key.ctrl && !key.alt && !key.logo && key.ch == Some('d') {
             // T158, T159, T162.
             self.pick_ctrl_d();

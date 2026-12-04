@@ -43,6 +43,7 @@ static TRACE: OnceLock<bool> = OnceLock::new();
 mod control;
 mod download;
 mod field;
+mod field_edit;
 mod filedialog;
 mod forget;
 mod forget_cef;

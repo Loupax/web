@@ -118,6 +118,27 @@ pub enum Event {
         req: u64,
         text: String,
     },
+    /// C-FIELDEDIT: the answer to `field-read` `id`: the field's `kind` and `text`, or why not
+    /// (`reason`). Never logged as is (`log_text`).
+    FieldReadResult {
+        tab: u64,
+        id: u64,
+        ok: bool,
+        #[serde(default)]
+        kind: String,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        reason: String,
+    },
+    /// C-FIELDEDIT: the answer to `field-write` `id`; `reason` when it failed.
+    FieldWriteResult {
+        tab: u64,
+        id: u64,
+        ok: bool,
+        #[serde(default)]
+        reason: String,
+    },
     /// C-BELL: page `tab` showed a Web Notification (lengths capped and rate-limited by the host).
     Notify {
         tab: u64,
@@ -272,6 +293,22 @@ pub enum Command {
     Selection {
         req: u64,
     },
+    /// C-FIELDEDIT: read the focused text field (`:fieldEdit`), kept by the page as `id`;
+    /// answered by `field-read-result`.
+    FieldRead {
+        id: u64,
+        max_bytes: u64,
+    },
+    /// C-FIELDEDIT: write the edited text into field `id`; answered by `field-write-result`.
+    /// Never logged as is (`log_line_for`).
+    FieldWrite {
+        id: u64,
+        text: String,
+    },
+    /// C-FIELDEDIT: let field `id` go unchanged.
+    FieldCancel {
+        id: u64,
+    },
     /// C-CLOSE-POLITE: close every page politely (each page may ask with `beforeunload`; a page
     /// whose user stays stays open); the host exits after the last one has closed.
     CloseAll,
@@ -319,6 +356,34 @@ impl Command {
         let mut s = v.to_string();
         s.push('\n');
         s
+    }
+
+    /// C-FIELDEDIT: `line_for` as the log shows it: a `field-write`'s text is replaced by its length.
+    pub fn log_line_for(&self, tab: u64) -> String {
+        match self {
+            Command::FieldWrite { id, text } => format!("field-write {tab} {id} {} chars", text.chars().count()),
+            _ => self.line_for(tab).trim_end().to_string(),
+        }
+    }
+}
+
+impl Event {
+    /// C-YANK, C-FIELDEDIT: the event as the log shows it; page text (a selection, a field's
+    /// contents) only as its length. None: log the line as received.
+    pub fn log_text(&self) -> Option<String> {
+        match self {
+            Event::Selection { tab, req, text } => Some(format!("selection {tab} {req} {} chars", text.chars().count())),
+            Event::FieldReadResult {
+                tab,
+                id,
+                ok: true,
+                kind,
+                text,
+                ..
+            } => Some(format!("field-read-result {tab} {id} ok {kind} {} chars", text.chars().count())),
+            Event::FieldReadResult { tab, id, reason, .. } => Some(format!("field-read-result {tab} {id} failed {reason}")),
+            _ => None,
+        }
     }
 }
 

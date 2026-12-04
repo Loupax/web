@@ -277,7 +277,7 @@ fn c_script_only_web_is_exposed() {
         const bk = Object.keys(web.buffers).sort().join(",");
         if (bk !== "create,deleteConfirmation,focusExisting,list,search") throw new Error(bk);
         if (Object.keys(web.history).sort().join() !== "deleteConfirmation,search") throw new Error("history");
-        if (Object.keys(web.settings).join() !== "mapTimeout,leader") throw new Error("settings");
+        if (Object.keys(web.settings).join() !== "mapTimeout,leader,editor") throw new Error("settings");
         web.extra = 1;
         "#,
     );

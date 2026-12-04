@@ -676,7 +676,10 @@ fn t167_bad_p_mappings_are_refused() {
     let cases = [
         (r#"web.map("p", "x", () => {})"#, one_key),
         (r#"web.map("p", "<C-a><C-b>", () => {})"#, one_key),
-        (r#"web.map("p", "<C-d>", ":bd<CR>")"#, r#"a "p" mapping's rhs is a function"#),
+        (
+            r#"web.map("p", "<C-d>", ":bd<CR>")"#,
+            r#"a "p" mapping's rhs must be a function or null"#,
+        ),
         (r#"web.map("q", "<C-d>", () => {})"#, r#"(known: "n", "i", "p")"#),
     ];
     for (i, (src, want)) in cases.iter().enumerate() {

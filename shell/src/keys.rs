@@ -360,6 +360,28 @@ pub enum Timeout {
     Infinite,
 }
 
+/// C-FIELDEDIT: one of INPUT's built-in mappings (`config::INPUT_DEFAULT_MAPS`), parsed.
+pub struct InputDefault {
+    pub notation: &'static str,
+    pub keys: Vec<MapKey>,
+    pub line: MapLine,
+}
+
+/// C-FIELDEDIT: INPUT's built-in mappings (`<C-e>` `:fieldEdit<CR>`), parsed once.
+pub fn input_defaults() -> &'static [InputDefault] {
+    static DEFAULTS: std::sync::LazyLock<Vec<InputDefault>> = std::sync::LazyLock::new(|| {
+        crate::config::INPUT_DEFAULT_MAPS
+            .iter()
+            .map(|(keys, rhs)| InputDefault {
+                notation: keys,
+                keys: parse_map_keys_with(keys, None).expect("a built-in mapping's keys parse"),
+                line: parse_map_rhs(rhs).expect("a built-in mapping's rhs parses"),
+            })
+            .collect()
+    });
+    &DEFAULTS
+}
+
 /// What the keys pending so far do (`resolve_mapping`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapStep {
@@ -429,6 +451,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "bufferNext",
     "bufferPrev",
     "echo",
+    "fieldEdit",
     "forget-site",
     "go",
     "help",
@@ -564,6 +587,9 @@ pub enum Effect {
     KeyDownMods(u32, KeyMods),
     /// C-INPUTMAP: offer the desktop's clipboard to the page now (C6), before a replayed paste key.
     SyncClipboard,
+    /// C-FIELDEDIT: run the editor (`argv`, the temp file in it) for `:fieldEdit` session `id`; its
+    /// exit comes back as `Keys::field_editor_exited` (field_edit.rs).
+    SpawnEditor { id: u64, argv: Vec<String> },
 }
 
 /// C-INPUTMAP: the modifiers a key press was typed with (`Effect::KeyDownMods`).
@@ -799,6 +825,8 @@ pub struct Keys {
     /// ignored).
     yank_req: u64,
     yank_waiting: Option<(u64, u64)>,
+    /// C-FIELDEDIT: the `:fieldEdit` sessions (field_edit.rs).
+    pub(crate) field_edits: crate::field_edit::FieldEdits,
     /// C-SCRIPT: the user's scripts (`script.rs`); None until a file exists.
     pub scripts: Option<crate::script::Scripts>,
     /// C-SCRIPT-MAP: NORMAL key presses held back because they start a user mapping, oldest first,
@@ -846,6 +874,7 @@ impl Keys {
             gi_waiting: false,
             yank_req: 0,
             yank_waiting: None,
+            field_edits: crate::field_edit::FieldEdits::new(state_dir.as_deref()),
             scripts: None,
             map_pending: Vec::new(),
             map_deadline: None,
@@ -1086,7 +1115,8 @@ impl Keys {
             return false;
         }
         // C-INPUTMAP T187: with no "i" mapping (and nothing left waiting) the matcher is not consulted.
-        if self.scripts.as_ref().is_some_and(|s| s.has_input_maps()) || !self.map_pending.is_empty() {
+        // C-FIELDEDIT: the built-in `<C-e>` is one, unless switched off (`web.map("i", "<C-e>", null)`).
+        if self.has_input_maps() || !self.map_pending.is_empty() {
             return self.input_key_mapped(code, key, repeat, now);
         }
         true
@@ -1144,7 +1174,14 @@ impl Keys {
             let typed: Vec<Option<MapKey>> = self.map_pending.iter().map(|p| MapKey::from_input(&p.key)).collect();
             let step = match self.scripts.as_ref() {
                 Some(s) => s.resolve_input_map(&typed, can_wait),
-                None => MapStep::Replay,
+                // C-FIELDEDIT: no scripts: the built-in INPUT mappings only.
+                None => resolve_mapping(
+                    &typed,
+                    input_defaults()
+                        .iter()
+                        .map(|d| (d.keys.as_slice(), Timeout::Ms(crate::config::MAP_TIMEOUT_MS))),
+                    can_wait,
+                ),
             };
             match step {
                 MapStep::Wait(t) => {
@@ -1423,8 +1460,14 @@ impl Keys {
     /// C-INPUTMAP: runs INPUT mapping `index`'s rhs (T194, T195). A `:` line without `<CR>` leaves
     /// INPUT first (as Esc Esc: the field keeps the focus), so the line ends in NORMAL.
     fn run_input_mapping(&mut self, index: usize) {
-        let Some(s) = self.scripts.as_mut() else { return };
-        let Some((keys, rhs)) = s.input_map_rhs(index) else { return };
+        let found = match self.scripts.as_ref() {
+            Some(s) => s.input_map_rhs(index),
+            // C-FIELDEDIT: no scripts: a built-in INPUT mapping.
+            None => input_defaults()
+                .get(index)
+                .map(|d| (d.notation.to_string(), crate::script::MapRhs::Line(d.line.clone()))),
+        };
+        let Some((keys, rhs)) = found else { return };
         if matches!(rhs, crate::script::MapRhs::Line(MapLine { run: false, .. })) {
             self.set_key_mode(KeyMode::Normal);
         }
@@ -1441,7 +1484,6 @@ impl Keys {
     /// A mapping's rhs (`keys` as written, for the log).
     fn run_map_rhs(&mut self, keys: &str, rhs: crate::script::MapRhs) {
         self.script_sync();
-        let Some(s) = self.scripts.as_mut() else { return };
         match rhs {
             crate::script::MapRhs::Line(MapLine { text, run: true }) => {
                 self.effects.push(Effect::Log(format!("map {keys}: :{text}")));
@@ -1449,9 +1491,31 @@ impl Keys {
             }
             crate::script::MapRhs::Line(MapLine { text, run: false }) => self.open_line_with(&text),
             crate::script::MapRhs::Func(f) => {
+                let Some(s) = self.scripts.as_mut() else { return };
                 let r = s.call_map(f);
                 self.finish_script_call(r);
             }
+        }
+    }
+
+    /// C-INPUTMAP, C-FIELDEDIT: whether INPUT keys go through the mapping matcher: a user "i"
+    /// mapping or a built-in one (`input_defaults`) not switched off.
+    fn has_input_maps(&self) -> bool {
+        match self.scripts.as_ref() {
+            Some(s) => s.input_maps_active(),
+            None => !input_defaults().is_empty(),
+        }
+    }
+
+    /// C-FIELDEDIT: `web.map("n", keys, null)` switched off the built-in NORMAL binding or sequence a
+    /// press is about to run (`first`: the pending sequence key it completes, if it does).
+    fn normal_disabled(&self, first: Option<char>, key: &KeyInput) -> bool {
+        let (Some(s), Some(k)) = (self.scripts.as_ref(), MapKey::from_input(key)) else {
+            return false;
+        };
+        match first {
+            Some(f) => s.is_disabled('n', &[MapKey { ch: f, ctrl: false }, k]),
+            None => s.is_disabled('n', &[k]),
         }
     }
 
@@ -1459,6 +1523,15 @@ impl Keys {
     /// whether the page gets the press (only an `Action::ToPage` binding, T19).
     fn normal_key(&mut self, code: u32, key: &KeyInput, repeat: bool, now: Instant) -> bool {
         let (seq_action, pending, consumed) = resolve_sequence(self.pending_seq, key);
+        // C-FIELDEDIT: a built-in key or sequence switched off by `web.map("n", keys, null)` does
+        // nothing (T21), and a switched-off first key arms no sequence.
+        let completes = if consumed && seq_action.is_some() { self.pending_seq } else { None };
+        if (seq_action.is_some() || pending.is_some() || (!consumed && resolve_binding(key, self.vim_mode).is_some()))
+            && self.normal_disabled(completes, key)
+        {
+            self.pending_seq = None;
+            return false;
+        }
         self.pending_seq = pending;
         let action = if consumed {
             seq_action
@@ -2236,6 +2309,9 @@ impl Keys {
             // reserved for C-CMDS.
             ("yank", []) => self.yank(),
             ("yank", _) => self.fail("web: usage: :yank".to_string()),
+            // C-FIELDEDIT (KEYS.md ":fieldEdit"): the focused text field in `web.settings.editor`.
+            ("fieldEdit", []) => self.field_edit(),
+            ("fieldEdit", _) => self.fail("web: usage: :fieldEdit".to_string()),
             // C4 (KEYS.md "Buffers"): camelCase names with vim's aliases.
             ("bufferAlternate", []) => self.buffer_alternate(),
             ("bufferAlternate", _) => self.fail("web: usage: :bufferAlternate".to_string()),
