@@ -557,12 +557,9 @@ stop early on a hard failure.
 - [ ] C-PICK-MIGRATE [M] (LAST: after C-LEADER, C-SEARCH-API, C-FLOATWIN, C-FLOATPAGE, C-BUFSEARCH are proven) (issue #806)
       Built-in pickers and :help on the floating window + text buffer layer. USER REVIEW GATE: the user tests :ls,
       :historySearch, :bookmarkSearch, the file chooser and :help before merge/install. Full spec: issue #806.
-- [ ] C-BUFSEARCH [M-L] (after C-SEARCH-API) (issue #805) `web.buffers.searchContents`: search the visible text of
+- [ ] C-BUFSEARCH [M-L] [WIP] (C-SEARCH-API done #807) (issue #805) `web.buffers.searchContents`: search the visible text of
       open buffers inside the engine host, stream back snippets; searchMode literal|case|fuzzy. Full spec: issue #805.
-- [ ] C-FIELDEDIT [M] [WIP] (issue #799) `:fieldEdit` (INPUT default `<C-e>`): a focused text field's contents to a
-      private temp file, `web.settings.editor` (no $EDITOR guessing), written back to that field; `web.map(mode,
-      keys, null)` unsets a binding. No password fields, no contenteditable. Full spec: issue #799.
-- [ ] C-BARCOPY [M] (after C-FIELDEDIT: shares keys/state/clipboard; issue says it serves #799's paths) (issue #800)
+- [ ] C-BARCOPY [M] [WIP] (C-FIELDEDIT done #810) (issue #800)
       Mouse selection on the status bar (PRIMARY; triple-click = full unelided segment), `:messages [filter]` picker,
       `<C-y>` in PICK yanks the row. Two "To decide" points go in its PR. Full spec: issue #800.
 - [x] C-PICKDEL-MAP [S] (DONE 2026-11-25, a9ecd2c, #753: T167-T168; messages and script errors show beside the filter as T169) (after C-PICKDEL; user, 2026-11-25; KEYS.md T167-T168; SCRIPTING.md "web.map" mode "p") Picker

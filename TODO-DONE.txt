@@ -137,3 +137,8 @@
 === from TODO.txt: --- (no header)
 - [x] C-LEADER DONE 29a5008 #809 [S] [WIP] (#796 merged) (issue #801) `<Space>`/`<Leader>`
       in web.map, `web.settings.leader` (default "\\"), built-in Space/Shift-Space scroll removed. Full spec: issue #801.
+
+=== from TODO.txt: --- (no header)
+- [x] C-FIELDEDIT DONE a64bfb5 #810 [M] [WIP] (issue #799) `:fieldEdit` (INPUT default `<C-e>`): a focused text field's contents to a
+      private temp file, `web.settings.editor` (no $EDITOR guessing), written back to that field; `web.map(mode,
+      keys, null)` unsets a binding. No password fields, no contenteditable. Full spec: issue #799.
