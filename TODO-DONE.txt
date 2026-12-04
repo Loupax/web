@@ -155,3 +155,10 @@
 === from TODO.txt: --- (no header)
 - [x] C-BUFSEARCH DONE 5a74d89 #815 [M-L] [WIP] (C-SEARCH-API done #807) (issue #805) `web.buffers.searchContents`: search the visible text of
       open buffers inside the engine host, stream back snippets; searchMode literal|case|fuzzy. Full spec: issue #805.
+
+=== from TODO.txt: --- (no header)
+- [x] C-FOCUSEXISTING-POPUP DONE 39c4140 #817 [M] [WIP step 2] (step 1 DONE 2026-12-03, 4edc438, #798; user log 2026-12-04: real URL, gesture=1, noopener=0 always, NEW_FOREGROUND_TAB) (issue #797; user, 2026-12-03: Slack links opened through window.open skip focusExisting; checked live: tab-created cause=popup, no blank-link)
+      Step 1 (done): log URL, user_gesture, no_javascript_access and disposition in OnBeforePopup; merge, reinstall,
+      the user sends one Slack click's journal lines. Step 2 (after that): apply focusExisting to gesture popups in the
+      variant that fits (noopener or not; URL at OnBeforePopup or at first navigation), set-focus-existing command,
+      DECISIONS.md amends C-FOCUSEXISTING's "no window.open". Full spec and tests: issue #797.
