@@ -746,7 +746,7 @@ every key is the window's and the page gets none. The built-in picker and `:help
 | T205 | any | mouse press | over a floating window (the picker not open) | same, or FLOAT | neither the press nor its release reaches the page; a focusable window clicked gets the keyboard |
 | T206 | FLOAT | mouse press | outside every floating window | as the click makes it | the focused window's `onOutsideClick` runs, or without one the window closes; the press then reaches the page as usual (T29 may enter INPUT) |
 | T207 | FLOAT | - | - | - | the notation `onKey` gets: a character as itself (`j`, `J`), `<lt>`, `<Space>`, `<CR>`, `<Esc>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, the arrows `<Up>` ..., `<Home>`, `<End>`, `<PageUp>`, `<PageDown>`, `<Insert>`, `<F1>`..`<F12>`; Ctrl and Alt as `<C-n>`, `<A-x>`, `<C-Down>`. A modifier's own press is not passed |
-| T210 | FLOAT | any key press | the focused window shows a page buffer (C-FLOATPAGE: a picture of the page) | FLOAT, COMMAND or NORMAL | the picture is read-only: no key reaches that page or the page on screen (there is no `onKey` and no editor): Esc closes the window (T203), `:` opens the line (T201, `:q` closes it, T204), anything else is dropped. A click on it is kept from every page (T205) |
+| T218 | FLOAT | any key press | the focused window shows a page buffer (C-FLOATPAGE: a picture of the page) | FLOAT, COMMAND or NORMAL | the picture is read-only: no key reaches that page or the page on screen (there is no `onKey` and no editor): Esc closes the window (T203), `:` opens the line (T201, `:q` closes it, T204), anything else is dropped. A click on it is kept from every page (T205) |
 
 `:source` closes the scripts' windows without `onClose` and gives the keyboard back to the page.
 

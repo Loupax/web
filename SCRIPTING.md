@@ -606,7 +606,7 @@ const pv = web.win.open(web.buffers.list()[0].number,
 // on hover: pv.setBuffer(item.number) for an open buffer, pv.setBuffer(textBuf) for anything else
 ```
 
-- **Read-only.** No key or click reaches the page shown (KEYS.md T210): a focused window showing a page has
+- **Read-only.** No key or click reaches the page shown (KEYS.md T218): a focused window showing a page has
   no `onKey` and no editor (Esc closes it, `:` opens the line, the rest is dropped). It does not scroll:
   the picture is the page's viewport as it is.
 - **The current buffer** can be shown too: the page is drawn full size behind and scaled in the window.

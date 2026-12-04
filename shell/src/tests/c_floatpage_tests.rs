@@ -1,4 +1,4 @@
-//! C-FLOATPAGE (SCRIPTING.md "Page buffers in a floating window", KEYS.md T210; issue #804): page buffers
+//! C-FLOATPAGE (SCRIPTING.md "Page buffers in a floating window", KEYS.md T218; issue #804): page buffers
 //! shown in floating windows as scaled, read-only pictures. The drawing itself (smithay's elements over the
 //! page's surface) is the live check's (`test/c_floatpage_live.py`); here: the geometry, the model, the
 //! script API and the keys.

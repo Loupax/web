@@ -39,7 +39,7 @@ else). As the issue says for that case, the protocol gained `set-visible <tab> t
 drawing and lets it rest again when no window shows it. A page with no picture gets a placeholder.
 
 SCRIPTING.md "Page buffers in a floating window", PROTOCOL.md `set-visible` and "Page pictures for
-previews", KEYS.md T210.
+previews", KEYS.md T218.
 
 ## 2026-12-04 `:fieldEdit` edits a field in your editor (C-FIELDEDIT)
 
