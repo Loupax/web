@@ -731,6 +731,8 @@ pub struct Keys {
     pub cmd_history: crate::cmdhist::CmdHistory,
     state_dir: Option<PathBuf>,
     sink: Option<ExtSink>,
+    /// C-SEARCH-API: where `web.*.search` workers deliver (`Keys::set_search_sink`).
+    pub(crate) search_sink: Option<crate::script_search::Sink>,
     /// Key codes held down (a press of one already down is an OS repeat).
     down: HashSet<u32>,
     /// C-BARREPEAT: the desktop's repeat rate (per second, 0 = off) and delay (ms).
@@ -849,6 +851,7 @@ impl Keys {
             cmd_history: crate::cmdhist::CmdHistory::open(state_dir.clone()),
             state_dir,
             sink,
+            search_sink: None,
             down: HashSet::new(),
             repeat_rate: KEY_REPEAT_RATE,
             repeat_delay_ms: KEY_REPEAT_DELAY_MS,

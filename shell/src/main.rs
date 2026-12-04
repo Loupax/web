@@ -36,6 +36,7 @@ mod protocol;
 mod registers;
 mod render;
 mod script;
+mod script_search;
 mod selection;
 mod state;
 mod statusbar;
@@ -385,6 +386,21 @@ fn main() {
     state.apply_output_state();
     state.damage_tracker = Some(OutputDamageTracker::from_output(&state.output));
     state.keys.clipboard = Some(Box::new(desktop_clipboard));
+    // C-SEARCH-API: `web.*.search` workers deliver their batches here, one per event-loop turn.
+    let (search_tx, search_rx) = calloop::channel::channel::<script_search::Batch>();
+    let search_tx = std::sync::Mutex::new(search_tx);
+    state.keys.set_search_sink(Arc::new(move |b| {
+        let _ = search_tx.lock().unwrap_or_else(|e| e.into_inner()).send(b);
+    }));
+    event_loop
+        .handle()
+        .insert_source(search_rx, |ev, _, state| {
+            if let calloop::channel::Event::Msg(b) = ev {
+                state.keys.search_batch(b);
+                state.apply_key_effects(0);
+            }
+        })
+        .unwrap();
     // C-SCRIPT: the profile's init.js (SCRIPTING.md; C-SCRIPT-MODULES: that file only, as an ES module);
     // its `ready` handlers run at the first tab.
     let script_start = Instant::now();

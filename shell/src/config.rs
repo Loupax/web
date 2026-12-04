@@ -367,6 +367,9 @@ pub const SCRIPT_MEMORY_MAX: usize = 64 * 1024 * 1024;
 /// The read is Rust I/O, outside SCRIPT_BUDGET_MS and SCRIPT_MEMORY_MAX, so it has its own cap; a larger file
 /// is refused unread. 1 MiB is far beyond any hand-written config.
 pub const SCRIPT_MODULE_MAX: u64 = 1024 * 1024;
+/// C-SEARCH-API: `web.*.search` hands a script this many items per event-loop turn (one batch from the
+/// worker per `next()` that finds the iterator's buffer empty).
+pub const SEARCH_BATCH: usize = 128;
 /// C-SCRIPT-MAP: while the keys typed in NORMAL are the start of a longer `web.map` mapping, the shell
 /// waits `web.settings.mapTimeout` milliseconds for the next key (vim's `timeoutlen`); then the keys are
 /// handled as without the mapping (or a shorter mapping they complete runs). With no mapping sharing a

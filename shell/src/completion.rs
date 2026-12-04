@@ -243,12 +243,17 @@ pub fn rank_history(text: &str) -> Vec<HistoryEntry> {
 
 /// `:historySearch`'s order (C-HISTREAL): only URLs that have a line in the file, one entry per URL,
 /// ranked by its own visits, ties newest first. No made-up site roots; a visited root is an
-/// ordinary entry with its own count.
-pub fn rank_pages(text: &str) -> Vec<HistoryEntry> {
-    rank_with_sites(text, false)
+/// ordinary entry with its own count. C-SEARCH-API: each entry with its visits and newest visit (unix
+/// ms), which `web.history.search` gives scripts.
+pub fn rank_pages(text: &str) -> Vec<(HistoryEntry, u32, u64)> {
+    ranked_stats(text, false)
 }
 
 fn rank_with_sites(text: &str, with_sites: bool) -> Vec<HistoryEntry> {
+    ranked_stats(text, with_sites).into_iter().map(|(e, _, _)| e).collect()
+}
+
+fn ranked_stats(text: &str, with_sites: bool) -> Vec<(HistoryEntry, u32, u64)> {
     // (visits, newest ms) per origin root and per page.
     let mut sites: HashMap<String, (u32, u64)> = HashMap::new();
     let mut pages: HashMap<String, (u32, u64)> = HashMap::new();
@@ -281,9 +286,9 @@ fn rank_with_sites(text: &str, with_sites: bool) -> Vec<HistoryEntry> {
     sorted(sites)
         .into_iter()
         .chain(sorted(pages))
-        .map(|(url, _)| {
+        .map(|(url, (visits, last))| {
             let skip = url.len() - strip_scheme_www(&url).len();
-            HistoryEntry { url, skip }
+            (HistoryEntry { url, skip }, visits, last)
         })
         .collect()
 }

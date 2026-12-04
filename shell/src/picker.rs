@@ -72,6 +72,41 @@ pub struct Row {
 /// exactly that URL; a page with no title shows its URL as the label. Detail: the URL.
 /// Matched on the URL without `https://`/`http://`/`www.`, and the title.
 pub fn history_rows(text: &str) -> Vec<Row> {
+    history_pages(text)
+        .into_iter()
+        .map(|p| {
+            let bare = p.url[p.skip..].to_string();
+            let (label, detail) = if p.title.is_empty() {
+                (p.url.clone(), String::new())
+            } else {
+                (p.title.clone(), p.url.clone())
+            };
+            Row {
+                label,
+                detail,
+                fields: vec![bare, p.title],
+                action: PickAction::Open(p.url),
+            }
+        })
+        .collect()
+}
+
+/// C-SEARCH-API: one page of the history in `:historySearch`'s order (`history_pages`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryPage {
+    pub url: String,
+    /// Where the URL's text without `https://`/`http://`/`www.` starts.
+    pub skip: usize,
+    /// The newest non-empty title recorded for exactly that URL ("" when none).
+    pub title: String,
+    pub visits: u32,
+    /// The newest visit, unix ms.
+    pub last: u64,
+}
+
+/// The pages `history_rows` shows, in its order, with their visits (`web.history.search` reads the
+/// same list, so the two never disagree).
+pub fn history_pages(text: &str) -> Vec<HistoryPage> {
     let mut titles: std::collections::HashMap<&str, (u64, &str)> = std::collections::HashMap::new();
     for line in text.lines() {
         let mut f = line.splitn(3, '\t');
@@ -89,23 +124,12 @@ pub fn history_rows(text: &str) -> Vec<Row> {
     }
     crate::completion::rank_pages(text)
         .into_iter()
-        .map(|e| {
-            let title = match titles.get(e.url.as_str()) {
-                Some((_, t)) => t.to_string(),
-                None => String::new(),
-            };
-            let bare = e.url[e.skip..].to_string();
-            let (label, detail) = if title.is_empty() {
-                (e.url.clone(), String::new())
-            } else {
-                (title.clone(), e.url.clone())
-            };
-            Row {
-                label,
-                detail,
-                fields: vec![bare, title],
-                action: PickAction::Open(e.url),
-            }
+        .map(|(e, visits, last)| HistoryPage {
+            title: titles.get(e.url.as_str()).map(|(_, t)| t.to_string()).unwrap_or_default(),
+            url: e.url,
+            skip: e.skip,
+            visits,
+            last,
         })
         .collect()
 }

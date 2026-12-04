@@ -496,6 +496,8 @@ pub struct Scripts {
     /// User commands nested through `web.cmd` right now, and whether the chain hit the limit.
     depth: usize,
     overflow: bool,
+    /// C-SEARCH-API: the open `web.*.search` streams (`script_search.rs`).
+    search: Rc<RefCell<crate::script_search::Streams>>,
     ctx: Context,
     rt: Runtime,
 }
@@ -504,6 +506,8 @@ impl Drop for Scripts {
     fn drop(&mut self) {
         // Persistent values must go before the runtime does.
         self.module_promise.borrow_mut().take();
+        // C-SEARCH-API: their workers end, their waiting `next()`s stay pending and go with the runtime.
+        self.search.borrow_mut().clear();
         self.ctx.with(|ctx| {
             let _ = ctx.remove_userdata::<WebObject>();
         });
@@ -563,7 +567,9 @@ impl Scripts {
             })));
         }
         let reg: Rc<RefCell<Registry>> = Rc::default();
-        ctx.with(|ctx| install_web(&ctx, &reg)).map_err(|e| format!("script setup: {e}"))?;
+        let search: Rc<RefCell<crate::script_search::Streams>> = Rc::default();
+        ctx.with(|ctx| install_web(&ctx, &reg, &search))
+            .map_err(|e| format!("script setup: {e}"))?;
         Ok(Scripts {
             reg,
             deadline,
@@ -580,6 +586,7 @@ impl Scripts {
             ready_fired: false,
             depth: 0,
             overflow: false,
+            search,
             ctx,
             rt,
         })
@@ -659,6 +666,34 @@ impl Scripts {
     /// C-SCRIPT-BUFLIST: the snapshot the next call's `web.buffers.list()` reads.
     pub fn set_buffers(&mut self, infos: Vec<BufferInfo>) {
         self.reg.borrow_mut().buffers = infos;
+    }
+
+    /// C-SEARCH-API: where search workers read the files and deliver their batches.
+    pub fn search_env(&mut self, dir: Option<PathBuf>, sink: Option<crate::script_search::Sink>) {
+        self.search.borrow_mut().set_env(dir, sink);
+    }
+
+    /// C-SEARCH-API: (open streams, streams waiting for a batch).
+    #[cfg(test)]
+    pub fn search_streams(&self) -> (usize, usize) {
+        let s = self.search.borrow();
+        (s.count(), s.waiting())
+    }
+
+    /// C-SEARCH-API: whether stream `id` is open in this runtime.
+    pub fn search_has(&self, id: u64) -> bool {
+        self.search.borrow().has(id)
+    }
+
+    /// C-SEARCH-API: settles the `next()` waiting for `b` with its items, in a budgeted call (the
+    /// iterator's continuation runs there). None when nothing waits for it.
+    pub fn search_deliver(&mut self, b: crate::script_search::Batch) -> Option<CallResult> {
+        let resolve = self.search.borrow_mut().take_waiter(&b)?;
+        let label = self.fallback.clone();
+        Some(self.call(&label, move |ctx| {
+            let batch = crate::script_search::batch_object(ctx, b.items, b.last)?;
+            resolve.restore(ctx)?.call::<_, Value>((batch,)).map(|_| ())
+        }))
     }
 
     /// C-SCRIPT-MAP: whether any NORMAL mapping exists (with none, keys go straight to the bindings).
@@ -961,7 +996,11 @@ fn web_map<'js>(
 }
 
 /// `web` and its functions on the global object.
-fn install_web<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>) -> rquickjs::Result<()> {
+fn install_web<'js>(
+    ctx: &Ctx<'js>,
+    reg: &Rc<RefCell<Registry>>,
+    search: &Rc<RefCell<crate::script_search::Streams>>,
+) -> rquickjs::Result<()> {
     let web = Object::new(ctx.clone())?;
     let r = reg.clone();
     web.set(
@@ -1092,6 +1131,14 @@ fn install_web<'js>(ctx: &Ctx<'js>, reg: &Rc<RefCell<Registry>>) -> rquickjs::Re
             })?;
             obj.set("list", list)?;
         }
+        // C-SEARCH-API: `web.<name>.search(opts?)`.
+        let source = match name {
+            "history" => crate::script_search::Source::History,
+            "bookmarks" => crate::script_search::Source::Bookmarks,
+            _ => crate::script_search::Source::Buffers,
+        };
+        let r = reg.clone();
+        crate::script_search::install(ctx, &obj, source, search, Rc::new(move || r.borrow().buffers.clone()))?;
         freeze.call::<_, Value>((obj.clone(),))?;
         web.set(name, obj)?;
     }
@@ -1279,7 +1326,10 @@ impl Keys {
     fn run_init(&mut self, name: &str, label: &str, dirs: ModuleDirs, source: &str, budget: Duration) -> bool {
         if self.scripts.is_none() {
             match Scripts::new(budget, dirs) {
-                Ok(s) => self.scripts = Some(s),
+                Ok(mut s) => {
+                    s.search_env(self.state_dir(), self.search_sink.clone());
+                    self.scripts = Some(s);
+                }
                 Err(m) => {
                     self.script_error(ScriptError { bar: m.clone(), full: m });
                     return false;

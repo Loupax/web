@@ -2,6 +2,22 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-04 One streaming search API on buffers, bookmarks and history (C-SEARCH-API)
+
+Issue #802. `web.buffers.list()` was the only read API; scripts could not read bookmarks or history, and the
+history file (up to `HISTORY_MAX_LINES`, 50 000 lines) is far more than one call under `SCRIPT_BUDGET_MS`
+(100 ms) should handle. A Telescope-style picker in `init.js` needs one fast, non-blocking interface across
+sources that also fits later asynchronous sources (open buffers' contents, C-BUFSEARCH). User decisions
+(2026-12-04, planning session), quoted from the issue:
+
+- **"Common streaming interface across sources**: `web.buffers.search`, `web.bookmarks.search`, and
+  `web.history.search` share the same `AsyncIterable` contract."
+- **"Item-by-item API, batched under the hood**: scripts iterate individual items (`for await (const item of
+  ...)`) without dealing with chunk arrays; Rust streams batches internally over `calloop`."
+- **"Configurable `searchMode`**: support `"fuzzy" | "literal" | "case"` consistently across sources."
+
+Spec: SCRIPTING.md "Searching: `.search(opts?)`".
+
 ## 2026-12-03 A timeout per mapping (C-MAPTIMEOUT-EACH)
 
 Issue #795. Marks in `init.js` (`web.map("n", "'" + x, ...)`) "sometimes work and sometimes don't": a letter

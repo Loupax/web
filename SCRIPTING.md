@@ -108,7 +108,9 @@ put data in that URL), run `:forget-site` and `:bookmarkDelete`, remap NORMAL ke
 scripts' commands and mappings. Every read API added later (the current URL, the buffers, the history)
 becomes something a plugin can send out the same way. (2026-11-25, C-SCRIPT-BUFLIST: `web.buffers.list()` is the
 first read API; the URL, title and description of every open buffer can now leave through `web.cmd`, for
-instance in `:go` with the data in the URL.) The confinement to `$XDG_CONFIG_HOME/web/`
+instance in `:go` with the data in the URL.) (2026-12-04, C-SEARCH-API: `web.bookmarks.search()` and
+`web.history.search()` read the bookmarks and the whole history file: every URL and title you bookmarked or
+visited, with visit counts and times, can now leave the same way.) The confinement to `$XDG_CONFIG_HOME/web/`
 stops a script from reading arbitrary files through `import`; it does not make a module safe.
 
 ## API (2026-11-24, user)
@@ -372,6 +374,66 @@ web.map("n", "gs", () => {
   web.cmd(b ? "b " + b.number : "new https://app.slack.com");
 });
 ```
+
+### Searching: `.search(opts?)` (2026-12-04, user; C-SEARCH-API)
+
+`web.buffers.search(opts?)`, `web.bookmarks.search(opts?)` and `web.history.search(opts?)` share one
+contract: each returns an `AsyncIterable` of items, read one at a time with `for await`.
+
+```js
+for await (const item of web.history.search({ query: "github", limit: 100 })) {
+  // item = { source: "history", score, url, title, visits, lastVisit }
+}
+```
+
+`opts` is optional; given, it must be a plain object. An unknown key or a bad value throws a `TypeError`
+at the call (`web.history.search: unknown option "q" (known: query, limit, searchMode)`).
+
+| option | |
+|---|---|
+| `query` | string, default `""`. Empty: every item, in the source's own order, `score: 0` |
+| `limit` | positive integer, optional: at most this many items |
+| `searchMode` | `"fuzzy"` (default), `"literal"` or `"case"` |
+
+- `"fuzzy"`: the pickers' own match (`:historySearch`, `:bookmarkSearch`, `:ls`): every
+  whitespace-separated term matches one of the item's fields fuzzily, smartcase (a capital makes case
+  matter). `score` is the pickers' score; best first, ties in the source's order.
+- `"literal"`: every term is a substring of one of the fields, case ignored.
+- `"case"`: the same, case-sensitive.
+- In `"literal"` and `"case"` every match has `score: 0` and the items come in the source's order.
+
+Every item is a frozen plain object with `source`, `score`, `title` and `url`, plus:
+
+| source | order (empty query) | matched on | more fields |
+|---|---|---|---|
+| `web.buffers.search` (`source: "buffers"`) | `:ls` (by number) | title, hostname, description | `number`, `description`, `current`, `alternate`, `loading`, `crashed`, `unread` (as `web.buffers.list()`) |
+| `web.bookmarks.search` (`source: "bookmarks"`) | `:bookmarkSearch` (newest first) | URL without `https://`/`http://`/`www.`, title | none |
+| `web.history.search` (`source: "history"`) | `:historySearch` (one item per URL, most visits first, ties newest first) | URL without `https://`/`http://`/`www.`, title | `visits`, `lastVisit` (unix ms) |
+
+The history and bookmark files are read, and the items ranked, on a thread of their own, never on the
+shell's main thread; nothing is read until the first `next()`. The buffers are those of `list()` at that
+first `next()`. Items arrive in batches of `SEARCH_BATCH` (config.rs, 128), one batch per turn of the
+shell's event loop: a `next()` with items still in its batch settles at once, a `next()` that used the
+batch up waits for the next one. So even the whole history (up to `HISTORY_MAX_LINES` lines) never holds
+the shell up for long, and each turn is far below `SCRIPT_BUDGET_MS`.
+
+Leaving early is cheap: `break` (or `return` from the loop, or `iterator.return()`) stops the search at
+once and nothing more is delivered; a `next()` still waiting then gives `{ done: true }`. `:source` drops
+every open search the same way, with no error and no unhandled rejection (the `for await` of the old
+runtime simply never continues). An iterator that is never iterated reads nothing. Without the shell's
+event loop (nothing to deliver on) an iterator ends at once, empty.
+
+```js
+// :Go QUERY: the best bookmark or history match.
+web.command("Go", async (args) => {
+  for (const src of [web.bookmarks, web.history]) {
+    for await (const it of src.search({ query: args.join(" "), limit: 1 })) return web.cmd("go " + it.url);
+  }
+  web.cmd("echo no match");
+});
+```
+
+`web.buffers.list()` is unchanged.
 
 ### `web:url` (2026-11-26, user; C-SCRIPT-URL)
 
