@@ -552,10 +552,7 @@ stop early on a hard failure.
       the user sends one Slack click's journal lines. Step 2 (after that): apply focusExisting to gesture popups in the
       variant that fits (noopener or not; URL at OnBeforePopup or at first navigation), set-focus-existing command,
       DECISIONS.md amends C-FOCUSEXISTING's "no window.open". Full spec and tests: issue #797.
-- [ ] C-FLOATWIN [L] [WIP] (issue #803; user, 2026-12-04 planning session: Neovim buffer + window model) Scratch text
-      buffers (`web.buffers.create`) and floating windows (`web.win.open`) over the page, focus/input isolation,
-      window-scoped `:q`. Built-in pickers and :help untouched (C-PICK-MIGRATE). Full spec and tests: issue #803.
-- [ ] C-FLOATPAGE [M] (after C-FLOATWIN) (issue #804) A floating window shows a read-only GPU-scaled preview of an
+- [ ] C-FLOATPAGE [M] [WIP] (C-FLOATWIN done #808) (issue #804) A floating window shows a read-only GPU-scaled preview of an
       open page buffer; no reflow. Verify live that hidden tabs keep their last dmabuf. Full spec: issue #804.
 - [ ] C-PICK-MIGRATE [M] (LAST: after C-LEADER, C-SEARCH-API, C-FLOATWIN, C-FLOATPAGE, C-BUFSEARCH are proven) (issue #806)
       Built-in pickers and :help on the floating window + text buffer layer. USER REVIEW GATE: the user tests :ls,
