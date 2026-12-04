@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>dc start</title>
+<style>
+  body { margin: 0; font: 24px monospace; }
+  #p1 { position: absolute; left: 40px; top: 40px; width: 800px; margin: 0; }
+  #p2 { position: absolute; left: 40px; top: 200px; width: 800px; margin: 0; }
+</style>
+</head>
+<body>
+<!-- C-PAGE-DBLCLICK live check (c_page_dblclick_live.py): every mousedown and mouseup puts its
+     click count (event.detail) and the page's selection (URL-encoded) in the title, so the test sees
+     what Chromium made of a double or triple click. n: a new title every time. -->
+<p id="p1">alpha bravo charlie delta echo foxtrot golf hotel india juliet</p>
+<p id="p2">Second paragraph kilo lima mike</p>
+<script>
+  var n = 0;
+  function report(e) {
+    var sel = String(window.getSelection());
+    document.title = "dc " + e.type + " n=" + (++n) + " detail=" + e.detail + " t=" + Math.round(e.timeStamp) + " sel=" + encodeURIComponent(sel);
+  }
+  // The selection a press makes is in place by mouseup; report it then (and on mousedown, the count).
+  document.addEventListener("mousedown", report);
+  document.addEventListener("mouseup", function (e) { setTimeout(function () { report(e); }, 0); });
+</script>
+</body>
+</html>

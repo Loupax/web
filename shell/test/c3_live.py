@@ -387,8 +387,14 @@ def main():
             k = log.mark()
             command("yank", wait=300)
             bar(r"NORMAL \| Copied to clipboard", k)
-            return "y and :yank with nothing selected: `web: nothing selected`; `:yank link`: usage; after `/live` Enter Esc (the match stays selected), y and :yank: `Copied to clipboard` (T54, T183-T185)"
-        step("T54 T183-T185: y / :yank copy the page's selection", yank)
+            # C-PAGE-DBLCLICK (T260): a double click on the paragraph's first word `web` selects it; y copies 3 chars.
+            # inject's `dclick` (one run): a `click` per inject run is too slow for Chromium's 500 ms.
+            k = log.mark()
+            inject("move:55,151", "wait:150", "dclick", "wait:300", "key:y", "wait:300")
+            # (the bar already says `Copied to clipboard`, so no new bar line: the host's answer is the check)
+            log.wait(r"host event: selection \d+ \d+ 3 chars", k)
+            return "y and :yank with nothing selected: `web: nothing selected`; `:yank link`: usage; after `/live` Enter Esc (the match stays selected), y and :yank: `Copied to clipboard` (T54, T183-T185); a double click on `web`, y: 3 chars copied (T260)"
+        step("T54 T183-T185 T260: y / :yank copy the page's selection", yank)
 
         def esc_cancels():
             k = log.mark()

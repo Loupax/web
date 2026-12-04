@@ -1,6 +1,10 @@
 // Test-only input injector for a NESTED headless compositor (copied from scratchy/tools/inject; adds hold:/release:).
 // Usage: inject W H cmd...
-//   move:X,Y  click  rclick  mclick  hold:c|s|cs  release  down  up  scroll:DY  hscroll:DX  sscroll:DY (Shift held)  wait:MS
+//   move:X,Y  click  rclick  mclick  dclick  tclick  hold:c|s|cs  release  down  up  scroll:DY  hscroll:DX  sscroll:DY (Shift held)  wait:MS
+//   (C-PAGE-DBLCLICK: dclick / tclick are a double / triple left click, presses 100 ms apart in this one run.
+//   Chromium counts clicks itself, by the time each press ARRIVES (Ozone Wayland), within 500 ms; one inject run
+//   costs ~100 ms to start plus its final 100 ms, so `click` in two runs with waits around it, e.g. two
+//   `move:X,Y wait:150 click wait:300` runs, are ~600 ms apart: two single clicks, no word selected.)
 //   key:NAME (j k g G h l esc ret tab space bs colon slash ins ...) with optional c- / s- prefix
 //   ev:CODE evs:CODE (raw evdev code, evs with Shift)  group:N (layout group)
 //   mods:BITS (modifier state alone)  kdown:CODE kup:CODE (a key held across commands)
@@ -255,6 +259,25 @@ fn main() {
                 std::thread::sleep(Duration::from_millis(40));
                 vp.button(ms(), b, wl_pointer::ButtonState::Released);
                 vp.frame();
+            }
+            // C-PAGE-DBLCLICK: a double / triple left click where the pointer is (any pending
+            // move delivered first), each press 100 ms after the one before.
+            "dclick" | "tclick" => {
+                flush_move(&mut last_move);
+                q_rt(&mut st);
+                let n = if op == "dclick" { 2 } else { 3 };
+                for i in 0..n {
+                    if i > 0 {
+                        std::thread::sleep(Duration::from_millis(60));
+                    }
+                    vp.button(ms(), 0x110, wl_pointer::ButtonState::Pressed);
+                    vp.frame();
+                    q_rt(&mut st);
+                    std::thread::sleep(Duration::from_millis(40));
+                    vp.button(ms(), 0x110, wl_pointer::ButtonState::Released);
+                    vp.frame();
+                    q_rt(&mut st);
+                }
             }
             // QSB1: press and release the left button separately, for drags.
             "down" | "up" => {
