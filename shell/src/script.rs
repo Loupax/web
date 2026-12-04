@@ -34,7 +34,7 @@ use rquickjs::{Context, Ctx, Exception, Function, JsLifetime, Module, Object, Pe
 
 use crate::buffers::BufferInfo;
 use crate::config::{SCRIPT_BUDGET_MS, SCRIPT_CHAIN_MAX, SCRIPT_DEPTH_MAX, SCRIPT_MEMORY_MAX, SCRIPT_MODULE_MAX};
-use crate::keys::{parse_map_keys, parse_map_rhs, resolve_mapping, Effect, Keys, MapKey, MapLine, MapStep, Timeout};
+use crate::keys::{parse_map_keys_with, parse_map_rhs, resolve_mapping, Effect, Keys, MapKey, MapLine, MapStep, Timeout, DEFAULT_LEADER};
 use crate::picker::PickAction;
 
 /// One script to load: where it is, the name the bar gives it (`init.js`) and the config directory
@@ -451,6 +451,8 @@ struct Registry {
     focus_existing: bool,
     /// C-MAPTIMEOUT: `web.settings.mapTimeout` in ms (None = `MAP_TIMEOUT_MS`).
     map_timeout: Option<u64>,
+    /// C-LEADER: `web.settings.leader`, one key (None = `DEFAULT_LEADER`).
+    leader: Option<MapKey>,
     queue: Vec<ScriptLine>,
     commands: BTreeMap<String, Persistent<Function<'static>>>,
     ready: Vec<Persistent<Function<'static>>>,
@@ -965,9 +967,20 @@ fn web_map<'js>(
             &format!("web.map: unknown mode {mode:?} (known: \"n\", \"i\", \"p\")"),
         ));
     }
-    let parsed = parse_map_keys(&keys).map_err(|m| Exception::throw_type(ctx, &m))?;
+    let leader = reg.borrow().leader.unwrap_or(MapKey {
+        ch: DEFAULT_LEADER,
+        ctrl: false,
+    });
+    let parsed = parse_map_keys_with(&keys, Some(leader)).map_err(|m| Exception::throw_type(ctx, &m))?;
     let timeout = parse_map_options(ctx, opts)?;
     if mode == "p" {
+        let low = keys.to_ascii_lowercase();
+        if low.contains("<leader>") || low.contains("<space>") {
+            return Err(Exception::throw_type(
+                ctx,
+                "web.map: a \"p\" mapping is one <C-x> key (<Space> and <Leader> are for \"n\" and \"i\")",
+            ));
+        }
         if timeout.is_some() {
             return Err(Exception::throw_type(
                 ctx,
@@ -1197,6 +1210,32 @@ fn install_web<'js>(
         desc.set("set", set)?;
         desc.set("enumerable", true)?;
         define.call::<_, Value>((obj.clone(), "mapTimeout", desc))?;
+        // C-LEADER: `web.settings.leader`.
+        let r = reg.clone();
+        let get = Function::new(ctx.clone(), move || {
+            r.borrow().leader.map_or_else(|| "\\".to_string(), |k| k.notation())
+        })?;
+        let r = reg.clone();
+        let set = Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Value<'js>| {
+            let bad = || {
+                Exception::throw_type(
+                    &ctx,
+                    "web.settings.leader must be a string of exactly one key (\" \", \"<Space>\", \",\", \"<C-a>\"), not <Leader>",
+                )
+            };
+            let Some(s) = v.as_string() else { return Err(bad()) };
+            let s = s.to_string()?;
+            match parse_map_keys_with(&s, None).as_deref() {
+                Ok([k]) => r.borrow_mut().leader = Some(*k),
+                _ => return Err(bad()),
+            }
+            Ok(())
+        })?;
+        let desc = Object::new(ctx.clone())?;
+        desc.set("get", get)?;
+        desc.set("set", set)?;
+        desc.set("enumerable", true)?;
+        define.call::<_, Value>((obj.clone(), "leader", desc))?;
         freeze.call::<_, Value>((obj.clone(),))?;
         web.set("settings", obj)?;
     }

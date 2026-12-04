@@ -313,7 +313,7 @@ fn keys_t12_g_then_another_key_is_handled_as_in_normal() {
 #[test]
 fn keys_t13_scroll_keys_hold_a_real_key_until_released() {
     let t = Instant::now();
-    let cases: [(KeyInput, u32); 12] = [
+    let cases: [(KeyInput, u32); 10] = [
         (KeyInput::ch('j'), evdev::KEY_DOWN),
         (KeyInput::ch('k'), evdev::KEY_UP),
         (KeyInput::ch('d').ctrl(), evdev::KEY_PAGEDOWN),
@@ -322,8 +322,6 @@ fn keys_t13_scroll_keys_hold_a_real_key_until_released() {
         (KeyInput::sym(Keysym::Home), evdev::KEY_HOME),
         (KeyInput::sym(Keysym::End), evdev::KEY_END),
         (KeyInput::sym(Keysym::Down), evdev::KEY_DOWN),
-        (KeyInput::sym(Keysym::space), evdev::KEY_PAGEDOWN),
-        (KeyInput::sym(Keysym::space).shift(), evdev::KEY_PAGEUP),
         (KeyInput::sym(Keysym::Page_Up), evdev::KEY_PAGEUP),
         (KeyInput::sym(Keysym::Left), evdev::KEY_LEFT),
     ];

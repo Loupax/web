@@ -238,6 +238,7 @@ impl MapKey {
         match (self.ctrl, self.ch) {
             (true, c) => format!("<C-{c}>"),
             (false, '<') => "<lt>".to_string(),
+            (false, ' ') => "<Space>".to_string(),
             (false, c) => c.to_string(),
         }
     }
@@ -251,10 +252,20 @@ pub fn is_modifier_sym(sym: Keysym) -> bool {
 }
 
 /// `web.map`'s `keys` (vim's notation): a character stands for itself, `<C-x>` is Ctrl with `x`,
-/// `<lt>` is `<` (names are case-insensitive). Anything else in `<...>`, a `<` with no `>`, or no
+/// `<lt>` is `<`, `<Space>` a space, `<Leader>` the leader key (names are case-insensitive). Anything else in `<...>`, a `<` with no `>`, or no
 /// key at all is an error.
+#[cfg(test)]
 pub fn parse_map_keys(keys: &str) -> Result<Vec<MapKey>, String> {
-    const KNOWN: &str = "characters, <C-x>, <lt>";
+    parse_map_keys_with(keys, Some(MapKey::new(DEFAULT_LEADER, false)))
+}
+
+/// C-LEADER: the default of `web.settings.leader` (Neovim's `mapleader`).
+pub const DEFAULT_LEADER: char = '\\';
+
+/// `parse_map_keys` with `<Leader>` (case-insensitive) expanding to `leader`; None refuses it (the value
+/// of `web.settings.leader` itself). `<Space>` is a space.
+pub fn parse_map_keys_with(keys: &str, leader: Option<MapKey>) -> Result<Vec<MapKey>, String> {
+    const KNOWN: &str = "characters, <C-x>, <lt>, <Space>, <Leader>";
     let mut out = Vec::new();
     let mut rest = keys;
     while let Some(c) = rest.chars().next() {
@@ -266,6 +277,11 @@ pub fn parse_map_keys(keys: &str) -> Result<Vec<MapKey>, String> {
             let mut chars = name.chars();
             match (chars.next(), chars.next(), chars.next(), chars.next()) {
                 _ if name.eq_ignore_ascii_case("lt") => out.push(MapKey::new('<', false)),
+                _ if name.eq_ignore_ascii_case("space") => out.push(MapKey::new(' ', false)),
+                _ if name.eq_ignore_ascii_case("leader") => match leader {
+                    Some(l) => out.push(l),
+                    None => return Err(format!("web.map: <Leader> in {keys:?} is not allowed here")),
+                },
                 (Some('c' | 'C'), Some('-'), Some(x), None) if !x.is_control() => out.push(MapKey::new(x, true)),
                 _ => return Err(format!("web.map: unknown key <{name}> in {keys:?} (known: {KNOWN})")),
             }

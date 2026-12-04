@@ -197,10 +197,11 @@ A user mapping takes precedence over a built-in binding or sequence (config.rs `
 `KEY_SEQUENCES`) for the same keys; mapping the same keys again replaces the mapping.
 
 `keys` notation (vim's): a character stands for itself (`"gh"`, `"G"`); `<C-x>` is Ctrl
-with `x`; `<lt>` is `<`. Any length. While the keys typed so far are a prefix of a longer
+with `x`; `<lt>` is `<`; `<Space>` is the space key; `<Leader>` is the key `web.settings.leader` holds when `web.map`
+runs (C-LEADER, below; later changes do not touch mappings already made). Any length. While the keys typed so far are a prefix of a longer
 mapping, the shell waits up to `web.settings.mapTimeout` ms (default 250; vim's `timeoutlen`) for the
 next key; on a timeout or a key that matches nothing, the pending keys are handled as
-they would have been without the mapping. Other keys (`<A-...>`, `<Space>`, arrows, ...)
+they would have been without the mapping. Other keys (`<A-...>`, arrows, ...)
 come when a mapping needs them.
 
 **A timeout per mapping** (C-MAPTIMEOUT-EACH, user, 2026-12-03: "allow the user to set their own timeouts per mapping,
@@ -322,7 +323,7 @@ web.buffers.focusExisting = true;
 
 `web.settings` is for settings that belong to no source (a source's own settings stay on its object:
 `web.history.deleteConfirmation`, `web.buffers.focusExisting`). It is frozen: no new keys.
-`Object.keys(web.settings)` is `["mapTimeout"]`.
+`Object.keys(web.settings)` is `["mapTimeout", "leader"]`.
 
 #### `web.settings.mapTimeout`
 
@@ -343,6 +344,24 @@ web.settings.mapTimeout;         // 400
   it enters NORMAL, a lone Esc reaches the page this late.
 - It takes effect on the next wait that starts after the assignment; a wait already running keeps its deadline.
 - `:source` puts it back to 250 before it runs the files again. With no `init.js` the default applies.
+
+#### `web.settings.leader`
+
+The key `<Leader>` stands for in `web.map` (C-LEADER, user, 2026-12-04; Neovim's `mapleader`). Default `"\\"` (one
+backslash). It is read when `web.map` runs, so set it at the top of `init.js`, before the modules that map; mappings
+already made keep the key they got. `<Space>` and `<Leader>` work in `"n"` and `"i"` mappings and are refused in `"p"` ones.
+The built-in Space and Shift-Space scroll bindings are gone (use Ctrl-d/Ctrl-u, PageDown/PageUp), so Space is free.
+
+```js
+web.settings.leader = "<Space>";
+web.map("n", "<Leader>b", ":bookmarkSearch<CR>");
+web.map("n", "<Leader><Leader>", openTelescope, { timeout: Infinity });
+```
+
+- The value is a string of exactly one key in `web.map` notation (`" "`, `"<Space>"`, `","`, `"\\"`, `"<C-a>"`).
+  Anything else (`""`, `"ab"`, `"<Leader>"`, `"<Nope>"`, a number, `null`) throws `TypeError` and the setting keeps its value.
+- The getter returns the key in map notation: `"<Space>"` for a space, `"<lt>"` for `<`, else the character.
+- `:source` puts it back to `"\\"` before it runs the files again.
 
 ### `web.buffers.list()` (2026-11-25, user; C-SCRIPT-BUFLIST)
 

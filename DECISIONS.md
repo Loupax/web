@@ -21,6 +21,20 @@ gives them:
 
 SCRIPTING.md "Text buffers and floating windows", KEYS.md "Floating windows" (T200-T207).
 
+## 2026-12-04 `<Space>`, `<Leader>` and `web.settings.leader`; no built-in Space scroll (C-LEADER)
+
+Issue #801. A Telescope-like workflow in `init.js` (`<Leader><Leader>` for a unified search, `<Leader>b` for
+bookmarks) needs Space as a leader key; `parse_map_keys` rejected `<Space>` and had no `<Leader>`, and plain
+Space was bound to PageDown. User decisions (2026-12-04, planning session), quoted from the issue:
+
+- **"Remove built-in `Space` and `Shift-Space` scroll bindings**: `Ctrl-d` / `Ctrl-u` and `PageDown` / `PageUp`
+  already cover paging, so `Space` and `Shift-Space` do not need to be bound in NORMAL."
+- **"`web.settings.leader` defaults to Neovim's default (`"\\"`)**: `<Leader>` expands to `web.settings.leader`
+  when `web.map(...)` is called."
+
+So a later change of the leader does not rewrite mappings already made (Neovim's `mapleader`). Not in scope:
+`<LocalLeader>` and other special keys. Spec: SCRIPTING.md "web.map" and "`web.settings.leader`".
+
 ## 2026-12-04 One streaming search API on buffers, bookmarks and history (C-SEARCH-API)
 
 Issue #802. `web.buffers.list()` was the only read API; scripts could not read bookmarks or history, and the

@@ -29,7 +29,8 @@ pub enum Mods {
     Any,
     /// Fires only while Ctrl is held.
     Ctrl,
-    /// Fires only while Shift is held.
+    /// Fires only while Shift is held (no default binding uses it since C-LEADER removed Shift+Space).
+    #[allow(dead_code)]
     Shift,
     /// Fires only with no modifier held (no Ctrl, Alt, Super or Shift).
     None,
@@ -68,8 +69,8 @@ use Action as A;
 use KeySpec::{Char, Sym};
 
 /// NORMAL-mode key bindings. The FIRST matching row wins, so a more specific row (a
-/// modifier condition) must come before a more general one on the same key (Shift+Space
-/// before Space). `A::Scroll(n)` is row `n` of `SCROLL_INPUTS` below.
+/// modifier condition) must come before a more general one on the same key (a Shift row
+/// before the plain one). `A::Scroll(n)` is row `n` of `SCROLL_INPUTS` below.
 pub const BINDINGS: &[Binding] = &[
     bind(Char('j'), Mods::Any, A::Scroll(DOWN)),
     bind(Char('k'), Mods::Any, A::Scroll(UP)),
@@ -91,8 +92,6 @@ pub const BINDINGS: &[Binding] = &[
     bind(Sym(Keysym::Up), Mods::Any, A::Scroll(UP)),
     bind(Sym(Keysym::Left), Mods::Any, A::Scroll(LEFT)),
     bind(Sym(Keysym::Right), Mods::Any, A::Scroll(RIGHT)),
-    bind(Sym(Keysym::space), Mods::Shift, A::Scroll(PAGE_UP)),
-    bind(Sym(Keysym::space), Mods::Any, A::Scroll(PAGE_DOWN)),
     bind(Sym(Keysym::Page_Down), Mods::Any, A::Scroll(PAGE_DOWN)),
     bind(Sym(Keysym::Page_Up), Mods::Any, A::Scroll(PAGE_UP)),
     bind(Sym(Keysym::Home), Mods::Any, A::Scroll(TOP)),
