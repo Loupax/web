@@ -151,3 +151,7 @@
 - [x] C4LIVE-T91 DONE e5b879a #812 [XS] [WIP] (from #811) web/shell/test/c4_live.py step T91 fails (11/12): its log regex expects
       `quit: closing N page(s)`, but since C-CLOSE-POLITE (#758) the shell sends close-all and the host logs
       `close-all: asking N page(s) to close`. Update the check to the current log lines; 12/12 live.
+
+=== from TODO.txt: --- (no header)
+- [x] C-BUFSEARCH DONE 5a74d89 #815 [M-L] [WIP] (C-SEARCH-API done #807) (issue #805) `web.buffers.searchContents`: search the visible text of
+      open buffers inside the engine host, stream back snippets; searchMode literal|case|fuzzy. Full spec: issue #805.
