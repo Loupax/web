@@ -547,11 +547,6 @@ stop early on a hard failure.
       `await web.cmd("b app.slack.com")` falling back to `new`), DECISIONS.md. Tests: ok true/false for a good line,
       an unknown command, `:b nomatch`, a user command that throws; order of several awaited lines; promise ignored
       = no unhandled rejection; `:source` while a promise is pending drops it without error.
-- [ ] C-MAPTIMEOUT-EACH [S] [WIP] (issue #795; user, 2026-12-03: "allow the user to set their own timeouts per mapping, with a default to the global setting")
-      `web.map(mode, keys, rhs, { timeout })`: integer 1..10000 or Infinity; none = web.settings.mapTimeout at wait time.
-      The wait after a prefix is the longest timeout among the mappings it is a proper prefix of; Infinity = no deadline;
-      T120 unchanged (user: keep Neovim's replay); Esc ends an unbounded wait via T120 (test it). "p" + timeout throws.
-      To decide in the PR: showcmd in the bar, Infinity in "i", the name. Full spec and tests: issue #795.
 - [ ] C-FOCUSEXISTING-POPUP [M] WAITING FOR USER (step 1 DONE 2026-12-03, 4edc438, #798; installed) (issue #797; user, 2026-12-03: Slack links opened through window.open skip focusExisting; checked live: tab-created cause=popup, no blank-link)
       Step 1 (done): log URL, user_gesture, no_javascript_access and disposition in OnBeforePopup; merge, reinstall,
       the user sends one Slack click's journal lines. Step 2 (after that): apply focusExisting to gesture popups in the
@@ -565,8 +560,6 @@ stop early on a hard failure.
 - [ ] C-PICK-MIGRATE [M] (LAST: after C-LEADER, C-SEARCH-API, C-FLOATWIN, C-FLOATPAGE, C-BUFSEARCH are proven) (issue #806)
       Built-in pickers and :help on the floating window + text buffer layer. USER REVIEW GATE: the user tests :ls,
       :historySearch, :bookmarkSearch, the file chooser and :help before merge/install. Full spec: issue #806.
-- [ ] C-SEARCH-API [M] [WIP] (issue #802) Async streaming `.search(opts?)` on web.buffers, web.bookmarks, web.history
-      (one AsyncIterable contract; never blocks the compositor or hits SCRIPT_BUDGET_MS). Full spec: issue #802.
 - [ ] C-BUFSEARCH [M-L] (after C-SEARCH-API) (issue #805) `web.buffers.searchContents`: search the visible text of
       open buffers inside the engine host, stream back snippets; searchMode literal|case|fuzzy. Full spec: issue #805.
 - [ ] C-FIELDEDIT [M] [WIP] (issue #799) `:fieldEdit` (INPUT default `<C-e>`): a focused text field's contents to a

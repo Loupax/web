@@ -117,3 +117,14 @@
       replay to the page in typed order with their own modifiers (KeyDownMods), Ctrl-v replay syncs the clipboard,
       Esc stays unmappable, a `:` rhs without <CR> ends in NORMAL. KEYS.md T187-T196, SCRIPTING.md, help, DECISIONS.
       Full spec and tests: issue #782.
+
+=== from TODO.txt: --- (no header)
+- [x] C-SEARCH-API DONE 12d1d28 #807 [M] [WIP] (issue #802) Async streaming `.search(opts?)` on web.buffers, web.bookmarks, web.history
+      (one AsyncIterable contract; never blocks the compositor or hits SCRIPT_BUDGET_MS). Full spec: issue #802.
+
+=== from TODO.txt: --- (no header)
+- [x] C-MAPTIMEOUT-EACH DONE bd7ff5c #796 [S] [WIP] (issue #795; user, 2026-12-03: "allow the user to set their own timeouts per mapping, with a default to the global setting")
+      `web.map(mode, keys, rhs, { timeout })`: integer 1..10000 or Infinity; none = web.settings.mapTimeout at wait time.
+      The wait after a prefix is the longest timeout among the mappings it is a proper prefix of; Infinity = no deadline;
+      T120 unchanged (user: keep Neovim's replay); Esc ends an unbounded wait via T120 (test it). "p" + timeout throws.
+      To decide in the PR: showcmd in the bar, Infinity in "i", the name. Full spec and tests: issue #795.
