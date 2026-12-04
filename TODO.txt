@@ -568,7 +568,7 @@ stop early on a hard failure.
 - [ ] C-BARCOPY [M] (after C-FIELDEDIT: shares keys/state/clipboard; issue says it serves #799's paths) (issue #800)
       Mouse selection on the status bar (PRIMARY; triple-click = full unelided segment), `:messages [filter]` picker,
       `<C-y>` in PICK yanks the row. Two "To decide" points go in its PR. Full spec: issue #800.
-- [ ] C-LEADER [S] (after #796 C-MAPTIMEOUT-EACH merges: same web.map key parsing) (issue #801) `<Space>`/`<Leader>`
+- [ ] C-LEADER [S] [WIP] (#796 merged) (issue #801) `<Space>`/`<Leader>`
       in web.map, `web.settings.leader` (default "\\"), built-in Space/Shift-Space scroll removed. Full spec: issue #801.
 - [x] C-PICKDEL-MAP [S] (DONE 2026-11-25, a9ecd2c, #753: T167-T168; messages and script errors show beside the filter as T169) (after C-PICKDEL; user, 2026-11-25; KEYS.md T167-T168; SCRIPTING.md "web.map" mode "p") Picker
       mappings for scripts: `web.map("p", "<C-x>", fn)` calls `fn(row)` on the selected row. Read first: script.rs
