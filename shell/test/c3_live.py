@@ -326,15 +326,30 @@ def main():
         step(":refresh, :refresh hard", refresh)
 
         def help_page():
+            # C-PICK-MIGRATE (T250-T254, #818 review): the real help page in a new unlisted page, in an
+            # interactive window over the whole page area; keys are a page's (NORMAL), Esc does not close it,
+            # `:q` closes it and its page (close-tab); nothing navigates the page underneath.
             k = log.mark()
             command("help", wait=1500)
-            title("web help", k)
+            m = log.wait(r'command: \{"cmd":"new-tab","req":\d+,"url":"file://[^"]*help\.html"\}', k)
+            log.wait(r"interactive page windows: \[float \d+ at ", k, timeout=10)
+            bar(r"NORMAL \|.* floats \[\d+\*\]", k)
             shot("help.png")
-            k = log.mark()
+            k3 = log.mark()
+            inject("key:j", "wait:200", "key:esc", "wait:600")
+            gone = [l for l in log.lines[k3:] if re.search(r"\] bar: (?!.* floats \[)", l)]
+            if gone:
+                raise Fail(f"Esc closed the help: {gone}")
+            k2 = log.mark()
             command("q", wait=1200)
-            log.wait(r'command: \{"cmd":"back"\}', k)
-            title("c3 ", k)
-            return ":help showed the help file; :q there went back"
+            log.wait(r'command: \{"cmd":"close-tab","tab":\d+\}', k2)
+            bar(r"NORMAL \|(?!.* floats \[)", k2)
+            sent = [l for l in log.lines[k:] if re.search(r'command: \{"cmd":"(open|back|forward)"', l)]
+            if sent:
+                raise Fail(f":help or :q sent {sent}")
+            if any("quitting" in l for l in log.lines[k:]):
+                raise Fail(":q quit web")
+            return ":help: new-tab with help.html in an interactive window (NORMAL), Esc kept it, :q closed it + close-tab; no open/back"
         step(":help and :q on it", help_page)
 
         def let_yy():

@@ -1697,6 +1697,8 @@ impl Keys {
         let infos = crate::buffers::infos(&self.buffers);
         // C-FLOATPAGE: the page buffers `web.win.open(n)` accepts are the ones the script can list.
         self.floats.borrow_mut().pages = infos.iter().map(|b| b.number).collect();
+        // C-PICK-MIGRATE: an interactive window cannot show the page on screen.
+        self.floats.borrow_mut().on_screen = self.main_buffer();
         if let Some(s) = self.scripts.as_mut() {
             s.set_buffers(infos);
         }

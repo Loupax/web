@@ -520,6 +520,23 @@ fn picker_scale_math_meets_the_bar_at_every_scale() {
     assert_eq!((loc.x, loc.y, size.w, size.h), (0, 200, 1000, 88));
 }
 
+/// What the picker's floating window shows for `view` (`Keys::pick_float_sync` puts the same in its
+/// buffer).
+fn picker_win_view(view: &PickView) -> crate::float::WinView {
+    let (head, lines) = pick_lines(view);
+    crate::float::WinView {
+        title: String::new(),
+        border: false,
+        focused: false,
+        prompt: None,
+        rows: lines.into_iter().enumerate().map(|(i, l)| (l, view.selected == Some(i))).collect(),
+        top: 0,
+        page: None,
+        look: crate::float::Look::Picker { head },
+        interactive: false,
+    }
+}
+
 #[test]
 fn picker_paints_at_the_scale_with_the_selection_lighter() {
     use crate::config::{PICKER_BG, PICKER_SEL_BG};
@@ -533,7 +550,8 @@ fn picker_paints_at_the_scale_with_the_selection_lighter() {
     for s in [1.0f32, 2.0] {
         let h = (3.0 * PICKER_ROW_H as f32 * s) as u32;
         let w = (300.0 * s) as u32;
-        let pm = paint(&mut painter, &view, w, h, s).unwrap();
+        // C-PICK-MIGRATE: drawn by the floating windows' painter, in the picker's look.
+        let pm = crate::float::paint(&mut painter, &picker_win_view(&view), w, h, s).unwrap();
         assert_eq!((pm.width(), pm.height()), (w, h));
         let at = |y: f32| {
             let p = pm.pixel(w - 2, (y * s) as u32).unwrap();

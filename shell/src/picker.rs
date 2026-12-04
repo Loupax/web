@@ -14,26 +14,20 @@
 //! `Keys::open_picker(name, rows, filter, empty_message)`. Matching, ranking, keys, drawing and the
 //! scale are shared by every source.
 //!
-//! Pure parts (matching, ranking, selection, geometry) are tested in `tests/c_pick_tests.rs`; the
-//! drawing reuses the status bar's `Painter` (cosmic-text + tiny-skia) at the window's scale.
+//! Pure parts (matching, ranking, selection, geometry) are tested in `tests/c_pick_tests.rs`.
+//! C-PICK-MIGRATE: the list is drawn by the floating windows (`float.rs`): `Keys::pick_float_sync` puts the
+//! rows shown into a shell-owned text buffer in a window docked above the status bar, painted in the
+//! picker's look (`float::Look::Picker`) with the status bar's `Painter` at the window's scale.
 
 use std::path::Path;
 
-use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::element::memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement};
-use smithay::backend::renderer::element::Kind;
-use smithay::backend::renderer::gles::GlesRenderer;
-use smithay::utils::{Logical, Physical, Point, Rectangle, Size, Transform};
-use tiny_skia::{Pixmap, PixmapPaint};
+use smithay::utils::{Logical, Physical, Point, Rectangle, Size};
 
-use crate::config::{
-    GHOST_FG, PICKER_BG, PICKER_HEADER_FG, PICKER_MAX_ROWS, PICKER_ROW_H, PICKER_SEL_BG, STATUS_BAR_FG, STATUS_BAR_GAP, STATUS_BAR_MODE_FG,
-    STATUS_BAR_PAD_X,
-};
+use crate::config::{GHOST_FG, PICKER_HEADER_FG, PICKER_MAX_ROWS, PICKER_ROW_H, STATUS_BAR_MODE_FG};
+use crate::float::{Line, Look, Span, WinOpts};
 use crate::keys::{Effect, KeyInput, Keys, VimMode};
 use crate::layout::Layout;
 use crate::protocol::Command;
-use crate::statusbar::{elide_end, elide_middle, Painter};
 
 // ---------- rows and sources ----------
 
@@ -406,33 +400,21 @@ pub fn room(layout: &Layout) -> usize {
     PICKER_MAX_ROWS.min(fit)
 }
 
-/// The overlay's rectangle for `rows` rows shown: the page's width, the header plus the rows tall,
-/// its bottom on the page's bottom edge (right above the status bar). None when nothing fits.
+/// The list's rectangle for `rows` rows shown: the page's width, the header plus the rows tall, its
+/// bottom on the page's bottom edge (right above the status bar). None when nothing fits. C-PICK-MIGRATE:
+/// the floating window it is drawn in is docked so (`float::dock_rect`).
+#[cfg(test)]
 pub fn overlay_rect(layout: &Layout, rows: usize) -> Option<Rectangle<i32, Logical>> {
-    let page = layout.page();
-    let h = (rows as i32 + 1) * PICKER_ROW_H;
-    if h > page.size.h {
-        return None;
-    }
-    Some(Rectangle::new(
-        (page.loc.x, page.loc.y + page.size.h - h).into(),
-        (page.size.w, h).into(),
-    ))
+    crate::float::dock_rect(layout, rows + 1)
 }
 
-/// Where the overlay's pixels go in the framebuffer at `scale`: each edge rounded on its own, as
-/// the status bar's (`Layout::bar_physical`), so it meets the bar with no gap or overlap.
+/// Where a list's (or a floating window's) pixels go in the framebuffer at `scale`: each edge rounded on
+/// its own, as the status bar's (`Layout::bar_physical`), so it meets the bar with no gap or overlap.
 pub fn to_physical(rect: Rectangle<i32, Logical>, scale: f64) -> (Point<i32, Physical>, Size<i32, Physical>) {
     let r = |v: i32| (v as f64 * scale).round() as i32;
     let (x0, y0) = (r(rect.loc.x), r(rect.loc.y));
     let (x1, y1) = (r(rect.loc.x + rect.size.w), r(rect.loc.y + rect.size.h));
     ((x0, y0).into(), ((x1 - x0).max(1), (y1 - y0).max(1)).into())
-}
-
-/// The overlay of the open picker in this layout (None: no picker, or no room).
-pub fn current_rect(keys: &Keys, layout: &Layout) -> Option<Rectangle<i32, Logical>> {
-    let p = keys.picker.as_ref()?;
-    overlay_rect(layout, room(layout).min(p.match_count()))
 }
 
 // ---------- keys (T58-T68) ----------
@@ -757,120 +739,86 @@ impl Keys {
     }
 }
 
-// ---------- drawing ----------
+// ---------- drawn by the floating windows (C-PICK-MIGRATE) ----------
 
-fn color(c: (u8, u8, u8)) -> cosmic_text::Color {
-    cosmic_text::Color::rgb(c.0, c.1, c.2)
+/// A picker's view as a text buffer's content: the header row (`PICK`, the source's name, `matches/total`,
+/// in their colours) and one line per row shown (its label span, then its detail span).
+pub fn pick_lines(view: &PickView) -> (Line, Vec<Line>) {
+    let span = |text: &str, fg| Span {
+        text: text.to_string(),
+        fg: Some(fg),
+        bg: None,
+    };
+    let head = vec![
+        span("PICK", STATUS_BAR_MODE_FG),
+        span(&view.name, PICKER_HEADER_FG),
+        span(&view.count, GHOST_FG),
+    ];
+    let lines = view
+        .rows
+        .iter()
+        .map(|(label, detail)| {
+            let mut l = crate::float::plain(label);
+            l.extend(crate::float::plain(detail));
+            l
+        })
+        .collect();
+    (head, lines)
 }
 
-/// The overlay's pixels, `w` x `h` physical px at `scale` (sizes in config.rs are logical): a header
-/// row (`PICK`, the source's name, `matches/total`) and then the rows, the selected one on a lighter
-/// background; each row is its label, then its detail dimmed, both elided to fit.
-pub fn paint(painter: &mut Painter, view: &PickView, w: u32, h: u32, scale: f32) -> Option<Pixmap> {
-    painter.scale = scale;
-    let mut pm = Pixmap::new(w.max(1), h.max(1))?;
-    pm.fill(tiny_skia::Color::from_rgba8(PICKER_BG.0, PICKER_BG.1, PICKER_BG.2, 255));
-    let n = view.rows.len() as u32 + 1;
-    // Row i covers [edge(i), edge(i + 1)): the rows tile the overlay exactly at any scale.
-    let edge = |i: u32| ((i as f32 * h as f32 / n as f32).round()) as u32;
-    let (pad, gap) = (STATUS_BAR_PAD_X * scale, STATUS_BAR_GAP * scale);
-    let avail = (w as f32 - 2.0 * pad).max(0.0);
-    for i in 0..n {
-        let rh = edge(i + 1).saturating_sub(edge(i)).max(1);
-        let mut row = Pixmap::new(w.max(1), rh)?;
-        let selected = i > 0 && view.selected == Some(i as usize - 1);
-        let bg = if selected { PICKER_SEL_BG } else { PICKER_BG };
-        row.fill(tiny_skia::Color::from_rgba8(bg.0, bg.1, bg.2, 255));
-        if i == 0 {
-            let x = pad + painter.text(&mut row, "PICK", pad, avail, color(STATUS_BAR_MODE_FG)) + gap;
-            let nx = x + painter.text(&mut row, &view.name, x, (pad + avail - x).max(0.0), color(PICKER_HEADER_FG)) + gap;
-            painter.text(&mut row, &view.count, nx, (pad + avail - nx).max(0.0), color(GHOST_FG));
-        } else {
-            let (label, detail) = &view.rows[i as usize - 1];
-            let label_max = if detail.is_empty() { avail } else { avail * 0.6 };
-            let label = elide_end(label, label_max, &mut |t| painter.measure(t));
-            let lw = painter.text(&mut row, &label, pad, label_max, color(STATUS_BAR_FG));
-            if !detail.is_empty() {
-                let x = pad + lw + gap;
-                let room = (pad + avail - x).max(0.0);
-                let detail = elide_middle(detail, room, &mut |t| painter.measure(t));
-                painter.text(&mut row, &detail, x, room + 0.5, color(GHOST_FG));
+impl Keys {
+    /// C-PICK-MIGRATE: the open picker is drawn by the floating windows (`float.rs`): a shell-owned text
+    /// buffer holds the rows shown in this layout (the picker keeps its own matching, selection and
+    /// scroll), in a window docked right above the status bar, the header plus those rows tall, never
+    /// focused (the keys stay PICK's) and above every script window (`z` = `i32::MAX`). No picker: its
+    /// window and buffer go. Called before every render and before a click is placed. Returns the window.
+    pub fn pick_float_sync(&mut self, layout: &Layout) -> Option<u64> {
+        let Some(p) = &self.picker else {
+            if let Some((win, buf)) = self.pick_win.take() {
+                self.floats.borrow_mut().remove_shell(win, buf);
             }
-        }
-        pm.draw_pixmap(
-            0,
-            edge(i) as i32,
-            row.as_ref(),
-            &PixmapPaint::default(),
-            tiny_skia::Transform::identity(),
-            None,
-        );
-    }
-    Some(pm)
-}
-
-/// The overlay as the compositor draws it: a memory buffer redrawn when the view, size or scale
-/// changes (as `statusbar::Bar`).
-pub struct Overlay {
-    buffer: MemoryRenderBuffer,
-    drawn: Option<(PickView, u32, u32, u32)>,
-}
-
-impl Overlay {
-    pub fn new() -> Overlay {
-        Overlay {
-            buffer: MemoryRenderBuffer::new(Fourcc::Abgr8888, (1, 1), 1, Transform::Normal, None),
-            drawn: None,
-        }
-    }
-
-    /// The render element for the open picker, painted at the framebuffer's resolution and drawn
-    /// 1:1 into its logical rectangle (as the bar, C6b). None when no picker is open.
-    pub fn element(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        keys: &Keys,
-        layout: &Layout,
-        bar: &mut crate::statusbar::Bar,
-    ) -> Option<MemoryRenderBufferRenderElement<GlesRenderer>> {
-        let picker = keys.picker.as_ref()?;
-        let room = room(layout);
-        let view = picker.view(room);
-        let rect = overlay_rect(layout, view.rows.len())?;
-        let (loc, px) = to_physical(rect, layout.scale);
-        let (w, h) = (px.w as u32, px.h as u32);
-        let s120 = (layout.scale * 120.0).round() as u32;
-        if !self
-            .drawn
-            .as_ref()
-            .is_some_and(|(v, dw, dh, ds)| v == &view && *dw == w && *dh == h && *ds == s120)
-        {
-            let pm = paint(bar.painter(), &view, w, h, layout.scale as f32)?;
-            let (pw, ph) = (pm.width() as i32, pm.height() as i32);
-            let mut ctx = self.buffer.render();
-            ctx.resize((pw, ph));
-            let _ = ctx.draw(|mem| {
-                mem.copy_from_slice(pm.data());
-                Ok::<_, ()>(vec![Rectangle::from_size((pw, ph).into())])
-            });
-            ctx.update_opaque_regions(Some(vec![Rectangle::from_size((pw, ph).into())]));
-            drop(ctx);
-            self.drawn = Some((view, w, h, s120));
-        }
-        match MemoryRenderBufferRenderElement::from_buffer(
-            renderer,
-            loc.to_f64(),
-            &self.buffer,
-            None,
-            Some(Rectangle::from_size((px.w as f64, px.h as f64).into())),
-            Some(rect.size),
-            Kind::Unspecified,
-        ) {
-            Ok(e) => Some(e),
-            Err(e) => {
-                eprintln!("[web] picker: {e:?}");
-                None
+            return None;
+        };
+        let view = p.view(room(layout));
+        let (head, lines) = pick_lines(&view);
+        let mut fl = self.floats.borrow_mut();
+        let ids = match self.pick_win {
+            Some((w, b)) if fl.win(w).is_some() && fl.buf(b).is_some() => (w, b),
+            stale => {
+                if let Some((w, b)) = stale {
+                    fl.remove_shell(w, b);
+                }
+                let buf = fl.create_buf(Default::default(), false).ok()?;
+                let opts = WinOpts {
+                    border: false,
+                    z: i32::MAX,
+                    focusable: false,
+                    enter: false,
+                    ..WinOpts::default()
+                };
+                let Ok(win) = fl.open_win(buf, opts, false) else {
+                    fl.close_buf(buf);
+                    return None;
+                };
+                (win, buf)
             }
+        };
+        self.pick_win = Some(ids);
+        let (win, buf) = ids;
+        fl.dock(win, Some(view.rows.len() + 1));
+        if let Some(b) = fl.buf_mut(buf) {
+            b.look = Look::Picker { head };
+            b.lines = lines;
+            b.selected = view.selected;
+            b.scroll = Some(0);
         }
+        Some(win)
+    }
+
+    /// The open picker's rectangle in this layout, as the floating windows place it (T66: a press over
+    /// it is kept from the page). None: no picker, or no room for it.
+    pub fn pick_rect(&mut self, layout: &Layout) -> Option<Rectangle<i32, Logical>> {
+        let win = self.pick_float_sync(layout)?;
+        self.floats.borrow().rect(layout, win)
     }
 }

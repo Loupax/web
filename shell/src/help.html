@@ -19,8 +19,9 @@ td, th { border: 1px solid rgba(128, 128, 128, .5); padding: .2em .5em; text-ali
 <body>
 
 <h1>web</h1>
-<p>A quick reference for the keys and the command line. <code>:q</code> goes
-back to the page you were on.</p>
+<p>A quick reference for the keys and the command line. It opens over the page you were on, which
+stays as it was: scroll, search (<code>/</code>) and select here as on any page; <code>:q</code> closes
+it (<code>Esc</code> does not).</p>
 
 <h2>Modes and the status bar</h2>
 <p>The bar at the bottom of the window shows the mode (<code>INPUT</code> or
@@ -151,8 +152,8 @@ videos), then single pages. <code>https://</code>, <code>http://</code> and
 <tr><td><code>:Name [args]</code></td><td>A command your profile's <code>init.js</code> (<code>~/.config/web/profiles/default/init.js</code> without <code>--profile</code>, <code>$XDG_CONFIG_HOME/web/profiles/NAME/init.js</code> with <code>--profile NAME</code>) defined with <code>web.command("Name", fn)</code>; user commands start with an uppercase letter and are completed after the built-in ones. An error in the script shows as <code>init.js:LINE: message</code></td></tr>
 <tr><td><code>:echo text</code></td><td>Show <em>text</em> in the status bar (the rest of the line as typed) and in the log. A script uses it as <code>web.cmd("echo " + x)</code>; it stays until the next key, even across a page load</td></tr>
 <tr><td><code>:source</code></td><td>Run your profile's <code>init.js</code> again, clean (the modules it imports are read again): commands and mappings it defined are dropped first, <code>ready</code> handlers are not run again. The bar says <code>sourced 1 file(s)</code> (<code>0</code> when there is no <code>init.js</code>); an error shows as at start (and stays until the next key). Not callable from a script</td></tr>
-<tr><td><code>:help</code></td><td>Show this page</td></tr>
-<tr><td><code>:q</code> or <code>:quit</code></td><td>With a floating window of your <code>init.js</code> focused (the bar says <code>FLOAT</code>), close that window; the keyboard goes back to the window focused before it, or to the page. On this help page, go back to the page before it; otherwise close web. Like the window's close button and Ctrl-C in the terminal, it lets each page confirm ("Leave site?"); a page you stay on stays open. SIGTERM closes without waiting for pages</td></tr>
+<tr><td><code>:help</code></td><td>Show this page, in a window over the whole page (the page under it stays as it was; this page is not in <code>:ls</code>). <code>:q</code> closes it</td></tr>
+<tr><td><code>:q</code> or <code>:quit</code></td><td>With a floating window of your <code>init.js</code> focused (the bar says <code>FLOAT</code>), close that window; the keyboard goes back to the window focused before it, or to the page. In this help or another page in a window of its own, close that window. Otherwise close web. Like the window's close button and Ctrl-C in the terminal, it lets each page confirm ("Leave site?"); a page you stay on stays open. SIGTERM closes without waiting for pages</td></tr>
 </table>
 <p><code>Ctrl</code>+<code>v</code>, <code>Ctrl</code>+<code>Shift</code>+<code>v</code>
 and <code>Shift</code>+<code>Insert</code> paste the clipboard into the command

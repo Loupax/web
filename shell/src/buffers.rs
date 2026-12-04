@@ -53,6 +53,10 @@ pub struct Buffer {
     pub parked: bool,
     /// C-AUTOFOCUS: the last `blur-field` sent (the refocus guard: at most one per `CLICK_FOCUS_MS`).
     pub blurred_at: Option<std::time::Instant>,
+    /// C-PICK-MIGRATE: not listed (Neovim's `nobuflisted`; `:help`'s page): not in `:ls`,
+    /// `web.buffers.list()` or a buffer search, skipped by `:bn`/`:bp`, never the alternate (Ctrl-^), not
+    /// matched by `:b <partial>` or `focusExisting`.
+    pub unlisted: bool,
 }
 
 impl Buffer {
@@ -151,10 +155,24 @@ impl Buffers {
 
     /// The buffer `by` places after `num` in number order, wrapping (`:bufferNext` 1,
     /// `:bufferPrev` -1).
+    /// C-PICK-MIGRATE: unlisted buffers are skipped (from one, the first or last listed one).
     pub fn step(&self, num: u32, by: i64) -> u32 {
-        let n = self.list.len() as i64;
-        let i = self.list.iter().position(|b| b.num == num).unwrap_or(0) as i64;
-        self.list[(i + by).rem_euclid(n) as usize].num
+        let listed: Vec<u32> = self.list.iter().filter(|b| !b.unlisted).map(|b| b.num).collect();
+        if listed.is_empty() {
+            return num;
+        }
+        let n = listed.len() as i64;
+        let i = match listed.iter().position(|&b| b == num) {
+            Some(i) => i as i64,
+            None if by > 0 => -1,
+            None => 0,
+        };
+        listed[(i + by).rem_euclid(n) as usize]
+    }
+
+    /// C-PICK-MIGRATE: how many buffers are listed.
+    pub fn listed_count(&self) -> usize {
+        self.list.iter().filter(|b| !b.unlisted).count()
     }
 
     /// A new buffer for `url` (its page not asked for yet): its number and the `new-tab` req.
@@ -227,6 +245,7 @@ impl Buffers {
         let t = text.to_lowercase();
         self.list
             .iter()
+            .filter(|b| !b.unlisted)
             .filter(|b| {
                 [b.title.as_str(), b.host().as_str(), b.description.as_str()]
                     .iter()
@@ -245,7 +264,7 @@ impl Buffers {
 pub fn rows(b: &Buffers) -> Vec<Row> {
     infos(b)
         .into_iter()
-        .zip(&b.list)
+        .zip(b.list.iter().filter(|x| !x.unlisted))
         .map(|(i, x)| {
             let mark = if i.current {
                 "%"
@@ -290,11 +309,13 @@ pub struct BufferInfo {
     pub tab: Option<u64>,
 }
 
-/// Every buffer in `:ls` order (number order). The current buffer's URL and title are in `Keys`
-/// until `save_current`: call that first when they must be fresh.
+/// Every listed buffer in `:ls` order (number order; C-PICK-MIGRATE: an unlisted one, `:help`'s, is left
+/// out). The current buffer's URL and title are in `Keys` until `save_current`: call that first when they
+/// must be fresh.
 pub fn infos(b: &Buffers) -> Vec<BufferInfo> {
     b.list
         .iter()
+        .filter(|x| !x.unlisted)
         .map(|x| BufferInfo {
             number: x.num,
             url: x.url.clone(),
@@ -391,9 +412,21 @@ impl Keys {
     /// Makes buffer `num` current (it must exist): the state of the one left is saved, the new one's
     /// loaded, and the host is told to show its page (once it has one: else on its `tab-created`).
     pub fn switch_to(&mut self, num: u32) {
+        self.switch_inner(num, true);
+    }
+
+    /// C-PICK-MIGRATE: makes buffer `num` current for an interactive page window that took or gave back
+    /// the keyboard (`Keys::view_sync`): as `switch_to`, but the alternate stays and no window follows.
+    pub(crate) fn switch_view(&mut self, num: u32) {
+        self.switch_inner(num, false);
+    }
+
+    fn switch_inner(&mut self, num: u32, user: bool) {
         if num == self.buffers.current {
             self.save_current();
-            self.message = format!("buffer {num}: {}", self.buffers.current().name());
+            if user {
+                self.message = format!("buffer {num}: {}", self.buffers.current().name());
+            }
             return;
         }
         self.save_current();
@@ -401,7 +434,11 @@ impl Keys {
         if self.key_mode == KeyMode::Input {
             self.drop_map_pending();
         }
-        self.buffers.alternate = Some(self.buffers.current);
+        let left = self.buffers.current;
+        // C-PICK-MIGRATE: an unlisted buffer is never the alternate.
+        if user && self.buffers.get(left).is_some_and(|b| !b.unlisted) {
+            self.buffers.alternate = Some(left);
+        }
         self.buffers.current = num;
         // C-BELL: shown, so its notifications are read.
         self.buffers.current_mut().unread.clear();
@@ -412,13 +449,17 @@ impl Keys {
         self.title = b.title;
         self.search = b.search;
         self.popup_return = b.popup_return;
-        self.message = if b.crashed {
-            "web: the page crashed; :refresh loads it again".to_string()
-        } else {
-            String::new()
-        };
+        if b.crashed {
+            self.message = "web: the page crashed; :refresh loads it again".to_string();
+        } else if user {
+            self.message.clear();
+        }
         if let Some(tab) = b.tab {
             self.effects.push(Effect::Send(Command::ShowTab { tab }));
+        }
+        if user {
+            // C-PICK-MIGRATE: in an interactive page window the window shows the buffer switched to.
+            self.view_follow(left, num);
         }
     }
 
@@ -450,6 +491,7 @@ impl Keys {
                 .buffers
                 .list
                 .iter()
+                .filter(|b| !b.unlisted)
                 .find(|b| b.url == url || b.original_url.as_deref() == Some(url))
                 .map(|b| b.num)
             {
@@ -541,7 +583,7 @@ impl Keys {
                 return;
             }
         };
-        if self.buffers.list.len() == 1 {
+        if self.buffers.listed_count() == 1 && self.buffers.get(num).is_some_and(|b| !b.unlisted) {
             self.open_buffer("about:blank");
             self.buffers.alternate = None;
         } else if num == self.buffers.current {

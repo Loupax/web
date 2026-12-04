@@ -146,7 +146,7 @@ let w = null;
 const run = (f) => { try { f(); web.cmd("echo ok"); } catch (e) { web.cmd("echo " + e.name + ": " + e.message); } };
 const arg = (a) => (a === "t" ? t : Number(a));
 web.command("Op", (a) => run(() => {
-  w = web.win.open(arg(a[0]), Object.assign({ enter: false }, a[1] ? JSON.parse(a[1]) : {}));
+  w = web.win.open(arg(a[0]), Object.assign({ enter: false, interactive: false }, a[1] ? JSON.parse(a[1]) : {}));
 }));
 web.command("Sb", (a) => run(() => w.setBuffer(arg(a[0]))));
 web.command("Up", (a) => run(() => w.update(JSON.parse(a[0]))));

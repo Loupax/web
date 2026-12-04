@@ -128,7 +128,8 @@ impl State {
                 // release reaches the page (the list was drawn over it).
                 if state == ButtonState::Pressed && self.keys.vim_mode == crate::keys::VimMode::Pick {
                     let pos = pointer.current_location();
-                    let over = crate::picker::current_rect(&self.keys, &self.layout).is_some_and(|r| r.to_f64().contains(pos));
+                    let layout = self.layout;
+                    let over = self.keys.pick_rect(&layout).is_some_and(|r| r.to_f64().contains(pos));
                     let swallow = self.keys.pick_click(over);
                     self.redraw();
                     if swallow {
@@ -330,11 +331,10 @@ impl State {
                 Effect::SyncClipboard => self.sync_from_desktop(crate::clipboard::Which::Clipboard),
                 Effect::Wheel(steps) => {
                     let pointer = self.seat.get_pointer().unwrap();
-                    let over_page = pointer.current_focus().is_some_and(|s| {
-                        self.page
-                            .as_ref()
-                            .is_some_and(|p| p.toplevel().is_some_and(|t| t.wl_surface() == &s))
-                    });
+                    // C-PICK-MIGRATE: the page the keys go to (an interactive floating window's).
+                    let over_page = pointer
+                        .current_focus()
+                        .is_some_and(|s| self.key_page().is_some_and(|p| p.toplevel().is_some_and(|t| t.wl_surface() == &s)));
                     if over_page {
                         let frame = AxisFrame::new(time)
                             .source(AxisSource::Wheel)

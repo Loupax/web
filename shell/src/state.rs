@@ -90,8 +90,12 @@ pub struct State {
     /// Toplevels created but not committed yet (role decided at the first commit, when
     /// the client has set its parent).
     pub pending_toplevels: Vec<ToplevelSurface>,
-    /// The shown page window: the current buffer's (C4; `sync_page`).
+    /// The shown page window: the current buffer's (C4; `sync_page`). C-PICK-MIGRATE: with an interactive
+    /// page window focused, the buffer's under it (`Keys::main_buffer`).
     pub page: Option<Window>,
+    /// C-PICK-MIGRATE: the page windows mapped in interactive floating windows, bottom to top: the floating
+    /// window, the page window and where it goes (the window's interior), `sync_float_pages`.
+    pub view_pages: Vec<(u64, Window, smithay::utils::Rectangle<i32, Logical>)>,
     /// Every page window (C4: one per buffer) and its tab. Only `page` is mapped in the Space;
     /// the others are sized to the page area too but not drawn (the host hides them).
     pub pages: Vec<(u64, Window)>,
@@ -130,9 +134,7 @@ pub struct State {
     pub exit_code: i32,
     /// The status bar's pixels (C3).
     pub bar: crate::statusbar::Bar,
-    /// The picker's pixels (C-PICK).
-    pub pick_overlay: crate::picker::Overlay,
-    /// The floating windows' pixels (C-FLOATWIN).
+    /// The floating windows' pixels (C-FLOATWIN; C-PICK-MIGRATE: the picker's list too).
     pub float_overlays: crate::float::Overlays,
     /// C-FLOATPAGE: the pages the host was asked to keep drawing for a floating window (`set-visible`).
     pub preview_tabs: std::collections::BTreeSet<u64>,
@@ -224,7 +226,9 @@ impl State {
     pub fn sync_page(&mut self) {
         let num = self.keys.buffers.current;
         let tab = self.keys.buffers.current_tab();
-        let want = tab.and_then(|t| self.pages.iter().find(|(x, _)| *x == t).map(|(_, w)| w.clone()));
+        // C-PICK-MIGRATE: the page area shows the buffer under an interactive page window with the keyboard.
+        let main = self.keys.buffers.get(self.keys.main_buffer()).and_then(|b| b.tab);
+        let want = main.and_then(|t| self.pages.iter().find(|(x, _)| *x == t).map(|(_, w)| w.clone()));
         let changed = want != self.page;
         if (num, tab) != self.shown {
             self.shown = (num, tab);
@@ -238,6 +242,7 @@ impl State {
             self.update_window_title();
         }
         if !changed {
+            self.sync_float_pages();
             return;
         }
         if self.layout.fullscreen {
@@ -248,11 +253,55 @@ impl State {
         }
         self.page = want;
         self.page_size = (0, 0).into();
-        if let Some(t) = tab.filter(|_| self.page.is_some()) {
+        if let Some(t) = main.filter(|_| self.page.is_some()) {
             self.log(&format!("buffer {num} shown: page window of tab {t}"));
         }
+        self.view_pages.clear();
+        self.relayout();
+        self.sync_float_pages();
+        self.refocus();
+    }
+
+    /// C-PICK-MIGRATE: maps the page of every interactive floating window into its interior (sized to it), on
+    /// top of the page area's, bottom to top as the windows stack; a window on the page area's own buffer,
+    /// or whose page has no window yet, shows nothing. Called after key effects and before every render.
+    pub fn sync_float_pages(&mut self) {
+        let want: Vec<(u64, Window, smithay::utils::Rectangle<i32, Logical>)> = {
+            let floats = self.keys.floats.borrow();
+            floats
+                .page_views()
+                .into_iter()
+                .filter_map(|(win, n)| {
+                    let tab = self.keys.buffers.get(n)?.tab?;
+                    let (_, w) = self.pages.iter().find(|(t, _)| *t == tab)?;
+                    if self.page.as_ref() == Some(w) {
+                        return None;
+                    }
+                    Some((win, w.clone(), floats.inner_rect(&self.layout, win)?))
+                })
+                .collect()
+        };
+        if want == self.view_pages {
+            return;
+        }
+        for (_, w, _) in std::mem::take(&mut self.view_pages) {
+            if self.page.as_ref() != Some(&w) && !want.iter().any(|(_, x, _)| *x == w) {
+                self.space.unmap_elem(&w);
+            }
+        }
+        self.view_pages = want;
+        let views: Vec<String> = self.view_pages.iter().map(|(id, _, r)| format!("float {id} at {:?}", r)).collect();
+        self.log(&format!("interactive page windows: [{}]", views.join(", ")));
         self.relayout();
         self.refocus();
+    }
+
+    /// The page window the keyboard goes to: an interactive floating window's with the keyboard (C-PICK-MIGRATE),
+    /// else the page area's.
+    pub fn key_page(&self) -> Option<&Window> {
+        let view = self.keys.view_window();
+        view.and_then(|v| self.view_pages.iter().find(|(id, _, _)| *id == v).map(|(_, w, _)| w))
+            .or(self.page.as_ref())
     }
 
     /// C4: `tab-created`: the page joins its buffer (shown if that buffer is current) and its window,
@@ -334,7 +383,7 @@ impl State {
         self.dialogs
             .iter()
             .rev()
-            .chain(self.page.iter())
+            .chain(self.key_page())
             .find(|w| has_buffer(w))
             .and_then(|w| w.toplevel().map(|t| t.wl_surface().clone()))
     }
@@ -359,13 +408,18 @@ impl State {
         let window_focused = self.window_focused;
         // C4: every page window gets the page area (switching does not re-layout the page); only
         // the shown one is mapped and activated.
+        // C-PICK-MIGRATE: a page in an interactive floating window gets that window's interior instead.
+        let keyed = self.key_page().cloned();
         for w in self.pages.iter().map(|(_, w)| w.clone()).collect::<Vec<_>>() {
             let shown = self.page.as_ref() == Some(&w);
-            let activated = window_focused && shown;
+            let inner = self.view_pages.iter().find(|(_, x, _)| *x == w).map(|(_, _, r)| *r);
+            let activated = window_focused && keyed.as_ref() == Some(&w);
+            let size = inner.map_or(page_rect.size, |r| r.size);
+            let fullscreen = fullscreen && inner.is_none();
             let t = w.toplevel().unwrap();
             let wl_output = t.wl_surface().client().and_then(|c| self.output.client_outputs(&c).next());
             t.with_pending_state(|s| {
-                s.size = Some(page_rect.size);
+                s.size = Some(size);
                 s.decoration_mode = Some(DecorationMode::ServerSide);
                 set_state(s, ToplevelState::Activated, activated);
                 set_state(s, ToplevelState::Fullscreen, fullscreen);
@@ -388,9 +442,13 @@ impl State {
             }
             if shown {
                 self.space.map_element(w, page_rect.loc, false);
-            } else {
+            } else if inner.is_none() {
                 self.space.unmap_elem(&w);
             }
+        }
+        // Mapping raises: the interactive windows' pages go on top of the page area's, bottom to top.
+        for (_, w, r) in self.view_pages.clone() {
+            self.space.map_element(w, r.loc, false);
         }
         let activated = window_focused;
         for w in self.dialogs.clone() {
@@ -1173,6 +1231,8 @@ impl XdgShellHandler for State {
         if let Some(tab) = self.pairing.toplevel_destroyed(s) {
             self.log(&format!("page window of tab {tab} closed"));
             self.pages.retain(|(t, _)| *t != tab);
+            self.view_pages
+                .retain(|(_, w, _)| w.toplevel().is_some_and(|t| t.wl_surface() != s));
             if self.is_shown_page(s) {
                 self.page = None;
                 if self.layout.fullscreen {

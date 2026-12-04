@@ -68,7 +68,8 @@ host-cef it is in CI (it needs only libxkbcommon to link).
 - **History** (`src/history.rs`, STASH.md): `DIR/history`, one line per visit, decided
   from the host's `url`/`title`/`load` events; `:go` completes from it (ranked).
 - **`:help`**: `src/help.html`, built in, written next to the control socket at start
-  and loaded by the host as a `file://` URL; `:q` there goes back.
+  and loaded by the host as a `file://` URL in its own unlisted page, shown in a window over the page
+  area (C-PICK-MIGRATE); `:q` closes it.
 - **Search** (C5, `src/keys.rs` `SearchState`, KEYS.md Search): `/` opens the `/` line (the
   `:` line's editor, no ghost), Enter sends `find` (smartcase -> `match_case`), `n`/`N` step
   it, `find-result` gives `[i/N]` and the wrap messages (derived from the indices),
@@ -107,8 +108,9 @@ host-cef it is in CI (it needs only libxkbcommon to link).
   opens a list over the page right above the bar (the page is not resized), mode PICK: the bar
   shows `>` and the filter, typing filters fuzzily (fzf-style, best first, ties in the source's
   order), Ctrl-n/Down and Ctrl-p/Up move, Enter runs the row (history: `open <url>`), Esc or a
-  click closes. Painted with the bar's `Painter` at the window's scale into its own memory buffer
-  (`picker::Overlay`). Other lists (bookmarks, buffers, popups) add a source: rows + a
+  click closes. Drawn by the floating windows (C-PICK-MIGRATE, `Keys::pick_float_sync`): a
+  shell-owned text buffer in a window docked above the bar, painted in the picker's look
+  (`float::Look::Picker`). `:help` is the help page in an interactive page window over the page area, in an unlisted buffer (`Keys::help_open`, `State::sync_float_pages`, KEYS.md "Help and interactive page windows"). Other lists (bookmarks, buffers, popups) add a source: rows + a
   `PickAction`. Tests `src/tests/c_pick_tests.rs`, live check `test/c_pick_live.py`.
 - **Popups** (C-POPUPS, `src/popups.rs`, KEYS.md "Popups", T93-T98): a `tab-created` with
   `opener` (a page's popup, or a blocked one opened) becomes a new buffer, shown at once

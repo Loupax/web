@@ -53,7 +53,7 @@ web.command("Pv", (a) => {
   const preview = { fit: a[1] || "crop" };
   if (a[2]) preview.scale = Number(a[2]);
   try {
-    if (!w) w = web.win.open(n, Object.assign({ preview }, geom));
+    if (!w) w = web.win.open(n, Object.assign({ preview, interactive: false }, geom));
     else { w.setBuffer(n); w.update({ preview }); }
     web.cmd("echo pv ok " + n);
   } catch (e) { web.cmd("echo pv err " + e.name + " " + e.message); }
@@ -61,6 +61,10 @@ web.command("Pv", (a) => {
 web.command("Pt", () => { w.setBuffer(txt); web.cmd("echo pv text"); });
 web.command("Pc", () => { if (w) w.close(); w = null; web.cmd("echo pv closed"); });
 web.command("NewHidden", (a) => { web.cmd("new " + a[0]); web.cmd("b 1"); });
+web.command("Pi", (a) => {
+  try { web.win.open(Number(a[0]), Object.assign({}, geom, { focusable: true, enter: true })); web.cmd("echo pi ok"); }
+  catch (e) { web.cmd("echo pi err " + e.name + " " + e.message); }
+});
 """.replace("GX", str(GX)).replace("GY", str(GY)).replace("GW", str(GW)).replace("GH", str(GH))
 
 
@@ -317,6 +321,36 @@ def main():
             return f"set-visible false sent, tab {m[1]} hidden by the host"
 
         step("closing the window lets the host hide the page again", closed)
+
+        def interactive():
+            # C-PICK-MIGRATE (#818 review): `interactive` (the default) puts buffer 2's live page in the window's
+            # interior; buffer 2 is current while the window has the keyboard, Esc keeps it, `:q` closes it.
+            k = command("Pi 2")
+            log.wait(r"pi ok", k, 10)
+            m = log.wait(r"interactive page windows: \[float \d+ at (.*)\]", k, 10)
+            log.wait(r"\] bar: NORMAL \|.* floats \[\d+\*\]", k, 10)
+            time.sleep(1.0)
+            img = Image.open(shot("interactive.png")).convert("RGB")
+            inside = px(img, ix + 20, iy + 20)
+            behind = px(img, 20, 20)
+            if not near(inside, rgb(BLUE)) or not near(behind, rgb(RED)):
+                raise Fail(f"interior {inside} (want #{BLUE}), behind {behind} (want #{RED})")
+            k = log.mark()
+            inject("key:esc", "wait:500")
+            if any(re.search(r"\] bar: (?!.* floats \[)", l) for l in log.lines[k:]):
+                raise Fail("Esc closed the interactive window")
+            k = command("q")
+            log.wait(r"interactive page windows: \[\]", k, 10)
+            if any("quitting" in l for l in log.lines[k:]):
+                raise Fail(":q quit web")
+            time.sleep(0.8)
+            img = Image.open(shot("interactive-closed.png")).convert("RGB")
+            after = px(img, ix + 20, iy + 20)
+            if not near(after, rgb(RED)):
+                raise Fail(f"after :q the page area there is {after}, want buffer 1's #{RED}")
+            return f"live page at {m[1]}: interior {inside}, behind {behind}; Esc kept it; :q closed it ({after})"
+
+        step("an interactive window shows the live page; Esc keeps it, :q closes it", interactive)
     finally:
         subprocess.run(["systemctl", "--user", "stop", f"{unit}.scope"], capture_output=True)
         try:

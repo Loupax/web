@@ -2,6 +2,62 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-04 Interactive page windows; `:help` as the real page in its own window (C-PICK-MIGRATE review)
+
+The user's review of PR #818 (2026-12-04, also on issue #806), quoted:
+
+- Pickers: "The picker migration looks good — visually identical to before, happy to keep this part as-is."
+- "Floating windows rendering HTML/page buffers shouldn't be fundamentally different from normal page
+  buffers, and `:help` should not be rewritten into a shell-rendered text buffer (`help.rs`)."
+- "Expose an `interactive` boolean option on floating windows (defaulting to `true`). When `interactive: true`
+  (default) on a page buffer: render the real Chromium page interactively with full normal buffer behavior
+  (`NORMAL`/`INPUT` modes, scrolling, mouse/wheel, links, `/` find, text selection/yanking, normal `Esc`
+  behavior), and close the window via `:q`. When `interactive: false`: render the page non-interactively (the
+  existing C-FLOATPAGE read-only scaled preview behavior), so future open-buffer previews can explicitly set
+  `interactive: false`."
+- "Open the real `help.html` in Chromium as its own interactive window taking the **entire page area** (full
+  screen with the status bar still visible at the bottom, borderless) while keeping the underlying page buffer
+  untouched." "**Close with `:q` only — do not close on `Esc`.** `Esc` is an important key and should keep its
+  normal responsibilities instead of closing `:help` / interactive page windows."
+- "`:help`'s page buffer should be unlisted (not shown in `:ls` or `web.buffers.list()`, skipped by
+  `:bn`/`:bp`/`Ctrl-^`) and its tab should close cleanly when `:help` is closed with `:q`."
+
+This reverses part of the C-FLOATPAGE decision below ("Scaled surface only (no reflow, no live
+multi-instance pages)"): a page buffer in a floating window is now, by default, the live page itself, laid
+out (reflowed) to the window's interior; the scaled picture stays, as `interactive: false`. A page is still in
+one place at a time: an interactive window cannot show the buffer on screen under it (`TypeError`; a picture
+can).
+
+Built: an interactive page window maps the page's own window (the engine host's) in the floating window's
+interior, sized to it. While it has the keyboard its buffer is the current one (the bar's URL, `/`, `i`,
+`yy`, every page command), the host shows it (`show-tab`), and the page under the floating windows keeps
+drawing (`set-visible`); the keyboard leaving it (`:q`, a click on the page outside it, `blur()`) makes the
+buffer underneath current again. `:b N` in it shows N in the window, as a Neovim window does (N being the
+buffer underneath, the window closes). `:help` is the shell's `help.html` loaded in a new unlisted page buffer,
+in such a window with no border and no title over the whole page area; `:q` closes it and its page
+(`close-tab`). `help.rs`, the text help and its pager keys are gone. No host change was needed. KEYS.md
+"Help and interactive page windows" (T250-T256), SCRIPTING.md "Page buffers in a floating window".
+
+## 2026-12-04 The pickers and `:help` on floating windows (C-PICK-MIGRATE)
+
+Issue #806 (planning session, 2026-12-04): "Once floating windows and scratch text buffers (`#803`) are
+implemented and proven in daily use, keeping a second parallel overlay renderer in `picker.rs` and a hardcoded
+`help_url` check in `:q` (`keys.rs`) is redundant." The user's decisions, quoted from the issue:
+
+- **"Dogfood the floating window + text buffer layer** under the existing built-in pickers."
+- **"Treat `:help` as its own window** so `:q` closes it through the standard window-closing path instead of a
+  hardcoded `help_url` `Back` check."
+- **"Leave for last & manually review before going live**: do not rewrite existing user-facing functionality
+  until the new primitives are stable, and require manual review sign-off before merging/installing."
+
+Built (agent's choices, open for the user in the PR): every picker (`:historySearch`, `:bookmarkSearch`, `:ls`,
+`:popupSearch`, `:notifications`, `:messages`, the file chooser) keeps its own matching, keys and PICK mode and
+puts the rows it shows into a shell-owned text buffer, drawn in a floating window docked right above the status
+bar, never focused, on top of every script window; the picker's look (header, elided label and dimmed detail)
+is a style of the floating windows' painter, so it looks exactly as before. `picker::Overlay` is gone.
+`:help` was first built as the help page turned into wrapped text in a floating window; the user's review
+replaced that (above). KEYS.md (T250-T259), SCRIPTING.md "Text buffers and floating windows".
+
 ## 2026-12-04 Searching the text of open buffers (C-BUFSEARCH)
 
 Issue #805 (planning session, 2026-12-04): "Expose an async streaming API (`web.buffers.searchContents`) to

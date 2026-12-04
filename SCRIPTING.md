@@ -578,9 +578,14 @@ web.command("Grep", async (args) => {
 Neovim's model (`nvim_create_buf` + `nvim_open_win`): a **text buffer** holds lines (and optionally a one-line
 prompt editor); a **floating window** shows a buffer in a rectangle over the page. Several windows may be open
 at once, and several may show one buffer. This is what a Telescope-style finder (a prompt window over a
-results window), a which-key popup or any other small UI is built from. The built-in pickers and `:help` do not
-use it yet (C-PICK-MIGRATE). A window can also show a page buffer, as a scaled picture of its page (below,
-"Page buffers in a floating window").
+results window), a which-key popup or any other small UI is built from. The built-in pickers and `:help` run on
+it too (C-PICK-MIGRATE, 2026-12-04): a picker's list is a window docked right above the status bar, on top of
+every script window and never focused (its keys are PICK's); `:help` is the help page in an interactive
+page window over the whole page area, in an unlisted buffer (`:q` closes it, Esc does not; KEYS.md T250-T256).
+Their buffers and windows are the shell's: a script cannot show their buffers (`TypeError`, as a closed one),
+they are not in `web.buffers.list()`, `:source` leaves them, and they do not count toward the limits below
+(they do take window ids, so a script's ids may skip numbers). A window can also show a page buffer: the live
+page, or with `interactive: false` a scaled picture of it (below, "Page buffers in a floating window").
 
 ```js
 // :Find: a prompt under a list; typing filters, Ctrl-n/Ctrl-p move, Enter shows the buffer.
@@ -645,29 +650,53 @@ optional):
 | `zIndex` | stacking among floating windows, higher on top; equal ones stack in the order opened. Default 0 |
 | `focusable` | whether it can have the keyboard. Default `true` |
 | `enter` | give it the keyboard now. Default: `focusable`. `enter: true` on a window that is not focusable is a `TypeError` |
-| `onClose()` | called once when it closes: Esc, `:q`, `win.close()`, its buffer's `close()`, a click outside. A window closed from inside a call runs its `onClose` after that call returned |
-| `onOutsideClick()` | called for a click on the page outside every floating window while this one has the keyboard. Without it such a click closes the window. The click reaches the page either way |
-| `preview` | how a page buffer is drawn in it: `{ fit, scale }` (below). Default `{ fit: "crop", scale: 0.5 }` |
+| `onClose()` | called once when it closes: Esc, `:q`, `win.close()`, its buffer's `close()`, a click outside. A window closed from inside a call runs its `onClose` after that call returned. An interactive page window closes only by `:q`, `win.close()`, its buffer going, or `:b` to the buffer on screen |
+| `onOutsideClick()` | called for a click on the page outside every floating window while this one has the keyboard. Without it such a click closes the window (an interactive page window only loses the keyboard). The click reaches the page either way |
+| `interactive` | for a page buffer (C-PICK-MIGRATE): `true` (default) shows the live page, which takes the keys; `false` shows C-FLOATPAGE's read-only picture (below). Set when opening only (`update` ignores it) |
+| `preview` | how a page buffer is drawn with `interactive: false`: `{ fit, scale }` (below). Default `{ fit: "crop", scale: 0.5 }` |
 
 The handle (frozen): `id`, `setBuffer(buf)` (show another buffer, text or page, as `web.win.open` takes it),
 `update(opts)` (any of `x`, `y`, `width`, `height`, `title`, `border`, `zIndex`, `focusable`, `preview`;
 the rest stays, and in `preview` only `fit` or `scale` if only one is given), `focus()` (`TypeError` when it
 is not focusable), `blur()` (the keyboard goes to the window focused before it, or to the page), `close()`
 (nothing the second time). `setBuffer`, `update` and `focus` on a closed window throw `TypeError`.
-At most `FLOAT_MAX_WINDOWS` (64) windows and `FLOAT_MAX_BUFFERS` (256) buffers exist at once (`RangeError`).
+At most `FLOAT_MAX_WINDOWS` (64) windows and `FLOAT_MAX_BUFFERS` (256) buffers of the scripts exist at once (`RangeError`).
 
-#### Page buffers in a floating window (2026-12-04, user; C-FLOATPAGE)
+#### Page buffers in a floating window (2026-12-04, user; C-FLOATPAGE, C-PICK-MIGRATE)
 
-`web.win.open(n)` / `win.setBuffer(n)` with a page buffer's number shows a **picture** of that page: the
-compositor draws the page's last frame again, scaled and cut to the window (no reflow, no second copy of the
-page, nothing read back). A Telescope-style finder can show the hovered buffer beside its list and switch
-the same window to a text buffer when a bookmark or history entry is hovered:
+`web.win.open(n)` / `win.setBuffer(n)` with a page buffer's number shows that page. By default
+(`interactive: true`, the user's review of #818, DECISIONS.md "Interactive page windows") it is the **live
+page**, laid out to the window's interior (inside the border and title), and it is a page like any other
+(KEYS.md T250-T256):
+
+- While the window has the keyboard its buffer is the current one: the bar shows its URL and NORMAL or INPUT
+  (not `FLOAT`), and keys, clicks, the wheel, `/`, `yy`, `i`, links and every page command are its page's.
+  **Esc keeps its usual job**; `:q` closes the window. The page under the windows keeps drawing.
+- The keyboard leaving it (`:q`, a click on the page outside it, `blur()`, another window focused) makes the
+  buffer on screen current again, unchanged. A click inside the window gives it the keyboard back.
+- `:b N` / `:bn` / `:bp` with it focused show N in the window (as a Neovim window); N being the buffer on screen,
+  the window closes. Its buffer killed: it closes.
+- It cannot show the buffer on screen (one page in one place): `web.win.open`/`setBuffer` throw `TypeError`;
+  use `interactive: false` for that.
+
+```js
+// :Side: buffer N live in the right half; :q closes it.
+web.command("Side", (a) => web.win.open(Number(a[0]), { x: 0.5, y: 0, width: 0.5, height: 1 }));
+```
+
+With **`interactive: false`** it shows a **picture** of that page: the compositor draws the page's last frame
+again, scaled and cut to the window (no reflow, no second copy of the page, nothing read back). A
+Telescope-style finder can show the hovered buffer beside its list and switch the same window to a text buffer
+when a bookmark or history entry is hovered:
 
 ```js
 const pv = web.win.open(web.buffers.list()[0].number,
-  { x: 0.5, y: 0.1, width: 0.45, height: 0.8, focusable: false, enter: false, preview: { fit: "contain" } });
+  { x: 0.5, y: 0.1, width: 0.45, height: 0.8, focusable: false, enter: false, interactive: false,
+    preview: { fit: "contain" } });
 // on hover: pv.setBuffer(item.number) for an open buffer, pv.setBuffer(textBuf) for anything else
 ```
+
+What follows is about pictures (`interactive: false`):
 
 - **Read-only.** No key or click reaches the page shown (KEYS.md T218): a focused window showing a page has
   no `onKey` and no editor (Esc closes it, `:` opens the line, the rest is dropped). It does not scroll:

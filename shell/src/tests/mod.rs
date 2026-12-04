@@ -37,6 +37,7 @@ mod c_maptimeout_tests;
 mod c_newbuf_tests;
 mod c_normalmods_tests;
 mod c_notiflist_tests;
+mod c_pick_migrate_tests;
 mod c_pick_tests;
 mod c_pickdel_tests;
 mod c_popups_tests;

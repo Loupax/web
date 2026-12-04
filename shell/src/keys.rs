@@ -846,6 +846,12 @@ pub struct Keys {
     pub map_armed: bool,
     /// C-FLOATWIN: text buffers and floating windows (`float.rs`), shared with the script runtime.
     pub floats: std::rc::Rc<std::cell::RefCell<crate::float::Floats>>,
+    /// C-PICK-MIGRATE: the open picker's floating window and text buffer (`Keys::pick_float_sync`).
+    pub(crate) pick_win: Option<(u64, u64)>,
+    /// C-PICK-MIGRATE: `:help`'s floating window and its unlisted page buffer.
+    pub(crate) help: Option<(u64, u32)>,
+    /// C-PICK-MIGRATE: the interactive page window with the keyboard (`Keys::view_sync`).
+    pub(crate) view: Option<crate::float::View>,
     /// C-BARCOPY: the status bar's mouse selection and `:messages` (`barcopy.rs`).
     pub(crate) barcopy: crate::barcopy::BarCopy,
 }
@@ -892,6 +898,9 @@ impl Keys {
             map_deadline: None,
             map_armed: false,
             floats: Default::default(),
+            pick_win: None,
+            help: None,
+            view: None,
             barcopy: Default::default(),
             line: TextEditBuffer::default(),
             ghost: None,
@@ -1959,6 +1968,10 @@ impl Keys {
         self.line.clear();
         self.ghost = None;
         self.picker = None;
+        // C-PICK-MIGRATE: its floating window goes at once (not at the next render: a click must not hit it).
+        if let Some((win, buf)) = self.pick_win.take() {
+            self.floats.borrow_mut().remove_shell(win, buf);
+        }
         // C-FILEPICK: a chooser that ends without an answer (Esc, a click) is cancelled at the host.
         self.file_dialog_cancelled();
     }
@@ -2273,8 +2286,7 @@ impl Keys {
     }
 
     /// What each command does. `COMMAND_NAMES` is its completion shadow.
-    /// `:q` on the help page goes back to the page before it (as scratchy's `:q` closed
-    /// `:help`); anywhere else it quits.
+    /// `:q` closes the focused floating window (C-PICK-MIGRATE: `:help`'s too); with none, it quits.
     pub fn dispatch_command(&mut self, name: &str, args: &[&str]) {
         let send = |me: &mut Keys, c: Command| me.effects.push(Effect::Send(c));
         match (name, args) {
@@ -2327,10 +2339,9 @@ impl Keys {
                 }
             }
             ("forget-site", _) => self.fail("web: usage: :forget-site [site or URL]".to_string()),
-            ("help", []) => {
-                let url = self.help_url.clone();
-                send(self, Command::Open { url })
-            }
+            // C-PICK-MIGRATE (T250): the help page in a window of its own over the page area; the buffer on
+            // screen is not navigated.
+            ("help", []) => self.help_open(),
             // C-YANK (KEYS.md T54): the page's selection to `+`. `:yank link` / `:yank image` are
             // reserved for C-CMDS.
             ("yank", []) => self.yank(),
@@ -2365,11 +2376,9 @@ impl Keys {
             ("set", [opt]) => self.set_option(opt),
             ("set", _) => self.fail(SET_USAGE.to_string()),
             ("q", []) | ("quit", []) => {
-                // C-FLOATWIN (T204): a focused floating window closes first; only the main view quits.
-                if self.close_focused_float() {
-                } else if !self.help_url.is_empty() && self.url == self.help_url {
-                    send(self, Command::Back)
-                } else {
+                // C-FLOATWIN (T204): a focused floating window closes first (C-PICK-MIGRATE: `:help`'s too,
+                // T252); only the main view quits.
+                if !self.close_focused_float() {
                     self.effects.push(Effect::Quit)
                 }
             }
