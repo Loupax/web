@@ -178,3 +178,10 @@
       (found by the C-PICK-MIGRATE agent, 2026-12-04): Esc-Esc expects the pre-C-ESCHOLD behaviour, the `yy` step tests
       the key C-YANK removed, and `:q quits` waits for `quitting: :q` while C-CLOSE-POLITE logs `close-all`. Confirm on
       main first, then update the steps to the current KEYS.md rows; c3_live.py back to 20/20.
+
+=== from TODO.txt: --- (no header)
+- [x] C-PAGE-DBLCLICK DONE fc26fa5 #821 [S] (found by C3LIVE-REFRESH #819, 2026-12-04) In the nested live test a double click on
+      page text made no selection (`selection 0 chars`); the test fell back to find + Esc. Find out whether the shell
+      forwards double/triple clicks to the host with the click count (CEF `click_count`), or whether only the test's
+      injector is at fault. If the shell is wrong, fix it so a double click selects a word and a triple click a
+      paragraph as in Chrome, with a KEYS.md row (T260+) and a live step; if only the injector, fix that and say so.
