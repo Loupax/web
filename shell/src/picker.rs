@@ -54,6 +54,8 @@ pub enum PickAction {
     FileEntry { path: String, dir: bool },
     /// C-FILEPICK: "choose this folder" (open-folder).
     FileHere(String),
+    /// C-BARCOPY (`:messages`): copy this status-bar message, in full, to the clipboard.
+    Message(String),
 }
 
 /// One row of a source: what is drawn (the label, then the dimmed detail), what the filter is
@@ -566,6 +568,9 @@ impl Keys {
         if key.ctrl && !key.alt && !key.logo && key.ch == Some('d') {
             // T158, T159, T162.
             self.pick_ctrl_d();
+        } else if key.ctrl && !key.alt && !key.logo && key.ch == Some('y') {
+            // C-BARCOPY T237: the selected row's value to `+`; the picker stays.
+            self.pick_yank();
         } else if s == K::Escape {
             // T64.
             self.close_line();
@@ -715,6 +720,8 @@ impl Keys {
             }
             PickAction::Popup(n) => self.popup_open_n(n),
             PickAction::Notice(id) => self.notice_open(id),
+            // C-BARCOPY T236.
+            PickAction::Message(m) => self.copy_text(&m),
             // A file chooser's rows are run by `file_key` before this is reached.
             PickAction::FileEntry { .. } | PickAction::FileHere(_) => {}
         }
@@ -740,6 +747,7 @@ impl Keys {
                 PickAction::Buffer(n) => format!("buffer {n}"),
                 PickAction::Popup(n) => format!("popup {n}"),
                 PickAction::Notice(id) => format!("notice {id}"),
+                PickAction::Message(m) => format!("message ({} chars)", m.chars().count()),
                 PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => path.clone(),
             })
             .unwrap_or_default();

@@ -73,6 +73,7 @@ fn selected_url(k: &Keys) -> String {
         PickAction::Popup(n) => format!("popup {n}"),
         PickAction::Notice(n) => format!("notice {n}"),
         PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => path.clone(),
+        PickAction::Message(m) => m.clone(),
     }
 }
 
@@ -113,6 +114,7 @@ fn keys_t58_history_search_opens_the_picker_in_ranking_order() {
             PickAction::Popup(n) => format!("popup {n}"),
             PickAction::Notice(n) => format!("notice {n}"),
             PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => path.clone(),
+            PickAction::Message(m) => m.clone(),
         })
         .collect();
     // C-HISTREAL: only URLs with a line in the file, by their own visits, ties newest first; no

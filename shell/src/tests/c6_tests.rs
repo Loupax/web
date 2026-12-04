@@ -83,6 +83,11 @@ pub(super) fn clip(cb: &FakeClipboard) -> Option<String> {
     cb.0.borrow().clipboard.clone()
 }
 
+/// C-BARCOPY: the primary selection as the test desktop has it.
+pub(super) fn primary(cb: &FakeClipboard) -> Option<String> {
+    cb.0.borrow().primary.clone()
+}
+
 // ---------- the URL copy: `:let @+ = @%` typed (the built-in `yy` until C-YANK) ----------
 
 /// Types `:let @+ = @%` Enter, as a user (or their `yy` mapping) does.

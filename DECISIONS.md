@@ -43,6 +43,31 @@ page shown, and only for `http:`/`https:`/`file:` URLs. Chromium gives a `rel=op
 and a `target=_blank` form the same disposition, and `OnBeforePopup` cannot tell them from `window.open`,
 so they switch too on a match (a form posted to an open URL is switched to, not submitted).
 
+## 2026-12-04 Copying from the status bar (C-BARCOPY)
+
+Issue #800 (planning session, 2026-12-04): "Allow copying text from the status bar via mouse selection
+(including full unelided segments on triple-click), add `:messages [filter]` to view and copy full unelided
+status-bar messages in PICK mode, and add `<C-y>` in PICK mode to yank the selected row across all picker
+sources." The status bar is a painted pixmap and elides long text with `…`, so nothing in it could be copied
+(C-FIELDEDIT's preserved-file path, script errors). The user's choices, quoted from the issue:
+
+- **Mouse selection on the status bar**: "drag-select highlights text and sets desktop `PRIMARY`;
+  double-click selects a token/word; triple-click selects the entire segment and copies the **full
+  unelided** underlying URL or message."
+- **Copying the bar selection**: "`y` or `Ctrl-C` copies the highlighted selection to the `+` clipboard (and
+  clears the selection); `Esc` or clicking elsewhere clears the selection."
+- **Keyboard access to full unelided messages**: "`:messages [filter]` opens a picker of recent status-bar
+  messages (memory-only, session-scoped) so full unelided messages can be filtered and copied without
+  touching the mouse."
+- **Yank in PICK mode**: "`<C-y>` copies the selected row's value to `+` across all picker sources."
+
+Decided by the user on issue #800 (2026-12-04), answering the PR's two open questions:
+
+- **No `:yank message` command**: "no, don't add it." Nothing was built; `:messages` + `<C-y>` is the way.
+- **Double click selects alphanumeric words**: "Go with alphanumeric words." `barcopy::is_token_char` is
+  `c.is_alphanumeric() || c == '_'`, so in `https://example.com/a_b` a double click selects `example` or
+  `a_b`; a click on punctuation or a space selects nothing. (A triple click still takes the whole segment.)
+
 ## 2026-12-04 Page previews in floating windows (C-FLOATPAGE)
 
 Issue #804, from the 2026-12-04 planning session: a floating window (C-FLOATWIN) may show "a **read-only,

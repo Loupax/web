@@ -451,7 +451,7 @@ impl Keys {
                 | K::ISO_Left_Tab
                 | K::Delete
                 | K::KP_Delete
-        ) || (key.ctrl && matches!(key.ch, Some('n') | Some('p') | Some('d')));
+        ) || (key.ctrl && matches!(key.ch, Some('n') | Some('p') | Some('d') | Some('y')));
         if nav {
             return false;
         }

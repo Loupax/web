@@ -52,6 +52,7 @@ fn view(mode: &str, line: Option<&str>, ghost: &str) -> BarView {
         ghost: ghost.into(),
         flash: false,
         pending: String::new(),
+        bar_sel: None,
     }
 }
 

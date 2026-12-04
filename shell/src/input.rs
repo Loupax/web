@@ -23,7 +23,8 @@ use crate::keys::{Effect, KeyInput};
 use crate::layout::Region;
 use crate::state::State;
 
-/// evdev's middle button.
+/// evdev's left and middle buttons.
+const BTN_LEFT: u32 = 0x110;
 const BTN_MIDDLE: u32 = 0x112;
 
 /// C-NORMALMODS (KEYS.md T92): what to do with the page's modifier state around a pointer button.
@@ -56,6 +57,13 @@ pub fn click_mods(input: bool, pressed: bool, held: bool, outstanding: u32) -> C
     } else {
         ClickMods::Nothing
     }
+}
+
+/// C-BARCOPY (T238): whether a press is the status bar's own (a selection there), kept from the page:
+/// the left button, in NORMAL's strip (no line or picker open), no implicit grab, over the bar strip
+/// (no surface: popups and dialogs come first).
+pub fn bar_takes_press(normal: bool, grabbed: bool, over_surface: bool, region: Region, button: u32) -> bool {
+    normal && !grabbed && !over_surface && region == Region::Bar && button == BTN_LEFT
 }
 
 impl State {
@@ -127,6 +135,25 @@ impl State {
                         self.swallowed_button = Some(button);
                         return;
                     }
+                }
+                // C-BARCOPY (T230-T232, T238): a left press on the status bar in NORMAL selects text there;
+                // neither it nor its release reaches the page (nor counts as T29's click). A press
+                // anywhere else drops the bar's selection (T234).
+                if state == ButtonState::Pressed {
+                    let pos = pointer.current_location();
+                    let normal = self.keys.vim_mode == crate::keys::VimMode::Normal;
+                    let (over, region) = (self.surface_under(pos).is_some(), self.layout.region(pos));
+                    if bar_takes_press(normal, pointer.is_grabbed(), over, region, button) {
+                        self.bar_press(pos);
+                        self.swallowed_button = Some(button);
+                        self.apply_key_effects(Event::time_msec(&event));
+                        return;
+                    }
+                    self.keys.bar_clear();
+                }
+                if state == ButtonState::Released && button == BTN_LEFT && self.keys.bar_pressed() {
+                    self.keys.bar_release();
+                    self.apply_key_effects(Event::time_msec(&event));
                 }
                 // C-FLOATWIN T205/T206: a press over a floating window is kept from the page; one outside
                 // them, with a window focused, runs its onOutsideClick (or closes it) and reaches the page.
@@ -341,8 +368,27 @@ impl State {
         }
     }
 
+    /// C-BARCOPY: a left press on the bar at `pos`: the segment and offsets under it, and whether it is
+    /// a single, double or triple click.
+    fn bar_press(&mut self, pos: Point<f64, Logical>) {
+        let hit = self.layout.bar().and_then(|bar| {
+            let x = crate::statusbar::bar_x(pos.x, bar.loc.x, self.layout.scale);
+            crate::statusbar::hit(self.bar.segments(), x)
+        });
+        let clicks = self.keys.barcopy.clicks.press(Instant::now(), pos.x, pos.y);
+        self.keys.bar_press(hit, clicks);
+    }
+
     pub fn pointer_motion(&mut self, pos: Point<f64, Logical>, time: u32) {
         self.pointer_loc = pos;
+        // C-BARCOPY (T230): a drag that began on the bar extends its selection, within its segment.
+        if let (Some(seg), Some(bar)) = (self.keys.bar_dragging(), self.layout.bar()) {
+            let x = crate::statusbar::bar_x(pos.x, bar.loc.x, self.layout.scale);
+            if let Some(c) = crate::statusbar::caret_in(self.bar.segments(), seg, x) {
+                self.keys.bar_drag(c);
+                self.redraw();
+            }
+        }
         let under = self.surface_under(pos);
         let over_bar = under.is_none() && self.layout.region(pos) == Region::Bar;
         if over_bar != self.over_bar {

@@ -221,7 +221,7 @@ web.map("p", "<C-d>", null);              // the picker's Ctrl-d deletes nothing
   go to the page.
 - `"n"`: a built-in key (`y`, `h`) or sequence (`gg`, `gi`) given as `keys` does nothing; a first key (`g`)
   given alone no longer starts its sequences.
-- `"p"`: the picker's built-in Ctrl key (`<C-d>`, `<C-n>`, `<C-p>`) does nothing. The keys follow the `"p"`
+- `"p"`: the picker's built-in Ctrl key (`<C-d>`, `<C-n>`, `<C-p>`, `<C-y>`) does nothing. The keys follow the `"p"`
   rule (one Ctrl key).
 
 `keys` notation (vim's): a character stands for itself (`"gh"`, `"G"`); `<C-x>` is Ctrl
@@ -299,9 +299,11 @@ user's `"i"` mapping on `<C-e>` replaces it, `web.map("i", "<C-e>", null)` switc
 `web.map("p", "<C-x>", fn)` runs `fn(row)` on the picker's selected row (KEYS.md T167-T168). In a picker the
 letters type the filter, so a `"p"` mapping is exactly one Ctrl key, and its `rhs` is a function (a `:` line
 could not name the row); anything else is an error when the mapping is made. It comes before the picker's
-built-in keys, so mapping `<C-d>` replaces the built-in delete and its question (below). `row` is a plain
-object: `source` (`"history"`, `"bookmarks"`, `"buffers"`, `"popups"`, `"notifications"`), `label`, `detail`,
-and the one of `url` (history, bookmarks), `buffer` (buffers), `popup`, `notice` that applies. After `fn` and
+built-in keys, so mapping `<C-d>` replaces the built-in delete and its question (below), and mapping `<C-y>`
+the built-in copy of the row (C-BARCOPY, KEYS.md T237). `row` is a plain object: `source` (`"history"`,
+`"bookmarks"`, `"buffers"`, `"popups"`, `"notifications"`, `"messages"`), `label`, `detail`, and the one of
+`url` (history, bookmarks), `buffer` (buffers), `popup`, `notice`, `message` (`:messages`: the full message,
+C-BARCOPY T239) that applies. After `fn` and
 its `web.cmd` lines have run, the list is read again (a deleted row disappears). No row selected: `fn` is not
 called. A message the function's commands set (or its error) shows beside the filter line like the
 picker's own (KEYS.md T169).

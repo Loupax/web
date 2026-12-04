@@ -179,6 +179,8 @@ impl State {
         self.dirty = true;
         // C6e: the key mode may have changed: the desktop's input method follows INPUT.
         self.ime_sync();
+        // C-BARCOPY: a stale bar selection goes; the message shown is kept for `:messages`.
+        self.keys.bar_after_event();
         // The status bar's state, logged when it changes (what the live check reads).
         let v = self.keys.bar_view();
         let desc = match &v.line {

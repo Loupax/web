@@ -266,6 +266,13 @@ pub const BELL_FG: (u8, u8, u8) = (24, 24, 24);
 pub const NOTIFY_UNREAD_MAX: usize = 20;
 /// C-NOTIFLIST: notifications `:notifications` keeps this session (memory only; the oldest go).
 pub const NOTIFY_LIST_MAX: usize = 100;
+/// C-BARCOPY: status-bar messages `:messages` keeps this session (memory only; the oldest go).
+pub const MESSAGE_LIST_MAX: usize = 100;
+/// C-BARCOPY: a press on the status bar this soon (ms) after the previous one, near it, is a double
+/// (then triple) click.
+pub const MULTI_CLICK_MS: u64 = 400;
+/// C-BARCOPY: how far (logical px) the pointer may move between the presses of a double or triple click.
+pub const MULTI_CLICK_SLOP: f64 = 4.0;
 
 // ---------- picker (C-PICK, KEYS.md "Picker") ----------
 

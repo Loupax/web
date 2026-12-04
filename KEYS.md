@@ -363,6 +363,32 @@ A keyboard way to make a selection (visual mode) is out of scope (C5-ENTER / QCU
 - After QREG1, each its own item: `:let @+ = <JS expression>` (QREG2), `*` (primary selection),
   `"`/`0`/`a`-`z`, `/` (the kept query), `:registers`.
 
+## Copying from the status bar (C-BARCOPY)
+
+The user's decisions, 2026-12-04 (issue #800, DECISIONS.md "Copying from the status bar"): the URL and the
+message on the bar can be selected with the mouse (PRIMARY, as a terminal), a triple click takes the whole
+segment **unelided** (the bar elides long text with `…`), `y` or Ctrl-C copy the selection to `+`, and
+`:messages` lists this session's messages in full, to copy without the mouse. In every picker `<C-y>` copies the
+selected row. Built by `shell/src/barcopy.rs`; the painter (`statusbar.rs`) keeps where it drew each segment
+and the caret positions in it, at the output's scale (C6b). Only the normal strip (no `:`, `/` or `>` line
+open) and only the URL and the message (not the mode, not the pending keys). The copied text is never logged.
+
+| # | From | Event | Guard | To | Effect |
+|---|---|---|---|---|---|
+| T230 | NORMAL or INPUT | left press on the URL or the message, drag, release | no line or picker open | same | the dragged range of that segment (as drawn; a drag that leaves the segment stops at its edge) is highlighted in `SELECTION_BG`/`SELECTION_FG`. A press without a drag selects nothing and drops any selection |
+| T231 | NORMAL or INPUT | double click (presses within `MULTI_CLICK_MS` 400 ms and `MULTI_CLICK_SLOP` 4 px) | on a segment | same | the alphanumeric word (letters, digits, `_`) under the pointer, e.g. `example` or `a_b` in a URL (on punctuation or a space: nothing). A triple click: the whole segment is highlighted and the copy is the **full, unelided** text: the page's URL (without the `[N]` buffer number) or the whole message. A fourth click is a single one again |
+| T232 | NORMAL or INPUT | the release of T230/T231 | the selection is not empty | same | its text goes to the desktop's PRIMARY selection (middle-click pastes it elsewhere); `+` is untouched. The log says `bar-select <url\|message> A..B [full] (N chars)`, never the text |
+| T233 | NORMAL (`y`, `:yank` run from a mapping) or NORMAL/INPUT (Ctrl-C) | the key | a selection on the bar | same | the selection's text goes to `+`, the selection goes, message `Copied to clipboard` (no clipboard: `web: could not reach the system clipboard`). `y` does not ask the page (T54/T183); Ctrl-C does not reach the page. Taken before anything else of the key press, so a sticky message (T148-T150, `:echo`) is copied as it is. Without a bar selection both are as before |
+| T234 | any | Esc in NORMAL; a mode change (INPUT's Esc Esc, `i`, T29); `:`, `/` or a picker opening; a press anywhere but the bar's segments; the selected segment's text changing (a navigation, another buffer, `[N!]` appearing, a new message) | a selection on the bar | same | the selection goes. That Esc does nothing else (no `find-clear`, T7 is the next Esc) |
+| T235 | COMMAND | Enter on `:messages [filter]` | - | PICK or NORMAL | the picker (T58-T68) over the status-bar messages shown this session, newest first, full text (a row is elided only when drawn; the filter matches the whole message). Also those shown beside a picker's filter line (T169). Kept in memory only, at most `MESSAGE_LIST_MAX` (100, config.rs); a message shown again after another is listed again. None yet: stays NORMAL, `web: no messages`. In `:` completion |
+| T236 | PICK | Enter on a `:messages` row | - | NORMAL | the full message goes to `+`, `Copied to clipboard` |
+| T237 | PICK | Ctrl-y | a row is selected; not replaced by a `"p"` mapping on `<C-y>` (T167) nor switched off (`web.map("p", "<C-y>", null)`, T217) | PICK | the row's value goes to `+` and the picker stays open, the message beside the filter line (T169): history, bookmarks: the URL; buffers: the buffer's URL (none: its label); popups: the popup's URL (none: its label); notifications: `title: body` (or the one that is not empty); messages: the full message; the file chooser: the full path. No row: nothing. A row with nothing to copy (`[open N selected]`): `web: nothing to copy` |
+| T238 | any | a mouse press or release on the bar | T230's | - | neither reaches the page, and it is not a click for T29 (no INPUT from it). Other buttons on the bar are as before (nothing) |
+| T239 | - | a `"p"` mapping's `row` on `:messages` | - | - | `{ source: "messages", label, detail, message }` (SCRIPTING.md "web.map") |
+
+Not done (issue #800 "Out of scope"): selecting text in the `:`/`/`/`>` line with the mouse, a bar that wraps
+or scrolls, `:messages` kept across runs.
+
 ## Configuration
 
 Everything a user may want to change lives in **one file, `src/config.rs`**, in the dwm
@@ -444,7 +470,7 @@ in every list (move, Enter runs the row, Esc closes) and a mode of its own").
 | T62 | PICK | Enter (keypad Enter too) | a row matches | NORMAL | the picker closes, then the selected row's action runs (history: `open <url>` in the current page) |
 | T63 | PICK | Enter | no row matches | PICK | nothing: edit the filter or Esc |
 | T64 | PICK | Esc | none | NORMAL | the picker closes; nothing runs |
-| T65 | PICK | Tab, Shift-Tab, Delete, other Ctrl/Alt/Super chords (not Ctrl-d, T158) | none | PICK | nothing (no Tab candidates in a picker) |
+| T65 | PICK | Tab, Shift-Tab, Delete, other Ctrl/Alt/Super chords (not Ctrl-d, T158; not Ctrl-y, T237) | none | PICK | nothing (no Tab candidates in a picker) |
 | T66 | PICK | a mouse press | over the list | NORMAL | the picker closes; the press and its release are not delivered to the page (it was under the list) (the rows are not clickable, keyboard only) |
 | T67 | PICK | a mouse press | elsewhere (the page outside the list, the bar) | NORMAL | the picker closes; the click goes to the page as usual (as T29 for the `:` line) |
 | T68 | PICK | an editable gains focus, or a click opens a popup | none | INPUT | as T29: the picker closes first; a popup's return (T57) is to NORMAL |

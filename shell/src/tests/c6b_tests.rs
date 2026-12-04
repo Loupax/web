@@ -158,6 +158,7 @@ fn view(mode: &str) -> BarView {
         ghost: String::new(),
         flash: false,
         pending: String::new(),
+        bar_sel: None,
     }
 }
 

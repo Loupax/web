@@ -460,6 +460,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "historyFront",
     "historySearch",
     "let",
+    "messages",
     "new",
     "notifications",
     "openExternal",
@@ -733,6 +734,8 @@ pub struct BarView {
     /// C-MAPTIMEOUT-EACH T197: the keys waiting for a mapping in NORMAL, as `web.map` writes them
     /// (drawn at the right end; empty = none).
     pub pending: String,
+    /// C-BARCOPY: the mouse selection on the URL or the message (drawn highlighted), if any.
+    pub bar_sel: Option<crate::barcopy::BarSelView>,
 }
 
 /// The shell's keyboard state (KEYS.md), fed by the compositor.
@@ -843,6 +846,8 @@ pub struct Keys {
     pub map_armed: bool,
     /// C-FLOATWIN: text buffers and floating windows (`float.rs`), shared with the script runtime.
     pub floats: std::rc::Rc<std::cell::RefCell<crate::float::Floats>>,
+    /// C-BARCOPY: the status bar's mouse selection and `:messages` (`barcopy.rs`).
+    pub(crate) barcopy: crate::barcopy::BarCopy,
 }
 
 /// C-SCRIPT-MAP: a key press waiting in `Keys::map_pending`. `live`: the press being handled right
@@ -887,6 +892,7 @@ impl Keys {
             map_deadline: None,
             map_armed: false,
             floats: Default::default(),
+            barcopy: Default::default(),
             line: TextEditBuffer::default(),
             ghost: None,
             cache: CompleteCache::new(state_dir.clone()),
@@ -952,6 +958,10 @@ impl Keys {
             // never sees a keyup without its keydown, nor misses one (no stuck keys).
             return self.forwarded.remove(&code);
         }
+        // C-BARCOPY (T233/T234): Ctrl-C and Esc with a selection on the bar, before anything else.
+        if self.bar_key(key) {
+            return false;
+        }
         // C-SCRIPT-ERRBAR: the user's next key ends the protection of a script's message.
         self.sticky.clear();
         let repeat = !self.down.insert(code);
@@ -963,6 +973,7 @@ impl Keys {
         if forward {
             self.forwarded.insert(code);
         }
+        self.bar_after_event();
         forward
     }
 
@@ -1612,6 +1623,10 @@ impl Keys {
     /// leaving INPUT drops the keys waiting for a mapping (C-INPUTMAP T196: the page never saw them).
     pub fn set_key_mode(&mut self, mode: KeyMode) {
         let was_input = self.key_mode == KeyMode::Input;
+        if mode != self.key_mode {
+            // C-BARCOPY (T234): a mode change drops the bar's selection.
+            self.bar_clear();
+        }
         self.key_mode = mode;
         self.esc = EscState::Idle;
         self.pending_seq = None;
@@ -1735,6 +1750,10 @@ impl Keys {
     /// `:yank` / `y` (C-YANK, T54): asks the current buffer's page for its selection; the answer
     /// (`selection_result`) goes to the clipboard. Whether anything is selected only the page knows.
     fn yank(&mut self) {
+        // C-BARCOPY (T233): a selection on the status bar is copied instead.
+        if self.bar_selected() {
+            return self.bar_copy();
+        }
         let Some(tab) = self.buffers.current_tab() else {
             return self.fail(crate::registers::NOTHING_SELECTED.to_string());
         };
@@ -2330,6 +2349,8 @@ impl Keys {
             ("bufferDescribe", rest) => self.buffer_describe(rest),
             // C-NOTIFLIST (KEYS.md "Notifications").
             ("notifications", rest) => self.notifications(&rest.join(" ")),
+            // C-BARCOPY (KEYS.md T235): this session's status-bar messages.
+            ("messages", rest) => self.messages(&rest.join(" ")),
             // C-POPUPS (KEYS.md "Popups").
             ("popupOpen", rest) => self.popup_open(rest),
             ("popupSearch", rest) => self.popup_search(&rest.join(" ")),
@@ -2401,6 +2422,15 @@ impl Keys {
             .collect()
     }
 
+    /// The bar's URL part: C4, the current buffer's number before the URL; C-BELL, before it, how many
+    /// buffers have unread notifications (none: nothing).
+    pub fn bar_url(&self) -> String {
+        match self.unread_buffers() {
+            0 => format!("[{}] {}", self.buffers.current, self.url),
+            n => format!("[{n}!] [{}] {}", self.buffers.current, self.url),
+        }
+    }
+
     /// What the status bar shows now.
     pub fn bar_view(&self) -> BarView {
         let prompt = match self.vim_mode {
@@ -2427,11 +2457,9 @@ impl Keys {
             mode: if self.float_focused() { "FLOAT" } else { mode_name(self.key_mode) }.to_string(),
             // C4: the current buffer's number before the URL; C-BELL: before it, how many buffers
             // have unread notifications (none: nothing).
-            url: match self.unread_buffers() {
-                0 => format!("[{}] {}", self.buffers.current, self.url),
-                n => format!("[{n}!] [{}] {}", self.buffers.current, self.url),
-            },
+            url: self.bar_url(),
             flash: self.bell.lit,
+            bar_sel: self.bar_sel_view(),
             pending: self.pending_notation(),
             message: match question {
                 Some(q) => q,

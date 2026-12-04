@@ -135,6 +135,7 @@ videos), then single pages. <code>https://</code>, <code>http://</code> and
 <tr><td><code>:new [url]</code> (<code>:bufferNew</code>)</td><td>Open a new buffer and show it (<code>:bufferAlternate</code> goes back). The address is <code>:go</code>'s (same completion, <code>https://</code> assumed). With no address the buffer is empty and the <code>:go </code> prompt opens (with the page you left filled in, selected), so type the address straight away</td></tr>
 <tr><td><code>:bufferAlternate</code></td><td>Show the buffer shown before the current one (it flips between the last two). There is no default key: map one in <code>init.js</code>, e.g. <code>web.map("n", "&lt;C-^&gt;", ":bufferAlternate&lt;CR&gt;")</code></td></tr>
 <tr><td><code>:notifications [filter]</code></td><td>A list of the notifications pages showed this session, newest first: the buffer number and title, then the text and the site (<code>!</code> after the number while unread; <code>(closed)</code> when its buffer is gone). Type to filter, <code>Enter</code> shows that buffer and marks the notification read; for a closed buffer it opens the page again in a new buffer and says so</td></tr>
+<tr><td><code>:messages [filter]</code></td><td>A list of the status bar's messages this session, newest first, in full (the bar cuts long ones with <code>&hellip;</code>). Type to filter, <code>Enter</code> copies the message to the clipboard. Kept in memory only (the last 100)</td></tr>
 <tr><td><code>:openExternal [url]</code></td><td>Open the page (or <code>url</code>, normalised as for <code>:go</code>) in another browser: <code>$BROWSER</code> (first entry that exists), else <code>xdg-open</code>; <code>EXTERNAL_BROWSER</code> in <code>config.rs</code> overrides. Only http, https and file URLs. For sites web cannot show (Webex needs H.264; user, 2026-11-23: &ldquo;Let&rsquo;s do both. Create :openExternal but let&rsquo;s also build chromium&rdquo;)</td></tr>
 <tr><td><code>:refresh</code></td><td>Reload the page</td></tr>
 <tr><td><code>:refresh hard</code></td><td>Reload the page and everything on it, bypassing the cache</td></tr>
@@ -166,6 +167,15 @@ also becomes the desktop's primary selection (what a middle click pastes in
 other programs). Only text crosses over: an image or a file copied on either
 side does not. Middle-click paste inside the page does not work (the engine
 does not do it); dragging files in from the desktop does not either.</p>
+<p>Text on the status bar can be selected with the mouse: drag over the URL or
+the message, double-click a word (letters, digits and underscores), triple-click for
+the whole URL or message, in full even when the bar cut it with
+<code>&hellip;</code>. The selection becomes the primary selection;
+<code>y</code> or <code>Ctrl</code>+<code>c</code> copies it to the clipboard,
+<code>Esc</code> or a click elsewhere drops it. In every list (history,
+bookmarks, buffers, popups, notifications, messages, the file chooser)
+<code>Ctrl</code>+<code>y</code> copies the selected row (its URL, path or
+text) and keeps the list open.</p>
 
 <h2>What is kept between runs</h2>
 <p>Everything lives under the state directory (<code>--state-dir</code>,
