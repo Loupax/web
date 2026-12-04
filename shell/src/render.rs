@@ -12,12 +12,14 @@ use smithay::input::pointer::{CursorImageStatus, CursorImageSurfaceData};
 use smithay::utils::IsAlive;
 use smithay::wayland::compositor::with_states;
 
+use crate::protocol::Command;
 use crate::state::State;
 
 smithay::backend::renderer::element::render_elements! {
     pub ShellElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Bar=MemoryRenderBufferRenderElement<GlesRenderer>,
+    Preview=crate::preview::PreviewElement,
 }
 
 impl State {
@@ -31,6 +33,10 @@ impl State {
         // C-FLICKER: buffers of renders the GPU has finished go back to the page.
         self.held.collect();
         let mut sync = None;
+        // C-FLOATPAGE: the pages a floating window may show (none when no window shows a page).
+        self.sync_previews();
+        let pages = self.float_pages();
+        let mut float_log = Vec::new();
         let damage = {
             let Ok((renderer, mut framebuffer)) = self.backend.bind() else {
                 return;
@@ -74,9 +80,12 @@ impl State {
             if let Some(e) = self.pick_overlay.element(renderer, &self.keys, &self.layout, &mut self.bar) {
                 elements.push(ShellElement::Bar(e));
             }
-            // C-FLOATWIN: the floating windows over the page, topmost first.
-            let floats = self.float_overlays.elements(renderer, &self.keys, &self.layout, &mut self.bar);
-            elements.extend(floats.into_iter().map(ShellElement::Bar));
+            // C-FLOATWIN: the floating windows over the page, topmost first (C-FLOATPAGE: with the pictures
+            // of the pages they show).
+            let floats = self
+                .float_overlays
+                .elements(renderer, &self.keys, &self.layout, &mut self.bar, &pages, &mut float_log);
+            elements.extend(floats);
             let tracker = self.damage_tracker.as_mut().unwrap();
             match smithay::desktop::space::render_output(
                 &self.output,
@@ -104,6 +113,9 @@ impl State {
                 }
             }
         };
+        for line in float_log {
+            self.log(&line);
+        }
         if let Some(line) = probe_line {
             self.log(&line);
         }
@@ -125,7 +137,7 @@ impl State {
         // C-FLICKER: the page's dmabufs this render read stay ours until the GPU is done with it
         // (`sync.rs`): a new commit then does not release a buffer the GPU still samples.
         if let (Some(sync), true) = (sync, self.buffer_sync) {
-            let buffers = self.drawn_dmabufs();
+            let buffers = self.drawn_dmabufs(&self.previewed_hidden());
             self.held.push(sync, buffers);
             self.poll_held();
         }
@@ -152,13 +164,95 @@ impl State {
         if let CursorImageStatus::Surface(surface) = &self.cursor {
             send_frames_surface_tree(surface, &output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
         }
+        // C-FLOATPAGE: a page previewed but not mapped draws on too.
+        for s in self.previewed_hidden() {
+            send_frames_surface_tree(&s, &output, time, Some(Duration::ZERO), |_, _| Some(output.clone()));
+        }
     }
 }
 
 impl State {
+    /// C-FLOATPAGE: the pages the floating windows show: per page buffer its tab and root surface when it has
+    /// a committed buffer, and the buffers' state (the current one's URL and title as `Keys` has them).
+    fn float_pages(&self) -> crate::float::Pages {
+        let shown = self.keys.floats.borrow().shown_pages();
+        let mut pages = crate::float::Pages {
+            surfaces: Default::default(),
+            infos: Vec::new(),
+        };
+        if shown.is_empty() {
+            return pages;
+        }
+        pages.infos = crate::buffers::infos(&self.keys.buffers);
+        if let Some(b) = pages.infos.iter_mut().find(|b| b.current) {
+            b.url = self.keys.url.clone();
+            b.title = self.keys.title.clone();
+        }
+        for n in shown {
+            let Some(tab) = self.keys.buffers.get(n).and_then(|b| b.tab) else {
+                continue;
+            };
+            let Some((_, w)) = self.pages.iter().find(|(t, _)| *t == tab) else {
+                continue;
+            };
+            if crate::state::has_buffer(w) {
+                if let Some(t) = w.toplevel() {
+                    pages.surfaces.insert(n, (tab, t.wl_surface().clone()));
+                }
+            }
+        }
+        pages
+    }
+
+    /// C-FLOATPAGE: asks the host to keep drawing exactly the pages some floating window shows (`set-visible`;
+    /// PROTOCOL.md): a page the host hides commits a blank frame (live, CEF 156), and one hidden at once
+    /// after `new-tab` may never have drawn. Called before every render.
+    fn sync_previews(&mut self) {
+        let want: std::collections::BTreeSet<u64> = self
+            .keys
+            .floats
+            .borrow()
+            .shown_pages()
+            .into_iter()
+            .filter_map(|n| self.keys.buffers.get(n).and_then(|b| b.tab))
+            .filter(|t| self.pages.iter().any(|(p, _)| p == t))
+            .collect();
+        if want == self.preview_tabs {
+            return;
+        }
+        let gone: Vec<u64> = self
+            .preview_tabs
+            .difference(&want)
+            .copied()
+            // A killed buffer's page is being closed (`close-tab`): nothing to hide.
+            .filter(|t| self.keys.buffers.list.iter().any(|b| b.tab == Some(*t)))
+            .collect();
+        let new: Vec<u64> = want.difference(&self.preview_tabs).copied().collect();
+        for tab in gone {
+            self.send(Command::SetVisible { tab, visible: false });
+        }
+        for tab in new {
+            self.send(Command::SetVisible { tab, visible: true });
+        }
+        self.preview_tabs = want;
+    }
+
+    /// C-FLOATPAGE: the previewed pages' root surfaces that are not mapped (not the current page): they get
+    /// frame callbacks (the host keeps them drawing) and their buffers are held as the mapped ones' are.
+    fn previewed_hidden(&self) -> Vec<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface> {
+        self.pages
+            .iter()
+            .filter(|(t, w)| self.preview_tabs.contains(t) && self.page.as_ref() != Some(w))
+            .filter_map(|(_, w)| w.toplevel().map(|t| t.wl_surface().clone()))
+            .collect()
+    }
+
     /// C-FLICKER: the dmabuf-backed buffers of every surface drawn (the page's window trees,
-    /// popups included, and a cursor surface).
-    fn drawn_dmabufs(&self) -> Vec<smithay::backend::renderer::utils::Buffer> {
+    /// popups included, and a cursor surface; C-FLOATPAGE: and the `previewed` pages not mapped).
+    fn drawn_dmabufs(
+        &self,
+        previewed: &[smithay::reexports::wayland_server::protocol::wl_surface::WlSurface],
+    ) -> Vec<smithay::backend::renderer::utils::Buffer> {
         use smithay::backend::renderer::utils::RendererSurfaceStateUserData;
         use smithay::wayland::compositor::{with_surface_tree_downward, TraversalAction};
         let mut out = Vec::new();
@@ -189,6 +283,9 @@ impl State {
         }
         if let CursorImageStatus::Surface(surface) = &self.cursor {
             visit(surface);
+        }
+        for s in previewed {
+            visit(s);
         }
         out
     }

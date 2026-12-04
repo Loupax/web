@@ -516,7 +516,8 @@ Neovim's model (`nvim_create_buf` + `nvim_open_win`): a **text buffer** holds li
 prompt editor); a **floating window** shows a buffer in a rectangle over the page. Several windows may be open
 at once, and several may show one buffer. This is what a Telescope-style finder (a prompt window over a
 results window), a which-key popup or any other small UI is built from. The built-in pickers and `:help` do not
-use it yet (C-PICK-MIGRATE); a page buffer cannot be shown in a window yet (C-FLOATPAGE).
+use it yet (C-PICK-MIGRATE). A window can also show a page buffer, as a scaled picture of its page (below,
+"Page buffers in a floating window").
 
 ```js
 // :Find: a prompt under a list; typing filters, Ctrl-n/Ctrl-p move, Enter shows the buffer.
@@ -567,8 +568,9 @@ The handle it returns (frozen):
 
 #### `web.win.open(buf, opts?)`
 
-Opens a floating window showing text buffer `buf` (a handle from `web.buffers.create`; anything else, a page
-buffer's number too, throws `TypeError`). It is drawn over the page area, above the page and its dialogs,
+Opens a floating window showing `buf`: a text buffer (a handle from `web.buffers.create`) or a page buffer's
+number (`number` in `web.buffers.list()`; "Page buffers in a floating window" below). Anything else, a closed
+buffer or a number no page buffer has throws `TypeError`. It is drawn over the page area, above the page and its dialogs,
 below the picker and the status bar, in the status bar's font at the shell window's scale. `opts` (all
 optional):
 
@@ -582,12 +584,46 @@ optional):
 | `enter` | give it the keyboard now. Default: `focusable`. `enter: true` on a window that is not focusable is a `TypeError` |
 | `onClose()` | called once when it closes: Esc, `:q`, `win.close()`, its buffer's `close()`, a click outside. A window closed from inside a call runs its `onClose` after that call returned |
 | `onOutsideClick()` | called for a click on the page outside every floating window while this one has the keyboard. Without it such a click closes the window. The click reaches the page either way |
+| `preview` | how a page buffer is drawn in it: `{ fit, scale }` (below). Default `{ fit: "crop", scale: 0.5 }` |
 
-The handle (frozen): `id`, `setBuffer(buf)` (show another text buffer), `update(opts)` (any of `x`, `y`,
-`width`, `height`, `title`, `border`, `zIndex`, `focusable`; the rest stays), `focus()` (`TypeError` when it
+The handle (frozen): `id`, `setBuffer(buf)` (show another buffer, text or page, as `web.win.open` takes it),
+`update(opts)` (any of `x`, `y`, `width`, `height`, `title`, `border`, `zIndex`, `focusable`, `preview`;
+the rest stays, and in `preview` only `fit` or `scale` if only one is given), `focus()` (`TypeError` when it
 is not focusable), `blur()` (the keyboard goes to the window focused before it, or to the page), `close()`
 (nothing the second time). `setBuffer`, `update` and `focus` on a closed window throw `TypeError`.
 At most `FLOAT_MAX_WINDOWS` (64) windows and `FLOAT_MAX_BUFFERS` (256) buffers exist at once (`RangeError`).
+
+#### Page buffers in a floating window (2026-12-04, user; C-FLOATPAGE)
+
+`web.win.open(n)` / `win.setBuffer(n)` with a page buffer's number shows a **picture** of that page: the
+compositor draws the page's last frame again, scaled and cut to the window (no reflow, no second copy of the
+page, nothing read back). A Telescope-style finder can show the hovered buffer beside its list and switch
+the same window to a text buffer when a bookmark or history entry is hovered:
+
+```js
+const pv = web.win.open(web.buffers.list()[0].number,
+  { x: 0.5, y: 0.1, width: 0.45, height: 0.8, focusable: false, enter: false, preview: { fit: "contain" } });
+// on hover: pv.setBuffer(item.number) for an open buffer, pv.setBuffer(textBuf) for anything else
+```
+
+- **Read-only.** No key or click reaches the page shown (KEYS.md T210): a focused window showing a page has
+  no `onKey` and no editor (Esc closes it, `:` opens the line, the rest is dropped). It does not scroll:
+  the picture is the page's viewport as it is.
+- **The current buffer** can be shown too: the page is drawn full size behind and scaled in the window.
+- **`preview`** (`web.win.open` and `update` options): `fit` `"crop"` (default): the page at `scale` times
+  its size on screen (default `0.5`, `config.rs` `PREVIEW_SCALE`), from the window's top-left corner, what
+  does not fit cut; `"contain"`: the whole page as large as fits, centred (aspect ratio kept; `scale` is not
+  used). `scale` is a number above 0 and at most 4 (`PREVIEW_MAX_SCALE`). Anything else (another `fit`, a
+  `scale` of 0, a `preview` that is not an object) throws `TypeError`. A text buffer's window keeps its
+  `preview` for when it shows a page.
+- **No picture.** A page that has not drawn yet, is loading its first page, has crashed, or (with another
+  engine host) was discarded in the background shows a placeholder the shell draws: its number and title,
+  its URL and why (`[loading]`, `[crashed (:refresh reloads it)]`, `[no picture yet]`). A page buffer killed
+  while shown: the window stays and says `[buffer N is closed]`; showing that number again throws.
+- **Background pages.** The engine host stops drawing a page that is not shown; while a window shows one,
+  the shell asks the host to keep it drawing (PROTOCOL.md `set-visible`), and lets it rest again when no
+  window shows it. A background page shown in a window therefore runs as a shown page does (animations,
+  timers at full rate) for as long as it is shown.
 
 #### The keyboard (KEYS.md "Floating windows", T200-T207)
 

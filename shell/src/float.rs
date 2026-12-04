@@ -17,6 +17,11 @@
 //! - The shell side (`impl Keys`): the key dispatch, `:q`, clicks, and the drawing (`Overlays`, as the
 //!   picker's `Overlay`, one memory buffer per window).
 //!
+//! C-FLOATPAGE: a window may show a **page buffer** instead (`Content::Page`, its number from
+//! `web.buffers.list()`): a read-only picture of the page, scaled and cut as its `Preview` says
+//! (`preview.rs` draws it). Nothing typed or clicked reaches that page; a page with no picture gets a
+//! placeholder (`placeholder`).
+//!
 //! Re-entrancy: a callback is never called while the model is borrowed, and a window closed from inside a
 //! call (`win.close()`, `buf.close()`) only queues its id in `Floats::closed`; its `onClose` runs after that
 //! call returned (`Keys::float_sync`).
@@ -37,10 +42,11 @@ use tiny_skia::{Pixmap, PixmapPaint};
 
 use crate::config::{
     FLOAT_BORDER_FOCUSED, FLOAT_MAX_BUFFERS, FLOAT_MAX_LINES, FLOAT_MAX_WINDOWS, GHOST_FG, PICKER_BG, PICKER_ROW_H, PICKER_SEL_BG,
-    STATUS_BAR_FG, STATUS_BAR_MODE_FG, STATUS_BAR_PAD_X,
+    PREVIEW_MAX_SCALE, STATUS_BAR_FG, STATUS_BAR_MODE_FG, STATUS_BAR_PAD_X,
 };
 use crate::keys::{is_modifier_sym, KeyInput, KeyMode, Keys, TextEditBuffer, VimMode};
 use crate::layout::Layout;
+use crate::preview::{Fit, Preview};
 use crate::statusbar::Painter;
 
 // ---------- the model ----------
@@ -116,6 +122,20 @@ impl Default for Geom {
     }
 }
 
+/// What a window shows: a text buffer (`web.buffers.create`'s id) or, C-FLOATPAGE, a page buffer (its
+/// number, `:ls`'s).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Content {
+    Text(u64),
+    Page(u32),
+}
+
+impl From<u64> for Content {
+    fn from(id: u64) -> Content {
+        Content::Text(id)
+    }
+}
+
 /// `web.win.open`'s options (the callbacks are the script side's).
 #[derive(Debug, Clone, PartialEq)]
 pub struct WinOpts {
@@ -126,6 +146,8 @@ pub struct WinOpts {
     pub focusable: bool,
     /// Focus it now (default: when focusable).
     pub enter: bool,
+    /// C-FLOATPAGE: how a page buffer is drawn in it.
+    pub preview: Preview,
 }
 
 impl Default for WinOpts {
@@ -137,6 +159,7 @@ impl Default for WinOpts {
             z: 0,
             focusable: true,
             enter: true,
+            preview: Preview::default(),
         }
     }
 }
@@ -152,13 +175,18 @@ pub struct WinUpdate {
     pub border: Option<bool>,
     pub z: Option<i32>,
     pub focusable: Option<bool>,
+    /// C-FLOATPAGE: `preview.fit` and `preview.scale`.
+    pub fit: Option<Fit>,
+    pub scale: Option<f64>,
 }
 
 /// A floating window: a buffer shown in a rectangle over the page.
 #[derive(Debug, Clone)]
 pub struct FloatWin {
     pub id: u64,
-    pub buf: u64,
+    pub content: Content,
+    /// C-FLOATPAGE: how a page buffer is drawn.
+    pub preview: Preview,
     pub geom: Geom,
     pub title: String,
     pub border: bool,
@@ -187,6 +215,20 @@ pub struct Floats {
     focus: Vec<u64>,
     /// Windows closed whose `onClose` has not run yet (`Keys::float_sync`).
     pub closed: Vec<u64>,
+    /// C-FLOATPAGE: the page buffers' numbers as scripts see them (`web.buffers.list()`), set before every
+    /// call into JS (`Keys::script_sync`): what `web.win.open(n)` accepts.
+    pub pages: Vec<u32>,
+}
+
+impl FloatWin {
+    /// The text buffer it shows (None: a page buffer).
+    #[cfg(test)]
+    pub fn text_buf(&self) -> Option<u64> {
+        match self.content {
+            Content::Text(b) => Some(b),
+            Content::Page(_) => None,
+        }
+    }
 }
 
 impl Floats {
@@ -224,18 +266,27 @@ impl Floats {
         if self.bufs.remove(&id).is_none() {
             return false;
         }
-        let showing: Vec<u64> = self.wins.iter().filter(|w| w.buf == id).map(|w| w.id).collect();
+        let showing: Vec<u64> = self.wins.iter().filter(|w| w.content == Content::Text(id)).map(|w| w.id).collect();
         for w in showing {
             self.close_win(w);
         }
         true
     }
 
-    /// Opens a window on buffer `buf`; focused at once when `enter` and `focusable`.
-    pub fn open_win(&mut self, buf: u64, opts: WinOpts, script: bool) -> Result<u64, String> {
-        if !self.bufs.contains_key(&buf) {
-            return Err(format!("text buffer {buf} is closed"));
+    /// Whether `c` can be shown now: an open text buffer, or a page buffer scripts know.
+    fn check(&self, c: Content) -> Result<(), String> {
+        match c {
+            Content::Text(b) if !self.bufs.contains_key(&b) => Err(format!("text buffer {b} is closed")),
+            Content::Page(n) if !self.pages.contains(&n) => Err(format!("no page buffer {n}")),
+            _ => Ok(()),
         }
+    }
+
+    /// Opens a window on `content` (a text buffer's id, or a page buffer); focused at once when `enter` and
+    /// `focusable`.
+    pub fn open_win(&mut self, content: impl Into<Content>, opts: WinOpts, script: bool) -> Result<u64, String> {
+        let content = content.into();
+        self.check(content)?;
         if self.wins.len() >= FLOAT_MAX_WINDOWS {
             return Err(format!("at most FLOAT_MAX_WINDOWS ({FLOAT_MAX_WINDOWS}) floating windows"));
         }
@@ -244,7 +295,8 @@ impl Floats {
         let id = self.next_win;
         self.wins.push(FloatWin {
             id,
-            buf,
+            content,
+            preview: opts.preview,
             geom: opts.geom,
             title: one_row(&opts.title),
             border: opts.border,
@@ -271,13 +323,12 @@ impl Floats {
             .ok_or_else(|| format!("floating window {id} is closed"))
     }
 
-    /// `win.setBuffer`: the window shows `buf` from its first line.
-    pub fn set_win_buf(&mut self, win: u64, buf: u64) -> Result<(), String> {
-        if !self.bufs.contains_key(&buf) {
-            return Err(format!("text buffer {buf} is closed"));
-        }
+    /// `win.setBuffer`: the window shows `content` (a text buffer from its first line).
+    pub fn set_win_buf(&mut self, win: u64, content: impl Into<Content>) -> Result<(), String> {
+        let content = content.into();
+        self.check(content)?;
         let w = self.win_mut(win)?;
-        w.buf = buf;
+        w.content = content;
         w.top = 0;
         Ok(())
     }
@@ -295,6 +346,8 @@ impl Floats {
         }
         w.border = u.border.unwrap_or(w.border);
         w.z = u.z.unwrap_or(w.z);
+        w.preview.fit = u.fit.unwrap_or(w.preview.fit);
+        w.preview.scale = u.scale.unwrap_or(w.preview.scale);
         if let Some(f) = u.focusable {
             w.focusable = f;
             if !f {
@@ -353,6 +406,21 @@ impl Floats {
         v.into_iter().map(|(_, _, id)| id).collect()
     }
 
+    /// C-FLOATPAGE: the page buffers some window shows.
+    pub fn shown_pages(&self) -> Vec<u32> {
+        let mut v: Vec<u32> = self
+            .wins
+            .iter()
+            .filter_map(|w| match w.content {
+                Content::Page(n) => Some(n),
+                Content::Text(_) => None,
+            })
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
     /// Window `id`'s rectangle in this layout (None: closed, or nothing of it is on the page).
     pub fn rect(&self, layout: &Layout, id: u64) -> Option<Rectangle<i32, Logical>> {
         win_rect(layout, self.win(id)?.geom)
@@ -366,14 +434,42 @@ impl Floats {
             .find(|&id| self.rect(layout, id).is_some_and(|r| r.to_f64().contains(p)))
     }
 
-    /// What window `id` shows in this layout, and where. Keeps the selected line visible (unless the
-    /// buffer's scroll is pinned), moving the first line shown as little as possible.
+    /// What window `id` shows in this layout, and where (a page buffer: as if it had a picture).
+    #[cfg(test)]
     pub fn view(&mut self, layout: &Layout, id: u64) -> Option<(Rectangle<i32, Logical>, WinView)> {
+        self.view_with(layout, id, &|_| None)
+    }
+
+    /// What window `id` shows in this layout, and where. Keeps the selected line visible (unless the
+    /// buffer's scroll is pinned), moving the first line shown as little as possible. A page buffer:
+    /// `look(n)` is its placeholder's lines, None when its picture is drawn.
+    pub fn view_with(
+        &mut self,
+        layout: &Layout,
+        id: u64,
+        look: &dyn Fn(u32) -> Option<Vec<Line>>,
+    ) -> Option<(Rectangle<i32, Logical>, WinView)> {
         let focused = self.focused() == Some(id);
         let i = self.wins.iter().position(|w| w.id == id)?;
         let rect = win_rect(layout, self.wins[i].geom)?;
         let w = &self.wins[i];
-        let b = self.bufs.get(&w.buf)?;
+        let buf = match w.content {
+            Content::Text(b) => b,
+            Content::Page(n) => {
+                let rows = look(n).unwrap_or_default();
+                let view = WinView {
+                    title: w.title.clone(),
+                    border: w.border,
+                    focused,
+                    prompt: None,
+                    rows: rows.into_iter().map(|l| (l, false)).collect(),
+                    top: 0,
+                    page: Some(n),
+                };
+                return Some((rect, view));
+            }
+        };
+        let b = self.bufs.get(&buf)?;
         let room = line_rows(rect.size.h, !w.title.is_empty(), b.editable, w.border);
         let n = b.lines.len();
         let top = match b.scroll {
@@ -401,6 +497,7 @@ impl Floats {
             prompt: b.editable.then(|| (b.prompt.clone(), b.edit.text.clone(), b.edit.cursor)),
             rows,
             top,
+            page: None,
         };
         self.wins[i].top = top;
         Some((rect, view))
@@ -444,6 +541,46 @@ pub struct WinView {
     pub rows: Vec<(Line, bool)>,
     /// The buffer line the first row is.
     pub top: usize,
+    /// C-FLOATPAGE: the page buffer shown (`rows` is then its placeholder, empty when its picture is drawn).
+    pub page: Option<u32>,
+}
+
+/// C-FLOATPAGE: what a window showing page buffer `num` paints itself, None when the page's picture is drawn
+/// instead. `buf` is the buffer (None: closed); `picture` whether its page has a committed surface. A
+/// crashed page shows its placeholder even with an old picture.
+pub fn placeholder(num: u32, buf: Option<&crate::buffers::BufferInfo>, picture: bool) -> Option<Vec<Line>> {
+    let Some(b) = buf else {
+        return Some(vec![plain(&format!("[buffer {num} is closed]"))]);
+    };
+    if picture && !b.crashed {
+        return None;
+    }
+    let status = if b.crashed {
+        "crashed (:refresh reloads it)"
+    } else if b.loading {
+        "loading"
+    } else {
+        "no picture yet"
+    };
+    let name = if !b.title.is_empty() {
+        b.title.clone()
+    } else if !b.url.is_empty() {
+        b.url.clone()
+    } else {
+        "[No Name]".to_string()
+    };
+    let dim = |t: String| {
+        vec![Span {
+            text: one_row(&t),
+            fg: Some(GHOST_FG),
+            bg: None,
+        }]
+    };
+    Some(vec![
+        plain(&format!("{num} {name}")),
+        dim(b.url.clone()),
+        dim(format!("[{status}]")),
+    ])
 }
 
 // ---------- geometry (logical px; drawn at the window's scale as the picker is) ----------
@@ -567,7 +704,17 @@ impl Keys {
             return;
         }
         let Some(win) = self.floats.borrow().focused() else { return };
-        let Some(buf) = self.floats.borrow().win(win).map(|w| w.buf) else {
+        let Some(content) = self.floats.borrow().win(win).map(|w| w.content) else {
+            return;
+        };
+        // C-FLOATPAGE: a page buffer's window has no onKey and no editor: Esc and `:` only; nothing typed
+        // reaches that page.
+        let Content::Text(buf) = content else {
+            if plain_esc(key) {
+                self.close_float(win);
+            } else if !key.ctrl && !key.alt && !key.logo && key.ch == Some(':') {
+                self.open_line_with("");
+            }
             return;
         };
         if let Some(notation) = key_notation(key) {
@@ -938,13 +1085,21 @@ fn with_buf<T>(ctx: &Ctx<'_>, floats: &Shared, id: u64, what: &str, f: impl FnOn
     }
 }
 
-/// The text buffer a `web.win` argument names: a handle from `web.buffers.create` (an object with its `id`).
-fn buf_arg(ctx: &Ctx<'_>, floats: &Shared, v: &Value<'_>, what: &str) -> rquickjs::Result<u64> {
-    if v.is_number() {
-        return Err(type_error(
-            ctx,
-            &format!("{what}: page buffers are not shown in floating windows yet; pass a text buffer from web.buffers.create()"),
-        ));
+/// What a `web.win` argument names: a text buffer's handle from `web.buffers.create` (an object with its
+/// `id`), or C-FLOATPAGE a page buffer's number (`web.buffers.list()`'s `number`).
+fn buf_arg(ctx: &Ctx<'_>, floats: &Shared, v: &Value<'_>, what: &str) -> rquickjs::Result<Content> {
+    if let Some(n) = v.as_number() {
+        let Some(num) = Some(n).filter(|n| n.fract() == 0.0 && *n >= 1.0 && *n <= u32::MAX as f64) else {
+            return Err(type_error(
+                ctx,
+                &format!("{what}: a page buffer number is an integer from 1 (web.buffers.list()), not {n}"),
+            ));
+        };
+        let num = num as u32;
+        if !floats.borrow().pages.contains(&num) {
+            return Err(type_error(ctx, &format!("{what}: no page buffer {num}")));
+        }
+        return Ok(Content::Page(num));
     }
     let id = v
         .as_object()
@@ -952,11 +1107,57 @@ fn buf_arg(ctx: &Ctx<'_>, floats: &Shared, v: &Value<'_>, what: &str) -> rquickj
         .transpose()?
         .and_then(|id| id.as_number())
         .filter(|n| n.fract() == 0.0 && *n >= 1.0)
-        .ok_or_else(|| type_error(ctx, &format!("{what}: not a text buffer (pass one from web.buffers.create())")))? as u64;
+        .ok_or_else(|| {
+            type_error(
+                ctx,
+                &format!("{what}: not a buffer (pass a text buffer from web.buffers.create() or a page buffer's number)"),
+            )
+        })? as u64;
     if floats.borrow().buf(id).is_none() {
         return Err(type_error(ctx, &format!("{what}: text buffer {id} is closed")));
     }
-    Ok(id)
+    Ok(Content::Text(id))
+}
+
+/// C-FLOATPAGE: the `preview` option, `{ fit?, scale? }`: `fit` `"crop"` or `"contain"`, `scale` a number
+/// above 0 and at most `PREVIEW_MAX_SCALE`.
+fn opt_preview(ctx: &Ctx<'_>, o: &Object<'_>, what: &str) -> rquickjs::Result<(Option<Fit>, Option<f64>)> {
+    let v = prop(o, "preview")?;
+    if v.is_undefined() {
+        return Ok((None, None));
+    }
+    let Some(p) = v.as_object().filter(|_| !v.is_array() && !v.is_function()) else {
+        return Err(type_error(
+            ctx,
+            &format!("{what}: preview must be an object {{ fit?, scale? }}, not {}", v.type_name()),
+        ));
+    };
+    let fit = match opt_string(ctx, p, "fit", &format!("{what}: preview"))?.as_deref() {
+        None => None,
+        Some("crop") => Some(Fit::Crop),
+        Some("contain") => Some(Fit::Contain),
+        Some(other) => {
+            return Err(type_error(
+                ctx,
+                &format!("{what}: preview.fit must be \"crop\" or \"contain\", not {other:?}"),
+            ))
+        }
+    };
+    let s = prop(p, "scale")?;
+    let scale = if s.is_undefined() {
+        None
+    } else {
+        match s.as_number().filter(|n| *n > 0.0 && *n <= PREVIEW_MAX_SCALE) {
+            Some(n) => Some(n),
+            None => {
+                return Err(type_error(
+                    ctx,
+                    &format!("{what}: preview.scale must be a number above 0 and at most {PREVIEW_MAX_SCALE}"),
+                ))
+            }
+        }
+    };
+    Ok((fit, scale))
 }
 
 /// `web.buffers.create` on the `web.buffers` object (before it is frozen).
@@ -1091,7 +1292,10 @@ fn freeze<'js>(ctx: &Ctx<'js>, o: &Object<'js>) -> rquickjs::Result<()> {
 
 /// The geometry and look options shared by `web.win.open` and `win.update`.
 fn win_update(ctx: &Ctx<'_>, o: &Object<'_>, what: &str) -> rquickjs::Result<WinUpdate> {
+    let (fit, scale) = opt_preview(ctx, o, what)?;
     Ok(WinUpdate {
+        fit,
+        scale,
         x: opt_ratio(ctx, o, "x", what)?,
         y: opt_ratio(ctx, o, "y", what)?,
         w: opt_ratio(ctx, o, "width", what)?,
@@ -1129,6 +1333,8 @@ pub fn install_win<'js>(ctx: &Ctx<'js>, web: &Object<'js>, floats: &Shared, cbs:
                     wo.border = u.border.unwrap_or(true);
                     wo.z = u.z.unwrap_or(0);
                     wo.focusable = u.focusable.unwrap_or(true);
+                    wo.preview.fit = u.fit.unwrap_or(wo.preview.fit);
+                    wo.preview.scale = u.scale.unwrap_or(wo.preview.scale);
                     enter = opt_bool(&ctx, o, "enter", WHAT)?;
                     wcb.on_close = opt_func(&ctx, o, "onClose", WHAT)?;
                     wcb.on_outside = opt_func(&ctx, o, "onOutsideClick", WHAT)?;
@@ -1304,10 +1510,21 @@ pub fn paint(painter: &mut Painter, view: &WinView, w: u32, h: u32, scale: f32) 
 struct Overlay {
     buffer: MemoryRenderBuffer,
     drawn: Option<(WinView, u32, u32, u32)>,
+    /// C-FLOATPAGE: the ids of its page picture's elements.
+    ids: crate::preview::Ids,
+    /// C-FLOATPAGE: what it showed of a page, as last logged.
+    logged: String,
+}
+
+/// C-FLOATPAGE: the pages a window may show this frame: per page buffer number its tab and its page's root
+/// surface (only pages with a committed buffer), and every buffer's state for the placeholders.
+pub struct Pages {
+    pub surfaces: HashMap<u32, (u64, smithay::reexports::wayland_server::protocol::wl_surface::WlSurface)>,
+    pub infos: Vec<crate::buffers::BufferInfo>,
 }
 
 /// The floating windows as the compositor draws them: a memory buffer per window, repainted when its view,
-/// size or scale changes (as the picker's `Overlay`).
+/// size or scale changes (as the picker's `Overlay`), and C-FLOATPAGE a page's picture over it.
 #[derive(Default)]
 pub struct Overlays {
     map: HashMap<u64, Overlay>,
@@ -1319,27 +1536,60 @@ impl Overlays {
     }
 
     /// The render elements of every open window, topmost first, each painted at the framebuffer's resolution
-    /// and drawn 1:1 into its logical rectangle.
+    /// and drawn 1:1 into its logical rectangle; a window showing a page with a picture has that picture's
+    /// elements right above its own. `log` gets a line when what a window shows of a page changes.
     pub fn elements(
         &mut self,
         renderer: &mut GlesRenderer,
         keys: &Keys,
         layout: &Layout,
         bar: &mut crate::statusbar::Bar,
-    ) -> Vec<MemoryRenderBufferRenderElement<GlesRenderer>> {
+        pages: &Pages,
+        log: &mut Vec<String>,
+    ) -> Vec<crate::render::ShellElement> {
+        use crate::render::ShellElement;
         let mut floats = keys.floats.borrow_mut();
         let order = floats.stacking();
         self.map.retain(|id, _| order.contains(id));
         let mut out = Vec::new();
+        let look = |n: u32| placeholder(n, pages.infos.iter().find(|b| b.number == n), pages.surfaces.contains_key(&n));
         for id in order.into_iter().rev() {
-            let Some((rect, view)) = floats.view(layout, id) else { continue };
+            let Some((rect, view)) = floats.view_with(layout, id, &look) else {
+                continue;
+            };
+            let preview = floats.win(id).map(|w| w.preview).unwrap_or_default();
             let (loc, px) = crate::picker::to_physical(rect, layout.scale);
             let (w, h) = (px.w as u32, px.h as u32);
             let s120 = (layout.scale * 120.0).round() as u32;
             let o = self.map.entry(id).or_insert_with(|| Overlay {
                 buffer: MemoryRenderBuffer::new(Fourcc::Abgr8888, (1, 1), 1, Transform::Normal, None),
                 drawn: None,
+                ids: Default::default(),
+                logged: String::new(),
             });
+            // C-FLOATPAGE: the page's picture, cut to the window's interior, above the window's own pixels.
+            if let Some(n) = view.page {
+                let shown = match (view.rows.is_empty(), pages.surfaces.get(&n)) {
+                    (true, Some((tab, surface))) => {
+                        let inner = crate::preview::interior(loc, px, layout.scale, view.border, !view.title.is_empty());
+                        let els = inner
+                            .map(|inner| crate::preview::elements(renderer, &mut o.ids, *tab, surface, inner, layout.scale, preview))
+                            .unwrap_or_default();
+                        let what = format!("picture of tab {tab} ({} surfaces, {:?})", els.len(), preview);
+                        out.extend(els.into_iter().map(ShellElement::Preview));
+                        what
+                    }
+                    _ => {
+                        let text: Vec<String> = view.rows.iter().map(|(l, _)| l.iter().map(|s| s.text.as_str()).collect()).collect();
+                        format!("placeholder {:?}", text.join(" | "))
+                    }
+                };
+                let line = format!("float {id}: page buffer {n}: {shown}");
+                if line != o.logged {
+                    log.push(line.clone());
+                    o.logged = line;
+                }
+            }
             if !o
                 .drawn
                 .as_ref()
@@ -1368,7 +1618,7 @@ impl Overlays {
                 Some(rect.size),
                 Kind::Unspecified,
             ) {
-                Ok(e) => out.push(e),
+                Ok(e) => out.push(ShellElement::Bar(e)),
                 Err(e) => eprintln!("[web] floating window {id}: {e:?}"),
             }
         }

@@ -155,6 +155,9 @@ struct Pages {
     pages: BTreeMap<TabId, Page>,
     /// The page shown (the first page at start, then the latest `show-tab`).
     shown: Option<TabId>,
+    /// C-FLOATPAGE: pages kept visible by `set-visible` (the shell previews them); never hidden by
+    /// `show-tab` or a new page's `HideTask`.
+    kept: std::collections::BTreeSet<TabId>,
     /// `quit` was asked: the host exits when the last page has closed.
     quitting: bool,
     /// C-CLOSE-POLITE: `close-all` was asked: the host quits once the last page has closed. Not
@@ -277,7 +280,11 @@ wrap_task! {
     impl Task {
         fn execute(&self) {
             let id = self.id;
-            let view = with_pages(|ps| (ps.shown != Some(id)).then(|| ps.pages.get(&id).and_then(|p| p.view.clone())).flatten());
+            let view = with_pages(|ps| {
+                (ps.shown != Some(id) && !ps.kept.contains(&id))
+                    .then(|| ps.pages.get(&id).and_then(|p| p.view.clone()))
+                    .flatten()
+            });
             if let Some(v) = view {
                 v.set_visible(0);
                 log!("tab {id} is hidden until show-tab");
@@ -286,20 +293,26 @@ wrap_task! {
     }
 }
 
-/// `show-tab`: page `id` visible and focused, every other page hidden.
+/// `show-tab`: page `id` visible and focused, every other page hidden (C-FLOATPAGE: but the
+/// ones kept visible by `set-visible`).
 fn show_tab(id: TabId) -> Result<(), String> {
-    let views = with_pages(|ps| {
+    let (views, kept) = with_pages(|ps| {
         if !ps.pages.contains_key(&id) {
             return None;
         }
         ps.shown = Some(id);
-        Some(ps.pages.values().map(|p| (p.id, p.view.clone())).collect::<Vec<_>>())
+        Some((
+            ps.pages.values().map(|p| (p.id, p.view.clone())).collect::<Vec<_>>(),
+            ps.kept.clone(),
+        ))
     })
     .ok_or_else(|| format!("show-tab: no tab {id}"))?;
+    let mut hidden = 0;
     for (pid, v) in &views {
-        if *pid != id {
+        if *pid != id && !kept.contains(pid) {
             if let Some(v) = v {
                 v.set_visible(0);
+                hidden += 1;
             }
         }
     }
@@ -307,7 +320,27 @@ fn show_tab(id: TabId) -> Result<(), String> {
         v.set_visible(1);
         v.request_focus();
     }
-    log!("tab {id} shown, {} hidden", views.len() - 1);
+    log!("tab {id} shown, {hidden} hidden");
+    Ok(())
+}
+
+/// C-FLOATPAGE `set-visible`: page `id` drawn (`visible`) though it is not the shown page, or
+/// hidden again. The shown page itself is never hidden by it (only remembered as not kept).
+fn set_visible(id: TabId, visible: bool) -> Result<(), String> {
+    let (view, shown) = with_pages(|ps| {
+        let view = ps.pages.get(&id).map(|p| p.view.clone())?;
+        if visible {
+            ps.kept.insert(id);
+        } else {
+            ps.kept.remove(&id);
+        }
+        Some((view, ps.shown == Some(id)))
+    })
+    .ok_or_else(|| format!("set-visible: no tab {id}"))?;
+    if let Some(v) = view.filter(|_| !shown) {
+        v.set_visible(visible as i32);
+    }
+    log!("tab {id} kept {}", if visible { "visible" } else { "hidden" });
     Ok(())
 }
 
@@ -871,6 +904,7 @@ wrap_life_span_handler! {
             let Some(id) = page_of(&browser) else { return };
             let (left, quitting, closing_all) = with_pages(|ps| {
                 ps.pages.remove(&id);
+                ps.kept.remove(&id);
                 if ps.shown == Some(id) {
                     ps.shown = None;
                 }
@@ -1472,6 +1506,12 @@ pub fn run_command(line: &str) {
             }
             return;
         }
+        Command::SetVisible { tab, visible } => {
+            if let Err(message) = set_visible(tab, visible) {
+                emit(Event::Error { message });
+            }
+            return;
+        }
         Command::CloseTab { tab } => {
             let h = with_page(tab, |p| p.browser.as_ref().and_then(|b| b.host())).flatten();
             match h {
@@ -1596,6 +1636,7 @@ pub fn run_command(line: &str) {
         | Command::Caret { .. }
         | Command::NewTab { .. }
         | Command::ShowTab { .. }
+        | Command::SetVisible { .. }
         | Command::CloseTab { .. }
         | Command::PopupOpen { .. }
         | Command::FileDialogResult { .. } => unreachable!(),

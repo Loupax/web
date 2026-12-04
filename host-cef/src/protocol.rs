@@ -74,6 +74,13 @@ pub enum Command {
     ShowTab {
         tab: TabId,
     },
+    /// C-FLOATPAGE: keep page `tab` drawing while it is not the shown page (`visible` true: the
+    /// shell previews it in a floating window; no keyboard focus), or hide it again (false).
+    /// `show-tab` does not hide a page kept visible.
+    SetVisible {
+        tab: TabId,
+        visible: bool,
+    },
     /// C4: close page `tab` (no beforeunload prompt); answered by `tab-closed`. Closing the
     /// last page does not end the host (only `quit` does).
     CloseTab {
@@ -1033,6 +1040,17 @@ mod tests {
             (r#"{"cmd":"new-tab","req":4}"#, Command::NewTab { req: 4, url: None }, None),
             (r#"{"cmd":"show-tab","tab":4}"#, Command::ShowTab { tab: 4 }, Some(4)),
             (r#"{"cmd":"close-tab","tab":5}"#, Command::CloseTab { tab: 5 }, Some(5)),
+            // C-FLOATPAGE.
+            (
+                r#"{"cmd":"set-visible","tab":3,"visible":true}"#,
+                Command::SetVisible { tab: 3, visible: true },
+                Some(3),
+            ),
+            (
+                r#"{"cmd":"set-visible","tab":3,"visible":false}"#,
+                Command::SetVisible { tab: 3, visible: false },
+                Some(3),
+            ),
             // C-POPUPS.
             (
                 r#"{"cmd":"popup-open","tab":3,"popup":2}"#,
@@ -1074,6 +1092,9 @@ mod tests {
             r#"{"cmd":"new-tab"}"#,
             r#"{"cmd":"close-tab"}"#,
             r#"{"cmd":"show-tab","tab":"x"}"#,
+            r#"{"cmd":"set-visible","tab":3}"#,
+            r#"{"cmd":"set-visible","visible":true}"#,
+            r#"{"cmd":"set-visible","tab":3,"visible":"yes"}"#,
             r#"{"cmd":"back","tab":-99999999999}"#,
             r#"{"cmd":"back","tab":"1"}"#,
             r#"{"cmd":"find","query":"x","dir":"up"}"#,

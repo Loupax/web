@@ -2,6 +2,31 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-04 Page previews in floating windows (C-FLOATPAGE)
+
+Issue #804, from the 2026-12-04 planning session: a floating window (C-FLOATWIN) may show "a **read-only,
+GPU-scaled preview** of any open page buffer, enabling Telescope-style side-by-side live previews (results
+list on the left, rendered page preview on the right)". The shell is the compositor and every page buffer is
+already a surface, so it can draw a page in any rectangle "without resizing or reflowing Chromium". The
+user's decisions, as the issue gives them:
+
+- **"Scaled surface only (no reflow, no live multi-instance pages)**: avoids the complexity of having the
+  same page open/interactive in multiple places; acts as a fast visual preview to identify open buffers."
+- **"Skip scrolling in previews for now**: viewport-only preview avoids mutating background tabs' scroll
+  positions."
+- **"Expose a configurable preview style property**: default to scaling down slightly and cropping whatever
+  doesn't fit from top-left, while letting `init.js` tune the scale/fit to experiment."
+- **"Keep the design engine-neutral**: note and handle engines other than CEF gracefully."
+
+Found live (the issue's first step): a page hidden with `BrowserView::SetVisible(false)` does not keep its
+last picture; its window commits a blank white frame (and a page hidden 50 ms after `new-tab` has nothing
+else). As the issue says for that case, the protocol gained `set-visible <tab> true|false` (engine-neutral;
+`show-tab` stays compatible and leaves a kept page visible): the shell keeps a previewed background page
+drawing and lets it rest again when no window shows it. A page with no picture gets a placeholder.
+
+SCRIPTING.md "Page buffers in a floating window", PROTOCOL.md `set-visible` and "Page pictures for
+previews", KEYS.md T210.
+
 ## 2026-12-04 `:fieldEdit` edits a field in your editor (C-FIELDEDIT)
 
 Issue #799 (planning session, 2026-12-04): "when a text `<input>` or `<textarea>` has focus, write its

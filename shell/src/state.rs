@@ -134,6 +134,8 @@ pub struct State {
     pub pick_overlay: crate::picker::Overlay,
     /// The floating windows' pixels (C-FLOATWIN).
     pub float_overlays: crate::float::Overlays,
+    /// C-FLOATPAGE: the pages the host was asked to keep drawing for a floating window (`set-visible`).
+    pub preview_tabs: std::collections::BTreeSet<u64>,
     /// T66: a mouse button whose press closed the picker over its list: neither it nor its
     /// release reaches the page.
     pub swallowed_button: Option<u32>,
@@ -939,7 +941,7 @@ fn set_state(s: &mut smithay::wayland::shell::xdg::ToplevelState, st: ToplevelSt
     }
 }
 
-fn has_buffer(w: &Window) -> bool {
+pub(crate) fn has_buffer(w: &Window) -> bool {
     w.toplevel()
         .map(|t| with_renderer_surface_state(t.wl_surface(), |s| s.buffer().is_some()).unwrap_or(false))
         .unwrap_or(false)

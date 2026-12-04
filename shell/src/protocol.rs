@@ -273,6 +273,11 @@ pub enum Command {
     ShowTab {
         tab: u64,
     },
+    /// C-FLOATPAGE: keep this page drawing though not shown (a floating window previews it), or not.
+    SetVisible {
+        tab: u64,
+        visible: bool,
+    },
     /// C4: close this page (`:bufferKill`).
     CloseTab {
         tab: u64,

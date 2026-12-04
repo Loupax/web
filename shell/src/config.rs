@@ -290,6 +290,11 @@ pub const FLOAT_MAX_BUFFERS: usize = 256;
 pub const FLOAT_MAX_WINDOWS: usize = 64;
 /// At most this many lines in one text buffer (a script's loop must not grow the shell's memory forever).
 pub const FLOAT_MAX_LINES: usize = 100_000;
+/// C-FLOATPAGE: a page buffer in a floating window is drawn at this factor of its size on screen by default
+/// (`preview.scale`, fit "crop": cut at the window's right and bottom edges).
+pub const PREVIEW_SCALE: f64 = 0.5;
+/// The largest `preview.scale` a script may give.
+pub const PREVIEW_MAX_SCALE: f64 = 4.0;
 
 // ---------- command line and completion ----------
 

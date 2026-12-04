@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>fp</title>
+<style>html, body { margin: 0; height: 100%; }</style>
+</head>
+<body>
+<!-- C-FLOATPAGE live check (c_floatpage_live.py): the whole page one colour, `?c=rrggbb`, and the
+     title says which. -->
+<script>
+const c = (new URLSearchParams(location.search).get("c") || "ffffff").replace(/[^0-9a-f]/gi, "");
+document.body.style.background = "#" + c;
+document.title = "fp " + c;
+</script>
+</body>
+</html>

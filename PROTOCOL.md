@@ -12,7 +12,7 @@ A host holds **any number of pages** (the shell's buffers, KEYS.md "Buffers"); v
 is v0 plus `new-tab`, `show-tab`, `close-tab`, an optional `tab` on page commands and `req` on
 `tab-created`; every v0 field keeps its meaning. C-POPUPS added `popup-open`, `popup-blocked` and
 `tab-created`'s `opener`/`cause` (compatible additions, still protocol 1); C-FIELDEDIT `field-read`,
-`field-write`, `field-cancel` and their results (also compatible). (Measured by C4-SPIKE, `notes/C4-SPIKE.md`.)
+`field-write`, `field-cancel` and their results (also compatible); C-FLOATPAGE `set-visible` (also compatible). (Measured by C4-SPIKE, `notes/C4-SPIKE.md`.)
 
 - **One window per page.** Each page is a browser with its own top-level window, the page only (no
   toolbar, tab strip or menus): CEF 156 cannot put two Chrome-style browsers in one window.
@@ -29,6 +29,17 @@ is v0 plus `new-tab`, `show-tab`, `close-tab`, an optional `tab` on page command
   is waiting is held: the next `tab-created` takes it (its event was read after the window); until
   then it is shown as a dialog. A toplevel with a parent is a dialog. All windows have the app_id
   `web-host-cef`.
+- **Page pictures for previews (C-FLOATPAGE).** The shell may draw any page's window a second time,
+  scaled, inside a floating window (SCRIPTING.md "Page buffers in a floating window"), from the buffer
+  that window last committed. A hidden page's last committed buffer is not its page: web-host-cef's
+  window commits a blank (white) frame once its page is hidden (checked live, CEF 156), and a page hidden
+  50 ms after `new-tab` may not have drawn at all. So while a floating window shows a page that is not
+  the shown one, the shell sends `set-visible <tab> true`, gives that window frame callbacks, and sends
+  `set-visible <tab> false` when no window shows it any more (a killed page gets `close-tab` only).
+  The contract for every engine host: a page kept visible commits pictures of its page as a shown page
+  does; a host that cannot (an engine that discards or unloads background pages) may leave it without a
+  committed buffer, and the shell then draws a placeholder (title, URL, `loading` / `crashed` / `no
+  picture yet`). A host must never reload a page because it was kept visible.
 - **Page ids.** `tab` is the engine's page id (CEF: the browser identifier); positive, never reused
   in a run, not contiguous (forget-site's hidden browser takes one too). The shell's buffer numbers
   are its own.
@@ -110,7 +121,8 @@ is v0 plus `new-tab`, `show-tab`, `close-tab`, an optional `tab` on page command
 | `caret on\|off` | `{"cmd":"caret","on":true}` | the engine's caret browsing (a text caret in the page that the arrow keys move; `:set caret`, C-CARETCMD). Off at every host start, also when an earlier run turned it on; takes effect at once, no reload. web-host-cef: Chrome's preference `settings.a11y.caretbrowsing.enabled` set with `CefRequestContext::SetPreference` on the global request context (`CefString::from("")` as the error out-parameter, see "Third-party cookies off"), read back and logged (`caret: ...=true: set=1 now=Some(true)`); a failure is an `error` event. Needs no page |
 | `forget-site <site>` | `{"cmd":"forget-site","site":"https://mail.example.com/"}` | forget a site: cookies and storage (below); answered by `forgot` |
 | `new-tab <req> [url]` | `{"cmd":"new-tab","req":3,"url":"example.com"}` | create a page (default `about:blank`; no scheme means `https://`), hidden; answered by `tab-created` with the same `req`. While quitting: an `error` |
-| `show-tab <id>` | `{"cmd":"show-tab","tab":4}` | show page `id` (visible, keyboard focus), hide every other page; unknown id: `error` |
+| `show-tab <id>` | `{"cmd":"show-tab","tab":4}` | show page `id` (visible, keyboard focus), hide every other page (but those kept visible by `set-visible`); unknown id: `error` |
+| `set-visible <id> true\|false` | `{"cmd":"set-visible","tab":4,"visible":true}` | C-FLOATPAGE: keep page `id` drawing while it is not the shown page (`true`: as a shown page draws, without the keyboard focus; the shell previews it in a floating window), or hide it again (`false`). `show-tab` and a new page's hiding leave a kept page visible; `false` on the shown page only forgets that it was kept. Unknown id: `error`. See "Page pictures for previews" |
 | `close-tab <id>` | `{"cmd":"close-tab","tab":4}` | close page `id` (no `beforeunload` prompt); answered by `tab-closed`; unknown id: `error`. Closing the last page does NOT end the host |
 | `blur-field` | `{"cmd":"blur-field","tab":4}` | C-AUTOFOCUS: blur the page's focused text field (in the frame of the last `editable-focused true`, else the main frame); the page keeps it as its last field. Answered by `field-result` (`op` `blur`; `ok` false when no field had the focus). The page's blur handlers run |
 | `focus-field last\|first` | `{"cmd":"focus-field","which":"last"}` | C-AUTOFOCUS: focus the last text field focused in the document (`last`: in the frame of the last `editable-focused true`, else the main frame; only if still connected, rendered, not disabled or read-only) or the first visible one (`first`: main frame; input text/search/url/tel/email/password/number, textarea, contenteditable; the first in the viewport, else the first in the document). Answered by `field-result` (`ok`: a field has the focus now) |

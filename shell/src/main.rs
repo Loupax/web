@@ -33,6 +33,7 @@ mod pacing;
 mod pairing;
 mod picker;
 mod popups;
+mod preview;
 mod probe;
 mod protocol;
 mod registers;
@@ -373,6 +374,7 @@ fn main() {
         bar: statusbar::Bar::new(),
         pick_overlay: picker::Overlay::new(),
         float_overlays: float::Overlays::new(),
+        preview_tabs: Default::default(),
         swallowed_button: None,
         click_mods_out: 0,
         keys: keys::Keys::new(Some(state_dir.clone()), help_url, Some(sink)),

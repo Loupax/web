@@ -305,7 +305,7 @@ fn floatwin_t202_editable_prompt_on_change_and_on_key_override() {
         press(&mut k, key);
     }
     let id = k.floats.borrow().focused().unwrap();
-    let buf = k.floats.borrow().win(id).unwrap().buf;
+    let buf = k.floats.borrow().win(id).unwrap().text_buf().unwrap();
     assert_eq!(k.floats.borrow().buf(buf).unwrap().edit.text, "z");
     // The `:` line never opened; read the log through a fresh shell command run directly.
     k.run_command_line("Changes");
@@ -473,6 +473,7 @@ fn floatwin_paint_border_rows_and_selection_at_scale() {
         prompt: None,
         rows: vec![(crate::float::plain("a"), false), (crate::float::plain("b"), true)],
         top: 0,
+        page: None,
     };
     let mut p = crate::statusbar::Painter::new();
     let (w, h) = (400u32, 200u32);
