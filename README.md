@@ -71,3 +71,15 @@ For development:
 
 web grew out of [scratchy](https://github.com/Loupax/vibe-it/tree/main/archived/scratchy) and was
 developed in [vibe-it](https://github.com/Loupax/vibe-it) until December 2026.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT),
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in web by
+you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional
+terms or conditions.
+
+One exception: `tools/nest/dwl-headless.patch` follows [dwl's license](tools/nest/README.md).
+CEF and Chromium, downloaded at build time, have their own licenses.
