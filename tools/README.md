@@ -2,7 +2,7 @@
 
 Development helpers. **None of them is needed to build, install or run web** (`install.sh` builds
 only `shell/` and `host-cef/`). They exist for live testing, for building our own Chromium, and as
-the record of three investigations.
+the record of investigations.
 
 | Path | What it is | Do we still need it? |
 |---|---|---|
@@ -12,7 +12,7 @@ the record of three investigations.
 | `gpu-nest.sh` | A second hidden desktop (KWin) that renders on the GPU | Only for GPU checks and measurements |
 | `cef-build/` | Builds Chromium (CEF) with H.264/AAC | Yes, if you want H.264 (video calls, much web video) |
 | `codec-probe/` | A page reporting which codecs and capabilities the browser has | Handy after a CEF build |
-| `notify-probe/` | Investigation of web notifications (C-BELL) | Only to reproduce or recheck it |
+| `notify-probe/` | Investigation of web notifications (C-BELL) | `private-bus.conf` yes (live tests use it); the rest only to recheck |
 | `wallet-probe/` | Investigation of what asks KWallet at startup (C-WALLET) | Only to reproduce or recheck it |
 
 ## Live testing
@@ -49,6 +49,6 @@ notifications or wallet. Usage is at the top of each `run.sh`.
 - **`wallet-probe/`**: what the host asks KWallet or the Secret Service for, and how cookies end up
   stored. Report: `notes/C-WALLET.md`.
 
-These two could be deleted if you don't expect to revisit those questions: the reports keep the
-findings, and git history keeps the code. Some tests and docs mention `notify-probe`, so check with
-`git grep notify-probe` first.
+`wallet-probe/` could be deleted if you don't expect to revisit that question: the report keeps the
+findings, and git history keeps the code. `notify-probe/` cannot go as it is: several live tests in
+`shell/test/` use its `private-bus.conf`.
