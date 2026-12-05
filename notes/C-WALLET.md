@@ -1,5 +1,7 @@
 # C-WALLET: what asks KWallet at startup, and what `--password-store=basic` would change
 
+The probe (`tools/wallet-probe/`) was removed on 2026-12-05; it is in git history.
+
 Investigation only. Nothing in the host is changed. Probe: `tools/wallet-probe/` (run.sh, fake_wallet.py,
 serve_cookie.py), run against the INSTALLED `~/.local/lib/web/current/web-host-cef` (CEF/Chromium of the
 2026-11-24 install) with throwaway profiles, on a private D-Bus with no service activation
