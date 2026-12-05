@@ -61,6 +61,7 @@ history and cookies. `web --help` lists all options.
 
 For development:
 
+- [Architecture](ARCHITECTURE.md): diagrams of the parts and how they connect
 - [KEYS.md](KEYS.md): the exact behaviour of every key
 - [STASH.md](STASH.md): what is kept on disk
 - [PROTOCOL.md](PROTOCOL.md): how the shell talks to the engine
