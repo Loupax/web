@@ -12,8 +12,7 @@ the record of investigations.
 | `gpu-nest.sh` | A second hidden desktop (KWin) that renders on the GPU | Only for GPU checks and measurements |
 | `cef-build/` | Builds Chromium (CEF) with H.264/AAC | Yes, if you want H.264 (video calls, much web video) |
 | `codec-probe/` | A page reporting which codecs and capabilities the browser has | Handy after a CEF build |
-| `notify-probe/` | Investigation of web notifications (C-BELL) | `private-bus.conf` yes (live tests use it); the rest only to recheck |
-| `wallet-probe/` | Investigation of what asks KWallet at startup (C-WALLET) | Only to reproduce or recheck it |
+| `notify-probe/` | Investigation of web notifications (C-BELL) | Yes: live tests use its bus config, page and fake notification server |
 
 ## Live testing
 
@@ -39,16 +38,10 @@ The tests that use these are in `shell/test/` and `host-cef/test/`.
 - **`codec-probe/`**: `python3 -I tools/codec-probe/serve.py PORT OUT_DIR`, then open
   `http://127.0.0.1:PORT/probe.html?tag=NAME` in web. Findings are saved in `OUT_DIR`.
 
-## Investigation probes
+## Notification probe
 
-Both run the engine host on a **private D-Bus** with fake services, so nothing reaches your real
-notifications or wallet. Usage is at the top of each `run.sh`.
-
-- **`notify-probe/`**: what happens when a page shows a notification. Includes the reproduction of a
-  renderer crash (`iframes.html`). Report: `notes/C-BELL-SPIKE.md`.
-- **`wallet-probe/`**: what the host asks KWallet or the Secret Service for, and how cookies end up
-  stored. Report: `notes/C-WALLET.md`.
-
-`wallet-probe/` could be deleted if you don't expect to revisit that question: the report keeps the
-findings, and git history keeps the code. `notify-probe/` cannot go as it is: several live tests in
-`shell/test/` use its `private-bus.conf`.
+**`notify-probe/`** began as the investigation of what happens when a page shows a notification
+(report: `notes/C-BELL-SPIKE.md`). It runs the engine host on a **private D-Bus** with a fake
+notification server, so nothing reaches your real notifications. Usage is at the top of `run.sh`.
+Live tests in `shell/test/` use its bus config, and `c_bell_live.py` also its page and fake server.
+`iframes.html` reproduces a renderer crash.
