@@ -13,7 +13,7 @@ build and the distribution stay in `~/.cache/web-cef-build`.
 ## Use it
 
     tools/cef-build/build.sh          # all steps; hours; see "Cost" below
-    CEF_PATH=$HOME/.cache/web-cef-build/dist install.sh
+    CEF_PATH=$HOME/.cache/web-cef-build/dist ./install.sh
     # or for a dev build of the host:
     cd host-cef && CEF_PATH=$HOME/.cache/web-cef-build/dist cargo build --release
 
@@ -24,6 +24,24 @@ for. cef-dll-sys re-runs when `CEF_PATH` changes, so switching back and forth ju
 Check the result with the codec probe (`tools/codec-probe/`): `canPlayType('video/mp4;
 codecs="avc1.42E01E"')` is `"probably"` and `RTCRtpSender/RTCRtpReceiver.getCapabilities('video')`
 list `video/H264`.
+
+## Using the build on another PC
+
+Only the CEF directory (~600 MB) needs to move; `web` itself rebuilds from the repository. Keep the
+archive in private storage only, never in this public repository or its Releases (codec patents).
+
+On the machine that built it:
+
+    tar -C ~/.cache/web-cef-build -czf cef-156.0.31-codecs.tar.gz dist
+
+On the other PC (no Chromium checkout needed):
+
+    mkdir -p ~/.cache/web-cef-build
+    tar -C ~/.cache/web-cef-build -xzf cef-156.0.31-codecs.tar.gz
+    CEF_PATH=$HOME/.cache/web-cef-build/dist ./install.sh
+
+The CEF version must match the `cef` crate in `host-cef/Cargo.toml` (crate 156.7.0 = CEF 156.0.31).
+After a crate bump, rebuild and pack again. `install.sh` without `CEF_PATH` goes back to the stock CEF.
 
 ## Steps
 
