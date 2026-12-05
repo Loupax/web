@@ -1,6 +1,7 @@
 [package]
 name = "web"
-version = "0.0.0"
+version = "1.0.0"
+license = "MIT OR Apache-2.0"
 edition = "2021"
 publish = false
 description = "web-shell: the browser's compositor shell (TODO.txt C2, C3)"

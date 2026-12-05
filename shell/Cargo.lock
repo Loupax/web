@@ -2407,7 +2407,7 @@ dependencies = [
 
 [[package]]
 name = "web"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "calloop 0.14.5",
  "copypasta",
