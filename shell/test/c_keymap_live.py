@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """C-KEYMAP live check: the shell types with the desktop's keyboard layout, not xkbcommon's default.
-Inside the headless nested dwl (web/tools/nest.sh), never on the user's display.
+Inside the headless nested dwl (tools/nest.sh), never on the user's display.
 
-    NEST_XKB_LAYOUT=de web/tools/nest.sh --new
-    web/shell/test/c_keymap_live.py --out .qwork/keymap-de --inject .qwork/inject/release/inject --layout de [--x11]
+    NEST_XKB_LAYOUT=de tools/nest.sh --new
+    shell/test/c_keymap_live.py --out .qwork/keymap-de --inject .qwork/inject/release/inject --layout de [--x11]
     NEST_XKB_LAYOUT=fr ...  --layout fr
     (no NEST_XKB_LAYOUT: dwl's own list us,de,gr)  --layout group
     --x11 --layout x11      the shell is an X11 window; setxkbmap on the nested Xwayland changes the layout
@@ -67,7 +67,7 @@ def main():
         disp = subprocess.run([os.path.join(WEB, "tools/nest.sh"), "--x11-display"], check=True,
                               capture_output=True, text=True).stdout.strip()
         if not disp:
-            raise SystemExit("the nested dwl has no Xwayland (DISPLAY unknown; try web/tools/nest.sh --new)")
+            raise SystemExit("the nested dwl has no Xwayland (DISPLAY unknown; try tools/nest.sh --new)")
         shell_env.pop("WAYLAND_DISPLAY", None)
         shell_env["DISPLAY"] = disp
         x_env = dict(os.environ, DISPLAY=disp)

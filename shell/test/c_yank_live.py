@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """C-YANK live check: `y` / `:yank` copy the page's selection to the desktop clipboard (KEYS.md T54,
-T183-T186; PROTOCOL.md "Selection"), inside the headless nested dwl (web/tools/nest.sh), never on the
+T183-T186; PROTOCOL.md "Selection"), inside the headless nested dwl (tools/nest.sh), never on the
 user's display or clipboard.
 
-    web/shell/test/c_yank_live.py --out .qwork/cyank --inject .qwork/inject/release/inject
+    shell/test/c_yank_live.py --out .qwork/cyank --inject .qwork/inject/release/inject
 
 The page (pages/cyank.html) has buttons that make a selection with a script (`selectAllChildren`, or
 `setSelectionRange` on a focused field) and report in the title what the page itself reads as selected;
@@ -11,7 +11,7 @@ the test presses `y` and reads the nested desktop's clipboard with wl-paste (WAY
 nest's socket). XDG_CONFIG_HOME is a temporary dir under --out: there is no init.js until the mapping
 steps write one (`web.map("n", "yy", ":let @+ = @%<CR>")`) and `:source` it. Steps marked (observed)
 only report what happened. Run it with a private D-Bus (`dbus-run-session
---config-file=web/tools/notify-probe/private-bus.conf -- ...`). Exit 0 when every step passed."""
+--config-file=tools/notify-probe/private-bus.conf -- ...`). Exit 0 when every step passed."""
 
 import argparse
 import functools
@@ -50,7 +50,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

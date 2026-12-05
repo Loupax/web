@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """C-FIELDEDIT live check: `:fieldEdit` / INPUT's `<C-e>` edit the focused text field in an editor and
 write the result back (KEYS.md T208-T217; PROTOCOL.md "Field edit"; issue #799), inside the headless
-nested dwl (web/tools/nest.sh), never on the user's display.
+nested dwl (tools/nest.sh), never on the user's display.
 
-    web/shell/test/c_field_edit_live.py --out .qwork/cfieldedit --inject .qwork/inject/release/inject \\
+    shell/test/c_field_edit_live.py --out .qwork/cfieldedit --inject .qwork/inject/release/inject \\
         --web .qwork/target-shell/debug/web --host-bin .qwork/target-host/debug/web-host-cef
 
 The editor is a small script this test writes under --out (`editor.py`, never the user's editor or
@@ -74,7 +74,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

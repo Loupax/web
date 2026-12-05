@@ -1,6 +1,6 @@
 # web-host-cef
 
-The CEF (Chromium) engine host (web/TODO.txt C1). It holds several pages (C4: the shell's
+The CEF (Chromium) engine host (TODO.txt C1). It holds several pages (C4: the shell's
 buffers), each in a window of its own, the page only; it shows one and hides the others
 (`BrowserView::SetVisible`). It is driven by the shell over a control socket: protocol 1,
 `../PROTOCOL.md`. It grew out of the spike (`../spike/README.md` keeps the record of
@@ -13,7 +13,7 @@ Its own workspace root, not in CI (CEF is a ~380 MB download).
 Same as the spike (`../spike/README.md` "Versions", "Fetch CEF and build"; same CEF
 cache, so nothing is downloaded again):
 
-    cd web/host-cef
+    cd host-cef
     export CEF_PATH=$HOME/.cache/web-spike/cef
     CARGO_BUILD_JOBS=4 nice -n 19 ionice -c3 cargo build
     cargo test                      # protocol encoding, options, zoom, load kinds
@@ -27,23 +27,23 @@ them (`../tools/cef-build/README.md`, hours, never published) is used by pointin
 
 ## Run
 
-    web/host-cef/run.sh [--x11] [--url URL] [--proxy HOST:PORT] [--control SOCKET] [Chromium switches]
+    host-cef/run.sh [--x11] [--url URL] [--proxy HOST:PORT] [--control SOCKET] [Chromium switches]
 
 run.sh puts the whole process tree in a memory-capped scope (`systemd-run --user
 --scope -p MemoryMax=6G`, unit `$WEB_HOST_UNIT`, stop it with `systemctl --user stop
 <unit>.scope`), keeps Chromium from moving itself out of that scope
 (`FLATPAK_SANDBOX_DIR`, spike W1), turns core files off, and uses the throwaway profile
-`$WEB_HOST_PROFILE` (default `web/host-cef/.qwork/profile`, git-ignored). There is no
+`$WEB_HOST_PROFILE` (default `host-cef/.qwork/profile`, git-ignored). There is no
 network namespace any more: web enforces nothing (`../DECISIONS.md`). Host log lines go
 to stderr as `[web-host-cef +<ms>ms] ...`, including every event and command;
 `WEB_HOST_TRACE=1` adds the raw CEF callbacks.
 
 In the nested compositor (never the user's display):
 
-    web/tools/nest.sh                           # headless dwl, prints e.g. wayland-1
-    WAYLAND_DISPLAY=wayland-1 web/host-cef/run.sh --url https://example.com/
+    tools/nest.sh                           # headless dwl, prints e.g. wayland-1
+    WAYLAND_DISPLAY=wayland-1 host-cef/run.sh --url https://example.com/
     WAYLAND_DISPLAY=wayland-1 grim shot.png     # see it
-    web/tools/nest.sh --stop
+    tools/nest.sh --stop
 
 ## The C1 check
 
@@ -57,9 +57,9 @@ window was shown. With `--proxy` it routes everything, the local pages included,
 through an HTTP forward proxy; `test/fwd_proxy.py` is a small one (plain + CONNECT,
 one log line per request or tunnel).
 
-    WAYLAND_DISPLAY=wayland-1 web/host-cef/test/drive.py --out .qwork/c1-direct
+    WAYLAND_DISPLAY=wayland-1 host-cef/test/drive.py --out .qwork/c1-direct
     test/fwd_proxy.py --log .qwork/proxy.log --pid-file .qwork/proxy.pid &   # prints its port
-    WAYLAND_DISPLAY=wayland-1 web/host-cef/test/drive.py --out .qwork/c1-proxy \
+    WAYLAND_DISPLAY=wayland-1 host-cef/test/drive.py --out .qwork/c1-proxy \
         --proxy 127.0.0.1:PORT --proxy-log .qwork/proxy.log
     kill "$(cat .qwork/proxy.pid)"
 
@@ -77,7 +77,7 @@ when it ends), so a late request shows up when it is made.
 blocks them (`popup-blocked`) and the check opens them with `popup-open` (re-run in the
 frame, and fresh after the iframe that asked is gone). The check no longer passes
 `--disable-popup-blocking`: the host always adds it itself (C-POPUPS, "Popups" below).
-Popups from real clicks are checked through the shell, `web/shell/test/c_popups_live.py`.
+Popups from real clicks are checked through the shell, `shell/test/c_popups_live.py`.
 
 ## The forget-site check
 
@@ -96,8 +96,8 @@ shown; restart and check again; `--no-window --forget-site site-b.test`; restart
 check site-b. Headless by default (no display needed), `--wayland` for the nested
 compositor:
 
-    web/host-cef/test/forget.py --out .qwork/forget
-    WAYLAND_DISPLAY=wayland-1 web/host-cef/test/forget.py --out .qwork/forget-wl --wayland
+    host-cef/test/forget.py --out .qwork/forget
+    WAYLAND_DISPLAY=wayland-1 host-cef/test/forget.py --out .qwork/forget-wl --wayland
 
 ## The third-party cookie check
 
@@ -111,7 +111,7 @@ cookies and gain none; a `Partitioned` cookie and localStorage in the frame must
 and stay in the top-level site's partition (site-c does not see site-a's). Headless
 by default:
 
-    web/host-cef/test/cookies.py --out .qwork/cookies
+    host-cef/test/cookies.py --out .qwork/cookies
 
 The verdict logic is unit-tested in `test/test_cookies.py`.
 
@@ -126,7 +126,7 @@ The verdict logic is unit-tested in `test/test_cookies.py`.
   where every injected script starts) and forwards each one as a process message; the browser
   process emits `notify` (PROTOCOL.md "Notifications"). Chromium's own notifications are BLOCK and
   any notification prompt is denied at once (`HostPermissionHandler`). `--notify-sites` limits the
-  sites. Check on a private bus: `web/tools/notify-probe/run.sh`.
+  sites. Check on a private bus: `tools/notify-probe/run.sh`.
 - **No new tab or window by a new-tab gesture (C-NOTAB, `src/newtab.rs`).** `OnBeforePopup`
   (`popup_action`) and `OnOpenURLFromTab` (`open_url_action`) decide by disposition (unit-tested):
   foreground tab (`target=_blank`, `window.open`) and popup are popups ("Popups" below);
@@ -149,7 +149,7 @@ The verdict logic is unit-tested in `test/test_cookies.py`.
   (F12, Ctrl+Shift+I) go through Chrome commands, which the `CommandHandler` blocks
   (not checked live: owed); no `KeyboardHandler` (on Wayland CEF's
   `os_event` is not an `XEvent`, the crate's wrapper crashed the host).
-  Live check: `test/notab.py` (real input through `web/tools/inject`; written, not yet run
+  Live check: `test/notab.py` (real input through `tools/inject`; written, not yet run
   green: the nested compositor had no display, live check owed).
 - **Resizable window.** The window delegate says `can_resize`/`can_maximize` (C2): the
   cef crate's defaults (0) pin the window at its preferred 1200x800 (xdg_toplevel min =

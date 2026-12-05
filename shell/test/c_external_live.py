@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """C-EXTERNAL live check: `:openExternal` and `:openExternal example.com` call $BROWSER with the right single
 URL argument; a javascript: URL is refused (KEYS.md "Opening a page in another browser", T99-T102) in the
-headless nested dwl (web/tools/nest.sh), never on the user's display and never with a real browser: $BROWSER is
+headless nested dwl (tools/nest.sh), never on the user's display and never with a real browser: $BROWSER is
 a script in --out that records its argv, one line per argument, to --out/argv.
 
-    web/shell/test/c_external_live.py --out .qwork/c-external --inject .qwork/inject/release/inject
+    shell/test/c_external_live.py --out .qwork/c-external --inject .qwork/inject/release/inject
 
 Exit 0 when every step passed. Needs what test/live.py needs."""
 
@@ -36,7 +36,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""C1 check: drive web-host-cef over its control socket (protocol v1, web/PROTOCOL.md)
-and check every event. Run it inside a nested compositor (web/tools/nest.sh), never
+"""C1 check: drive web-host-cef over its control socket (protocol v1, PROTOCOL.md)
+and check every event. Run it inside a nested compositor (tools/nest.sh), never
 on the user's display:
 
-    WAYLAND_DISPLAY=wayland-1 web/host-cef/test/drive.py --out .qwork/c1-direct
-    WAYLAND_DISPLAY=wayland-1 web/host-cef/test/drive.py --out .qwork/c1-proxy --proxy 127.0.0.1:PORT
+    WAYLAND_DISPLAY=wayland-1 host-cef/test/drive.py --out .qwork/c1-direct
+    WAYLAND_DISPLAY=wayland-1 host-cef/test/drive.py --out .qwork/c1-proxy --proxy 127.0.0.1:PORT
 
 It plays the shell: listens on the control socket, starts the host through run.sh
 (memory-capped scope), serves the test pages from 127.0.0.1 (test/pages, plus a slow
@@ -15,7 +15,7 @@ default). Pages call window.open / click a target=_blank link from script: with 
 user gesture the host blocks them (`popup-blocked`; the host runs Chromium with
 `--disable-popup-blocking` itself and is the popup blocker, C-POPUPS), and `popup-open`
 opens them (with the opener, or fresh when the frame is gone). Popups opened by real
-clicks are checked through the shell (web/shell/test/c_popups_live.py).
+clicks are checked through the shell (shell/test/c_popups_live.py).
 
 Writes into --out: events.jsonl (every event with its time), host.log (the host's
 stderr), fixture.log (requests the test page server saw). Exit 0 when every step
@@ -608,7 +608,7 @@ def main():
     if a.idle and not (a.proxy and a.proxy_log):
         sys.exit("drive.py: --idle needs --proxy and --proxy-log")
     if not a.x11 and not a.headless and not os.environ.get("WAYLAND_DISPLAY"):
-        sys.exit("drive.py: set WAYLAND_DISPLAY to a nested compositor (web/tools/nest.sh)")
+        sys.exit("drive.py: set WAYLAND_DISPLAY to a nested compositor (tools/nest.sh)")
     return run(a)
 
 

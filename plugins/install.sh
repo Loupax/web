@@ -1,7 +1,7 @@
 #!/bin/sh
-# Copy web/plugins/*.js into $XDG_CONFIG_HOME/web/lib/ (default ~/.config/web/lib/).
+# Copy plugins/*.js into $XDG_CONFIG_HOME/web/lib/ (default ~/.config/web/lib/).
 #
-#   web/plugins/install.sh [--dest DIR]
+#   plugins/install.sh [--dest DIR]
 #
 # Copies rather than symlinks because web's module loader resolves symlinks and
 # confines imports to $XDG_CONFIG_HOME/web/ (SCRIPTING.md "Modules").

@@ -46,7 +46,7 @@ const BUFSEARCH_JS: &str = include_str!("bufsearch.js");
 // ---- matching (pure, unit tested) ----
 
 /// fzf-style fuzzy matching: the same algorithm and scores as the shell's pickers
-/// (web/shell/src/picker.rs `fuzzy_score`, copied: the two crates share no code).
+/// (shell/src/picker.rs `fuzzy_score`, copied: the two crates share no code).
 mod fuzzy {
     const SCORE_MATCH: i32 = 16;
     const BONUS_BOUNDARY: i32 = 8;
@@ -509,7 +509,7 @@ mod tests {
 
     #[test]
     fn fuzzy_scores_equal_the_pickers() {
-        // The same numbers as web/shell/src/picker.rs's fuzzy_score tests and examples.
+        // The same numbers as shell/src/picker.rs's fuzzy_score tests and examples.
         let c = |s: &str| s.chars().collect::<Vec<char>>();
         assert_eq!(fuzzy::score("abc", &c("abc")), Some(16 * 3 + 2 * 8 + 8 + 8));
         assert_eq!(fuzzy::score("x", &c("abc")), None);

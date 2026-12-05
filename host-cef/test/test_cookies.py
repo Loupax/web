@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for the P-COOKIES check's verdict logic (no CEF needed):
-python3 -m unittest discover -s web/host-cef/test"""
+python3 -m unittest discover -s host-cef/test"""
 
 import os
 import sys

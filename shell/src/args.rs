@@ -97,7 +97,7 @@ pub fn parse<I: IntoIterator<Item = String>>(argv: I) -> Result<Option<Args>, St
                 "engine" => {
                     a.engine = match value()?.as_str() {
                         "cef" => Engine::Cef,
-                        "webkit" => return Err("--engine webkit: not available yet (web/TODO.txt E1)".into()),
+                        "webkit" => return Err("--engine webkit: not available yet (TODO.txt E1)".into()),
                         other => return Err(format!("--engine {other}: unknown engine (cef)")),
                     }
                 }

@@ -5,9 +5,9 @@ window over the page; the window is drawn where its ratios say (border in the fo
 selected row highlighted, grim screenshot), `j` goes to the window's onKey and not to the page, `:q`
 closes the window (onClose runs) without quitting web, Esc closes a window again opened, and a click
 outside closes it while a click inside does not. Local pages only (127.0.0.1), in the headless nested dwl
-(web/tools/nest.sh), on a PRIVATE D-Bus session bus.
+(tools/nest.sh), on a PRIVATE D-Bus session bus.
 
-    web/shell/test/c_floatwin_live.py --out .qwork/c-floatwin --inject .qwork/inject/release/inject
+    shell/test/c_floatwin_live.py --out .qwork/c-floatwin --inject .qwork/inject/release/inject
 
 Screenshots go into --out (never commit them). Exit 0 when every step passed. Needs what test/live.py
 needs, and PIL."""
@@ -58,7 +58,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_FLOATWIN_PRIVATE_BUS"):
         env = dict(os.environ, C_FLOATWIN_PRIVATE_BUS="1")

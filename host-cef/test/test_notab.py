@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for notab.py's log parsing (no CEF): python3 -m unittest discover -s web/host-cef/test"""
+"""Unit tests for notab.py's log parsing (no CEF): python3 -m unittest discover -s host-cef/test"""
 
 import os
 import sys

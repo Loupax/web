@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """C3-RCLICK live check (KEYS.md T57, with T29 and T32): a popup opened by a click returns the
-shell to the mode from before the click when it closes; the page's own focus keeps NORMAL (C-AUTOFOCUS). Headless nested dwl (web/tools/nest.sh),
+shell to the mode from before the click when it closes; the page's own focus keeps NORMAL (C-AUTOFOCUS). Headless nested dwl (tools/nest.sh),
 never the user's display.
 
-    web/shell/test/c3_rclick_live.py --out .qwork/c3rc --inject .qwork/inject/release/inject
+    shell/test/c3_rclick_live.py --out .qwork/c3rc --inject .qwork/inject/release/inject
 
 Page: test/pages/rclick.html (a select, a button that opens the select
 from a script 1.5 s after its click). The mode is read from the shell's `bar:` log lines.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """C6 live check: the clipboard bridge between the page and the desktop, inside the headless
-nested dwl (web/tools/nest.sh), never on the user's display or clipboard.
+nested dwl (tools/nest.sh), never on the user's display or clipboard.
 
-    web/shell/test/c6_live.py --out .qwork/c6 --inject .qwork/inject/release/inject [--x11]
+    shell/test/c6_live.py --out .qwork/c6 --inject .qwork/inject/release/inject [--x11]
 
 "The desktop" is the nested dwl: its clipboard is set and read with wl-copy / wl-paste on the
 nested WAYLAND_DISPLAY (data-control, so they take no focus), or with xsel on the nested
@@ -15,7 +15,7 @@ C6-LIVE: the steps that type into the textarea first make sure the page really f
 host's `editable-focused true` after the click). They used to press `i` when the bar was not
 INPUT after the click, which put the shell in INPUT with nothing focused, so a click that missed
 the field showed up as four unrelated failures (a whole-page Ctrl-A copy, nothing pasted, nothing
-typed). Middle-click paste into the page is not supported (web/DECISIONS.md 2026-11-23), so the
+typed). Middle-click paste into the page is not supported (DECISIONS.md 2026-11-23), so the
 primary step checks only that a selection in the page becomes the desktop's primary.
 
 C-CLIPTYPES (Wayland only; --x11 runs the text steps): every type is carried. The page also has a
@@ -24,7 +24,7 @@ C-CLIPTYPES (Wayland only; --x11 runs the text steps): every type is carried. Th
 image-only desktop clipboard (`wl-copy -t image/png`) pastes the image into the page and no old
 text (page or `:` line); a copy in the page lists text/html and the marker type in `wl-paste -l`;
 `:let @+ = @%` (the URL copy the built-in `yy` did until C-YANK) then a paste in the page; the page's primary selection with its types. Run it with a private
-D-Bus (`dbus-run-session --config-file=web/tools/notify-probe/private-bus.conf -- ...`)."""
+D-Bus (`dbus-run-session --config-file=tools/notify-probe/private-bus.conf -- ...`)."""
 
 import argparse
 import functools
@@ -138,7 +138,7 @@ def main():
     ap.add_argument("--x11", action="store_true", help="run the shell as an X11 window (nested Xwayland)")
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -155,7 +155,7 @@ def main():
         disp = subprocess.run([os.path.join(WEB, "tools/nest.sh"), "--x11-display"], check=True,
                               capture_output=True, text=True).stdout.strip()
         if not disp:
-            raise SystemExit("the nested dwl has no Xwayland (DISPLAY unknown; try web/tools/nest.sh --new)")
+            raise SystemExit("the nested dwl has no Xwayland (DISPLAY unknown; try tools/nest.sh --new)")
         shell_env.pop("WAYLAND_DISPLAY", None)
         shell_env["DISPLAY"] = disp
         x_env = dict(os.environ, DISPLAY=disp)

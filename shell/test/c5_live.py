@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """C5 live check: search (`/`, Enter, `n`, `N`, Esc, the messages) of web-shell through the
-host's find, driven with injected input inside the headless nested dwl (web/tools/nest.sh),
+host's find, driven with injected input inside the headless nested dwl (tools/nest.sh),
 never on the user's display.
 
-    web/shell/test/c5_live.py --out .qwork/c5 --inject .qwork/inject/release/inject
+    shell/test/c5_live.py --out .qwork/c5 --inject .qwork/inject/release/inject
 
 The page (pages/c5.html) has six matches of "needle" (one is "Needle" with a capital) at known
 heights and reports its scrollY in its title. What happened is read from the shell's log (the
@@ -40,7 +40,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

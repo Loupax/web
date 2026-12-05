@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """C-FLICKER live check: fixed elements must not flicker while a page scrolls on the dmabuf path.
 
-    web/shell/test/c_flicker_live.py --out .qwork/c-flicker [--seconds 20] [--compare]
+    shell/test/c_flicker_live.py --out .qwork/c-flicker [--seconds 20] [--compare]
 
 The bug (user, 2026-11-23): scrolling YouTube made its fixed header and sidebar flicker, only with
 dmabuf (C6d) on an NVIDIA desktop. The engine commits a dmabuf as soon as its drawing is queued
@@ -10,7 +10,7 @@ header, sidebar, overlays) were missing from some frames. The fix (`src/sync.rs`
 `src/syncobj.rs`) holds such commits until the buffer is ready (explicit sync, else the
 dmabuf's implicit fence) and releases buffers only after the shell's GPU has read them.
 
-The check runs the shell on the GPU nest (web/tools/gpu-nest.sh: KWin --virtual on the GPU,
+The check runs the shell on the GPU nest (tools/gpu-nest.sh: KWin --virtual on the GPU,
 dmabuf offered; no window on the desktop), loads test/pages/flicker.html (a magenta fixed header
 and sidebar over a long page, under 24 full-window backdrop-blur layers so every engine frame
 costs the GPU milliseconds: a frame sampled early shows no header) and scrolls it with wheel
@@ -23,7 +23,7 @@ CEF 156 uses when offered) and once with WEB_NO_SYNCOBJ=1 (the dmabuf's implicit
 --compare also runs it with WEB_NO_BUFFER_SYNC=1 (the shell before the fix) and expects
 torn frames there (shows the check detects the bug). Exit 0 on PASS; 2 = SKIP (no GPU path:
 the shell did not offer dmabuf, e.g. a software renderer). Screenshots/logs go to --out (never
-commit them). Needs web/shell/target/debug/web and web/host-cef/target/debug/web-host-cef."""
+commit them). Needs shell/target/debug/web and host-cef/target/debug/web-host-cef."""
 
 import argparse
 import base64
@@ -208,7 +208,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(live.SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--wayland", help="run on this Wayland display instead of a GPU nest from web/tools/gpu-nest.sh")
+    ap.add_argument("--wayland", help="run on this Wayland display instead of a GPU nest from tools/gpu-nest.sh")
     ap.add_argument("--seconds", type=int, default=20, help="how long to scroll (default 20)")
     ap.add_argument("--min-frames", type=int, default=150, help="frames the probe must see (default 150)")
     ap.add_argument("--port", type=int, default=9337, help="the engine's DevTools port (default 9337)")

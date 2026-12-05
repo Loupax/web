@@ -1,7 +1,7 @@
 #!/bin/bash
 # Wait for the newest main CI run; push local tracking commits and reinstall ONLY if it succeeded.
 # usage: ci_then_push.sh [--install <crate dir>|none]   (default: none since A-ARCHIVE1; e.g. --install wire2, --install web)
-# `--install web` runs web/install.sh (shell + host + CEF runtime into ~/.local), not cargo install.
+# `--install web` runs install.sh (shell + host + CEF runtime into ~/.local), not cargo install.
 INSTALL=none
 [ "$1" = --install ] && INSTALL=$2
 cd "$(dirname "$0")/.." || exit 2
@@ -18,11 +18,11 @@ git push -q origin main || { sleep 15; git fetch -q origin && git rebase -q orig
 git log --oneline -1 origin/main
 [ "$INSTALL" = none ] && { echo "--install none: skipping cargo install"; exit 0; }
 if [ "$INSTALL" = web ]; then
-  # web needs CEF's runtime files beside the host: web/install.sh builds and installs both (user's machine only).
+  # web needs CEF's runtime files beside the host: install.sh builds and installs both (user's machine only).
   if [ -d "$HOME/.cache/web-spike/cef" ]; then
     # C-H264-BUILD: prefer our own CEF with proprietary codecs when it has been built (never committed).
     if [ -d "$HOME/.cache/web-cef-build/dist" ]; then export CEF_PATH=$HOME/.cache/web-cef-build/dist; echo "web: using CEF from $CEF_PATH"; fi
-    timeout 3000 web/install.sh 2>&1 | tail -2
+    timeout 3000 ./install.sh 2>&1 | tail -2
   else
     echo "not the user's machine: skipping web install"
   fi

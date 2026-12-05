@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """C-PAGE-DBLCLICK live check: a double click on page text selects the word under the pointer and a triple
-click the paragraph, as in Chrome (KEYS.md T260-T261), in the headless nested dwl (web/tools/nest.sh), never
+click the paragraph, as in Chrome (KEYS.md T260-T261), in the headless nested dwl (tools/nest.sh), never
 on the user's display. The test page (test/pages/dblclick.html) puts every mousedown's and mouseup's click
 count (`event.detail`) and the page's selection in its title.
 
-    web/shell/test/c_page_dblclick_live.py --out .qwork/c-dblclick --inject .qwork/inject/release/inject
+    shell/test/c_page_dblclick_live.py --out .qwork/c-dblclick --inject .qwork/inject/release/inject
 
 Clicks use inject's `dclick` / `tclick` (presses 100 ms apart in one run): one `click` per inject run is ~600 ms
 apart, past Chromium's 500 ms (the last step shows it).
@@ -45,7 +45,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

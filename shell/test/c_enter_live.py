@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """C-ENTER + C-CARETCMD live check: Enter in NORMAL goes to the page (KEYS.md T18-T20) and
 `:set caret` / `:set nocaret` / `:set caret?` switch Chromium's caret browsing at runtime.
-Driven with injected input inside the headless nested dwl (web/tools/nest.sh), never on the
+Driven with injected input inside the headless nested dwl (tools/nest.sh), never on the
 user's display.
 
-    web/shell/test/c_enter_live.py --out .qwork/center --inject .qwork/inject/release/inject
+    shell/test/c_enter_live.py --out .qwork/center --inject .qwork/inject/release/inject
 
 The page (pages/center.html) reports in its title its scrollY, the selection's anchor
 (`sel=<element id>:<offset>`, where caret browsing puts the caret), the focused element, the
@@ -42,7 +42,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

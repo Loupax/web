@@ -2,7 +2,7 @@
 """C-LIVE-XDG guard: a live script must not start the shell with the user's XDG homes (their init.js would
 load). Every script in this directory that spawns the shell must import `live` (or `livelib`, which does),
 whose import gives the process empty temporary XDG_CONFIG_HOME/XDG_STATE_HOME/XDG_DATA_HOME; the desktop
-check shell script sets its own. Run: python3 -m unittest web/shell/test/test_live_xdg.py"""
+check shell script sets its own. Run: python3 -m unittest shell/test/test_live_xdg.py"""
 import glob
 import os
 import re

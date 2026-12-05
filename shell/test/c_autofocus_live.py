@@ -2,10 +2,10 @@
 """C-AUTOFOCUS live check (KEYS.md T29, T32, T13, T6, `gi`): only a focus the user caused switches to
 INPUT; a field the page focuses itself is blurred ("parked") and NORMAL stays, `i` gives it the focus
 back, `gi` focuses the last (else the first visible) text field. Headless nested dwl
-(web/tools/nest.sh), never the user's display; a PRIVATE D-Bus session bus
-(web/tools/notify-probe/private-bus.conf, no service activation), never the user's session bus.
+(tools/nest.sh), never the user's display; a PRIVATE D-Bus session bus
+(tools/notify-probe/private-bus.conf, no service activation), never the user's session bus.
 
-    web/shell/test/c_autofocus_live.py --out .qwork/autofocus --inject .qwork/inject/release/inject
+    shell/test/c_autofocus_live.py --out .qwork/autofocus --inject .qwork/inject/release/inject
 
 Pages (test/pages): autofocus.html (an autofocus field with a blur handler that shows a validation
 message, a second field, a tall body), twofields.html (a read-only field, then two fields),
@@ -51,7 +51,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_AUTOFOCUS_PRIVATE_BUS"):
         # Again, inside a fresh private session bus that ends with us (as c_bell_live.py).

@@ -2,7 +2,7 @@
 # C-WALLET: start web-host-cef on a PRIVATE D-Bus (private-bus.conf: no service activation) with
 # optional fake KWallet / Secret Service on it, record every D-Bus message the host sends
 # (dbus-monitor on the private bus), and show how the cookie was stored.
-# Usage: WAYLAND_DISPLAY=wayland-N web/tools/wallet-probe/run.sh OUT_DIR TAG FAKES [SECONDS] [host args...]
+# Usage: WAYLAND_DISPLAY=wayland-N tools/wallet-probe/run.sh OUT_DIR TAG FAKES [SECONDS] [host args...]
 #   FAKES: none | kwallet | secrets | both   (what the fake bus offers)
 #   env XDG_CURRENT_DESKTOP=KDE|GNOME|... is passed through (Chromium picks the backend from it);
 #   WEB_HOST_BIN: host binary (default: the installed ~/.local/lib/web/current/web-host-cef)
@@ -27,7 +27,7 @@ sleep 1
 UNIT=web-host-cef-wallet-$$
 PROFILE=${WEB_HOST_PROFILE:-$OUT/profile-$TAG}
 export WEB_HOST_BIN=${WEB_HOST_BIN:-$HOME/.local/lib/web/current/web-host-cef}
-WEB_HOST_UNIT=$UNIT WEB_HOST_PROFILE=$PROFILE "$HERE/../../host-cef/run.sh" \
+WEB_HOST_UNIT=$UNIT WEB_HOST_PROFILE=$PROFILE "$HERE/../host-cef/run.sh" \
   --url "http://127.0.0.1:$PORT/" "$@" > "$OUT/$TAG.host.log" 2>&1 & HPID=$!
 sleep "$SECS"
 systemctl --user stop "$UNIT.scope" 2>/dev/null || true

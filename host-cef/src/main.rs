@@ -1,6 +1,6 @@
 //! web-host-cef: the CEF (Chromium) engine host. It shows one page in one window
 //! (no browser UI) and is driven by the shell over a control socket in protocol v1
-//! (web/PROTOCOL.md; encoding in protocol.rs).
+//! (PROTOCOL.md; encoding in protocol.rs).
 //!
 //! The same binary is the browser process and every CEF helper process
 //! (renderer, GPU, network, ...): CEF re-executes it with `--type=<kind>` and

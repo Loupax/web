@@ -1,4 +1,4 @@
-//! The shell's side of the engine-host control protocol v0 (web/PROTOCOL.md): JSON lines,
+//! The shell's side of the engine-host control protocol v0 (PROTOCOL.md): JSON lines,
 //! events tagged by "event", commands by "cmd". Unknown fields and unknown events are
 //! ignored (both sides ignore what they do not know).
 

@@ -1,19 +1,19 @@
 #!/bin/bash
 # Start a nested dwl for live tests and print its socket name (e.g. wayland-1) on stdout.
 # The dwl PID is written to $OUT/dwl.pid.
-# Usage: web/tools/nest.sh [--windowed] [--new|--stop|--x11-display] [OUT_DIR]   (default: ${TMPDIR:-/tmp}/scratchy-nest)
+# Usage: tools/nest.sh [--windowed] [--new|--stop|--x11-display] [OUT_DIR]   (default: ${TMPDIR:-/tmp}/scratchy-nest)
 #
 # NEST-HEADLESS (default): dwl on the wlroots HEADLESS backend. No display is needed and no
 # window appears on the user's desktop; the headless output still produces frames (60 Hz),
 # so clients (CEF) keep getting frame callbacks, grim screenshots work (wlr-screencopy) and
-# web/tools/inject works (virtual keyboard + virtual pointer). Stock dwl advertises no seat
+# tools/inject works (virtual keyboard + virtual pointer). Stock dwl advertises no seat
 # capabilities without a backend input device, so clients would never bind wl_pointer or
 # wl_keyboard; the helper therefore runs a dwl built from the user's dwl source with
 # nest/dwl-headless.patch (seat advertises pointer+keyboard, output size from
 # NEST_HEADLESS_SIZE). It is built once into <worktree>/.qwork/nest-dwl/ (rebuilt when the
 # source or the patch changes; takes a few seconds). C6E-NEST: the headless dwl also relays
 # text-input-v3 <-> input-method-v2 (no keyboard grab, no input popups) and logs what it relays to
-# dwl.log as `nest-ime: ...`; `web/tools/inject ime` is a scripted input method for it.
+# dwl.log as `nest-ime: ...`; `tools/inject ime` is a scripted input method for it.
 #   NEST_SIZE   headless output size WxH (default 960x1006, what notab.py/inject assume);
 #               also written to the registry file `size`. Logical px: with NEST_SCALE the
 #               output has NEST_SIZE * NEST_SCALE pixels (grim's screenshots are that big)
@@ -63,7 +63,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 OUT=${1:-${TMPDIR:-/tmp}/scratchy-nest}
-ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || echo "$HERE/../..")
+ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || echo "$HERE/..")
 REG=${NEST_REG:-$ROOT/.qwork/nest}
 SIZE=${NEST_SIZE:-960x1006}
 SCALE=${NEST_SCALE:-1}

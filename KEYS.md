@@ -1,16 +1,16 @@
 # Keys: input mode, normal mode, search
 
-Carried over from `../archived/scratchy/KEYS.md` (2026-11-23, decision "Architecture C" in
+Carried over from `https://github.com/Loupax/vibe-it/blob/main/archived/scratchy/KEYS.md` (2026-11-23, decision "Architecture C" in
 DECISIONS.md). The modes, rows, numbers and decisions are scratchy's, unchanged unless a
 note marked **web:** says otherwise. Item names in the decision log (QKEYS-D, QSEARCH-D,
-QCOMP-D, ...) refer to `../archived/scratchy/TODO.txt`. "scratchy" below means the shell, `web-shell`.
+QCOMP-D, ...) refer to `https://github.com/Loupax/vibe-it/blob/main/archived/scratchy/TODO.txt`. "scratchy" below means the shell, `web-shell`.
 
 **web: who sees the keys.** `web-shell` is the Wayland compositor the engine host's
 windows live in, so it receives every key and pointer event first and decides what the
 host window gets (`wl_keyboard` / `wl_pointer`). "Delivered to the page" means "the
 compositor forwards the event to the host window"; "not delivered" means the host never
 sees it. No engine API is needed for that. What the compositor cannot know by itself
-comes from the host over the control socket (web/TODO.txt C1): which element has focus
+comes from the host over the control socket (TODO.txt C1): which element has focus
 after a click (T29, T32), and find-in-page (Search).
 
 Status: **built in web by C3** (`shell/src/keys.rs`, `config.rs`, `completion.rs`,
@@ -19,7 +19,7 @@ check `shell/test/c3_live.py`), Search built by C5 (`shell/src/tests/search_test
 check `shell/test/c5_live.py`), clipboard (`@+`, `:yank`, paste) built by C6 (`shell/src/tests/c6_tests.rs`, live check `shell/test/c6_live.py`), Enter in NORMAL by C-ENTER (`shell/src/tests/c_enter_tests.rs`, live
 check `shell/test/c_enter_live.py`), the picker by C-PICK (`shell/src/picker.rs`, `shell/src/tests/c_pick_tests.rs`,
 live check `shell/test/c_pick_live.py`), buffers by C4 (`shell/src/buffers.rs`, `shell/src/tests/c4_tests.rs`, live check
-`shell/test/c4_live.py`). **This file is the source of truth** for web's keys: when web/TODO.txt and this
+`shell/test/c4_live.py`). **This file is the source of truth** for web's keys: when TODO.txt and this
 file disagree, this file wins. Rows marked *(proposed)* are Claude's
 proposals that the user has not confirmed yet; they are built as written unless the
 user changes them before the item starts.

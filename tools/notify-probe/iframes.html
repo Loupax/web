@@ -6,7 +6,7 @@
      creates the frame's script context while the page's strict function is still on the stack; with
      a non-configurable `Notification` defined at OnContextCreated, Blink's later install of the real
      one then throws (strict caller) and its FromJust aborts the renderer. Run with
-     `PROBE_PAGE=iframes.html web/tools/notify-probe/run.sh OUT TAG`. Findings: console lines
+     `PROBE_PAGE=iframes.html tools/notify-probe/run.sh OUT TAG`. Findings: console lines
      `notify-iframes: <key> = <json>` and OUT/<tag>.json (no json = the renderer died). -->
 <body style="font: 14px sans-serif">
 <pre id="out"></pre>

@@ -21,8 +21,8 @@ Architecture C (DECISIONS.md, TODO.txt C1-C8):
   window of its own, the page only; it hides every page but the shown one), and is driven by the shell over a control socket
   (`PROTOCOL.md`).
 
-`web` succeeds [`scratchy`](../archived/scratchy/), which is paused (see
-`../archived/scratchy/DECISIONS.md`). scratchy's own engine is not carried over; its shell is.
+`web` succeeds [`scratchy`](https://github.com/Loupax/vibe-it/blob/main/archived/scratchy/), which is paused (see
+`https://github.com/Loupax/vibe-it/blob/main/archived/scratchy/DECISIONS.md`). scratchy's own engine is not carried over; its shell is.
 
 - `KEYS.md`: modes, bindings, completion (from scratchy).
 - `SCRIPTING.md`: one `init.js` per profile (`--profile`, `default` without it), ES modules shared
@@ -41,9 +41,9 @@ Architecture C (DECISIONS.md, TODO.txt C1-C8):
 
 ## Install and uninstall
 
-    web/install.sh [--prefix DIR] [--no-build]     # default prefix ~/.local, no root
+    ./install.sh [--prefix DIR] [--no-build]     # default prefix ~/.local, no root
 
-Builds web/shell and web/host-cef in release mode (`nice -n 19 ionice -c3`; the CEF
+Builds shell and host-cef in release mode (`nice -n 19 ionice -c3`; the CEF
 download is cached under `$HOME/.cache/web-spike/cef`, see `host-cef/README.md`) and installs
 `PREFIX/lib/web/<version>/` (web, web-host-cef and CEF's runtime files together),
 `PREFIX/lib/web/current` (symlink to the newest version) and `PREFIX/bin/web` (symlink to
@@ -74,14 +74,14 @@ Unpack it on the other PC and install (Rust toolchain needed; no Chromium checko
 
     mkdir -p ~/.cache/web-cef-build
     tar -C ~/.cache/web-cef-build -xzf cef-156.0.31-codecs.tar.gz
-    CEF_PATH=$HOME/.cache/web-cef-build/dist web/install.sh
+    CEF_PATH=$HOME/.cache/web-cef-build/dist ./install.sh
 
 `CEF_PATH` must hold `<version>/cef_linux_x86_64/` (with its `archive.json`), and that version
 must be the CEF release the `cef` crate in `host-cef/Cargo.toml` is made for: crate 156.7.0 =
 CEF 156.0.31 today (the crate has its own numbering). After a crate bump the old archive no longer
 fits: rebuild with `tools/cef-build/` (its README says how to find the matching CEF) and pack again.
 `coordinator/ci_then_push.sh --install web` uses `~/.cache/web-cef-build/dist` automatically when
-it exists. To check H.264 works: `python3 -I web/tools/codec-probe/serve.py 18731 /tmp/probe`,
+it exists. To check H.264 works: `python3 -I tools/codec-probe/serve.py 18731 /tmp/probe`,
 then `web http://127.0.0.1:18731/probe.html?tag=x` (H264 should be listed on the page). Without `CEF_PATH`, `install.sh` goes back to the stock CEF.
 
 Uninstall (state lives apart, in `~/.local/state/web/profiles/NAME` per profile, and is kept unless you remove it;

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """C3 live check: the keys, the status bar and the command line of web-shell, driven with
-injected input inside the headless nested dwl (web/tools/nest.sh), never on the user's display.
+injected input inside the headless nested dwl (tools/nest.sh), never on the user's display.
 
-    web/shell/test/c3_live.py --out .qwork/c3 --inject .qwork/inject/release/inject
+    shell/test/c3_live.py --out .qwork/c3 --inject .qwork/inject/release/inject
 
 Each step names the KEYS.md rows it shows. What happened is read from the shell's log (the
 status bar is logged as `bar: ...` whenever it changes, every command sent as `command: ...`,
@@ -11,7 +11,7 @@ saw (keydown and keyup) in its title. Screenshots of the bar go into --out (neve
 The state directory is --out/state (its history file is checked at the end). Exit 0 when
 every step passed.
 
-Needs what test/live.py needs (C2): web/shell/target/debug/web, web/host-cef/target/debug/
+Needs what test/live.py needs (C2): shell/target/debug/web, host-cef/target/debug/
 web-host-cef, the inject tool, grim, dwl; and PIL for the bar pixels."""
 
 import argparse
@@ -59,7 +59,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

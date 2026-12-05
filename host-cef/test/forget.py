@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """P-FORGET check: `forget-site` and `--no-window --forget-site` of web-host-cef
-(web/PROTOCOL.md, web/STASH.md "Forget site") against local test sites.
+(PROTOCOL.md, STASH.md "Forget site") against local test sites.
 
-    web/host-cef/test/forget.py --out .qwork/forget            # headless (no display needed)
-    WAYLAND_DISPLAY=wayland-1 web/host-cef/test/forget.py --out .qwork/forget-wl --wayland
+    host-cef/test/forget.py --out .qwork/forget            # headless (no display needed)
+    WAYLAND_DISPLAY=wayland-1 host-cef/test/forget.py --out .qwork/forget-wl --wayland
 
 It serves three hostnames from one local server: site-a.test and sub.site-a.test (the
 site that is forgotten) and site-b.test (kept). Chromium resolves them to the server
@@ -363,7 +363,7 @@ def main():
     ap.add_argument("--x11", action="store_true", help="show the page on DISPLAY")
     a = ap.parse_args()
     if a.wayland and not os.environ.get("WAYLAND_DISPLAY"):
-        sys.exit("forget.py: --wayland needs WAYLAND_DISPLAY (a nested compositor, web/tools/nest.sh)")
+        sys.exit("forget.py: --wayland needs WAYLAND_DISPLAY (a nested compositor, tools/nest.sh)")
     return run(a)
 
 

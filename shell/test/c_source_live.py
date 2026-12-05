@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """C-SCRIPT-ERRBAR + C-SOURCE + C-ECHO live check (SCRIPTING.md ":source", ":echo", KEYS.md T148-T157): under
 a TEMPORARY XDG_CONFIG_HOME (in --out, never the user's ~/.config), in the headless nested dwl
-(web/tools/nest.sh), on a PRIVATE D-Bus session bus, local pages only (127.0.0.1).
+(tools/nest.sh), on a PRIVATE D-Bus session bus, local pages only (127.0.0.1).
 
-    web/shell/test/c_source_live.py --out .qwork/c-source --inject .qwork/inject/release/inject
+    shell/test/c_source_live.py --out .qwork/c-source --inject .qwork/inject/release/inject
 
 Run 1: an init.js that throws: its `init.js:LINE: message` is still in the bar after the first page loaded;
 the file is edited (the user command `Old` replaced by `New`, a `ready` handler that would open a buffer, no
@@ -53,7 +53,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_SOURCE_PRIVATE_BUS"):
         env = dict(os.environ, C_SOURCE_PRIVATE_BUS="1")

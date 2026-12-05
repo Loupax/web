@@ -3,7 +3,7 @@ name = "web"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "web-shell: the browser's compositor shell (web/TODO.txt C2, C3)"
+description = "web-shell: the browser's compositor shell (TODO.txt C2, C3)"
 
 # Own workspace root, like host-cef: joins no other build.
 [workspace]

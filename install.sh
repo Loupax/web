@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install web (the shell) and web-host-cef (Chromium) with CEF's runtime files, no root.
 #
-#   web/install.sh [--prefix DIR] [--no-build]       (default prefix: $HOME/.local)
+#   install.sh [--prefix DIR] [--no-build]       (default prefix: $HOME/.local)
 #
 # Layout:
 #   PREFIX/lib/web/<version>/   web, web-host-cef, libcef.so, *.pak, icudtl.dat, snapshots, locales/ ...
@@ -21,9 +21,9 @@
 # switched with an atomic rename. The previous version stays (running browsers keep
 # using it); older ones are removed.
 #
-# Env: CEF_PATH (CEF cache root, default $HOME/.cache/web-spike/cef, as web/host-cef/README.md),
+# Env: CEF_PATH (CEF cache root, default $HOME/.cache/web-spike/cef, as host-cef/README.md),
 #      or CEF_PATH=$HOME/.cache/web-cef-build/dist for the local proprietary-codecs build
-#      (H.264/AAC; web/tools/cef-build/README.md; never publish that install),
+#      (H.264/AAC; tools/cef-build/README.md; never publish that install),
 #      WEB_BUILD_DIR (cargo target dirs go to $WEB_BUILD_DIR/shell and /host-cef; default:
 #      <crate>/target). Nothing is built in /tmp.
 set -eu

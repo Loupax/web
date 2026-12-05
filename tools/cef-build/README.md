@@ -3,7 +3,7 @@
 `build.sh` builds the CEF binary distribution web-host-cef uses (CEF 156.0.31, the version
 the `cef` crate `=156.7.0` pins) from source with H.264/AAC turned on, so `<video>`/MSE play
 avc1 and WebRTC offers H.264 (OpenH264 encoder, FFmpeg decoder): what Webex checks
-(`web/notes/C-WEBEX.md`). The user approved it (`web/DECISIONS.md` 2026-11-23 "H.264: build
+(`notes/C-WEBEX.md`). The user approved it (`DECISIONS.md` 2026-11-23 "H.264: build
 CEF ourselves").
 
 **Never commit, upload or publish the result** (H.264/AAC are patent-encumbered; this
@@ -12,16 +12,16 @@ build and the distribution stay in `~/.cache/web-cef-build`.
 
 ## Use it
 
-    web/tools/cef-build/build.sh          # all steps; hours; see "Cost" below
-    CEF_PATH=$HOME/.cache/web-cef-build/dist web/install.sh
+    tools/cef-build/build.sh          # all steps; hours; see "Cost" below
+    CEF_PATH=$HOME/.cache/web-cef-build/dist install.sh
     # or for a dev build of the host:
-    cd web/host-cef && CEF_PATH=$HOME/.cache/web-cef-build/dist cargo build --release
+    cd host-cef && CEF_PATH=$HOME/.cache/web-cef-build/dist cargo build --release
 
 `install.sh` and the host's build take the distribution through `CEF_PATH` as they take the
 prebuilt one (`$HOME/.cache/web-spike/cef` stays the default): `build.sh install` lays it out
 as `dist/156.0.31/cef_linux_x86_64/` with an `archive.json`, which is what cef-dll-sys looks
 for. cef-dll-sys re-runs when `CEF_PATH` changes, so switching back and forth just rebuilds.
-Check the result with the codec probe (`web/tools/codec-probe/`): `canPlayType('video/mp4;
+Check the result with the codec probe (`tools/codec-probe/`): `canPlayType('video/mp4;
 codecs="avc1.42E01E"')` is `"probably"` and `RTCRtpSender/RTCRtpReceiver.getCapabilities('video')`
 list `video/H264`.
 
@@ -60,7 +60,7 @@ Env: `CEF_BUILD_ROOT` (default `~/.cache/web-cef-build`), `CEF_BRANCH` (8078), `
 - **Sysroot** (`use_sysroot=true`): Chromium's Debian bullseye sysroot, downloaded by the
   hooks, instead of Fedora's `-devel` packages (CEF's default for local builds is
   `use_sysroot=false`, which would need many of them). Nothing is installed on the system.
-- **Variant A, not A2** (`web/notes/C-WEBEX.md`): OpenH264 and FFmpeg are Chromium's bundled
+- **Variant A, not A2** (`notes/C-WEBEX.md`): OpenH264 and FFmpeg are Chromium's bundled
   copies. A2 (the system `libopenh264.so` and FFmpeg) is possible with Chromium's own
   unbundling (`build/linux/unbundle/openh264.gn`, `ffmpeg.gn`, `replace_gn_files.py`), but
   those libraries are not in the sysroot, so it means `use_sysroot=false` and building
@@ -69,18 +69,18 @@ Env: `CEF_BUILD_ROOT` (default `~/.cache/web-cef-build`), `CEF_BRANCH` (8078), `
 
 ## Rebuild for a new CEF / Chromium security release
 
-1. Bump the `cef`/`cef-dll-sys` crates in `web/host-cef/Cargo.toml` to the new version
+1. Bump the `cef`/`cef-dll-sys` crates in `host-cef/Cargo.toml` to the new version
    (cef-dll-sys refuses a distribution newer than the crate's version) and build the host
    once as usual (default `CEF_PATH`): that downloads the matching prebuilt, whose
    `include/cef_version.h` gives `CEF_COMMIT_HASH` (-> `CEF_COMMIT`) and
    `CHROME_VERSION_BUILD` (-> `CEF_BRANCH`).
-2. `CEF_COMMIT=<hash> CEF_BRANCH=<build> web/tools/cef-build/build.sh` — sync moves the CEF
+2. `CEF_COMMIT=<hash> CEF_BRANCH=<build> tools/cef-build/build.sh` — sync moves the CEF
    checkout to the new commit and Chromium to the tag CEF names (shallow fetches, no
    history), re-applies CEF's patches and runs the hooks; the build is incremental (siso
    rebuilds what changed). Expected, not yet measured: a security release within one
    branch is a fraction of the first build (a version bump touches `chrome/VERSION`, which
    many targets depend on); a new branch (new Chromium major) is close to a fresh build.
-3. Then `CEF_PATH=$HOME/.cache/web-cef-build/dist web/install.sh` as above, and the codec
+3. Then `CEF_PATH=$HOME/.cache/web-cef-build/dist install.sh` as above, and the codec
    probe again.
 4. Old `dist/<version>` dirs can be deleted by name once nothing uses them.
 
@@ -118,4 +118,4 @@ passes `host-cef/test/drive.py` in the headless nest (6G scope as usual), and th
 in it reports: `RTCRtpSender` video H264 x6 (42001f/42e01f/4d001f, packetization 0/1),
 `RTCRtpReceiver` H264 x8 (+ f4001f), offer rtpmaps with H264, `canPlayType` avc1.42E01E and
 mp4a.40.2 "probably", MSE avc1 true, MediaRecorder h264/avc1 true, WebCodecs avc1
-encode/decode true (the prebuilt: none of these; `web/notes/C-WEBEX.md`). HEVC stays "".
+encode/decode true (the prebuilt: none of these; `notes/C-WEBEX.md`). HEVC stays "".

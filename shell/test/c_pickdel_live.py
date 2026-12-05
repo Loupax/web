@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """C-PICKDEL live check: Ctrl-d in the picker (KEYS.md "Deleting from a picker", T158-T163) in the
-headless nested dwl (web/tools/nest.sh), never on the user's display.
+headless nested dwl (tools/nest.sh), never on the user's display.
 
-    web/shell/test/c_pickdel_live.py --out .qwork/c-pickdel --inject .qwork/inject/release/inject
+    shell/test/c_pickdel_live.py --out .qwork/c-pickdel --inject .qwork/inject/release/inject
 
 The state directory (--out/state) gets a seeded history file before the shell starts. Steps:
 `:historySearch` opens the picker; Ctrl-d asks (the bar logs `delete history entry <url>? (y/n)` and
@@ -46,7 +46,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_PICKDEL_PRIVATE_BUS"):
         env = dict(os.environ, C_PICKDEL_PRIVATE_BUS="1")

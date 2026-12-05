@@ -1,7 +1,7 @@
 // Sonar: unified fuzzy/literal finder with live read-only page previews for web.
 //
 // Install into ~/.config/web/lib/ with:
-//   web/plugins/install.sh
+//   plugins/install.sh
 //
 // Usage in ~/.config/web/profiles/<profile>/init.js:
 //   import { setupSonar } from "../../lib/sonar.js";

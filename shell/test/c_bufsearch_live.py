@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """C-BUFSEARCH live check: `web.buffers.searchContents` searches the visible text of every open buffer
 inside the engine host (issue #805; SCRIPTING.md "Searching page text"; PROTOCOL.md "Searching page
-text"), in the headless nested dwl (web/tools/nest.sh), never on the user's display.
+text"), in the headless nested dwl (tools/nest.sh), never on the user's display.
 
-    web/shell/test/c_bufsearch_live.py --out .qwork/cbufsearch --inject .qwork/inject/release/inject \\
+    shell/test/c_bufsearch_live.py --out .qwork/cbufsearch --inject .qwork/inject/release/inject \\
         --web .qwork/target-shell/debug/web --host-bin .qwork/target-host/debug/web-host-cef
 
 XDG_CONFIG_HOME is a temporary dir under --out. Its init.js opens, at `ready`, five buffers from
@@ -75,7 +75,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

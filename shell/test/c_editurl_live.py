@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """C-EDITURL live check: `:go ` fills in the page's URL, selected (KEYS.md T129-T133), in the headless nested dwl
-(web/tools/nest.sh), never on the user's display, with a TEMPORARY state directory under --out (never the user's),
-a local 127.0.0.1 page, on a PRIVATE D-Bus session bus (web/tools/notify-probe/private-bus.conf):
+(tools/nest.sh), never on the user's display, with a TEMPORARY state directory under --out (never the user's),
+a local 127.0.0.1 page, on a PRIVATE D-Bus session bus (tools/notify-probe/private-bus.conf):
 
-    web/shell/test/c_editurl_live.py --out .qwork/editurl --inject web/tools/inject/target/release/inject
+    shell/test/c_editurl_live.py --out .qwork/editurl --inject tools/inject/target/release/inject
 
 Steps: `:go ` shows the page's URL selected (screenshot highlight.png, looked at by the implementer, not
 committed); Backspace wipes it and leaves `go ` (no refill); `:go `, End, typing the end of the URL and Enter
@@ -38,7 +38,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_EDITURL_PRIVATE_BUS"):
         env = dict(os.environ, C_EDITURL_PRIVATE_BUS="1")

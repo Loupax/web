@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""P-COOKIES check: web-host-cef blocks third-party cookies by default (web/STASH.md
-"Cookies", web/PROTOCOL.md "What every engine host implements").
+"""P-COOKIES check: web-host-cef blocks third-party cookies by default (STASH.md
+"Cookies", PROTOCOL.md "What every engine host implements").
 
-    web/host-cef/test/cookies.py --out .qwork/cookies            # headless (no display needed)
+    host-cef/test/cookies.py --out .qwork/cookies            # headless (no display needed)
 
 Two sites served over https by one local server (a self-signed certificate, so
 `SameSite=None; Secure` cookies, the only kind a third party can use, are possible):
@@ -324,7 +324,7 @@ def main():
     a, rest = ap.parse_known_args()
     a.chromium = rest
     if a.wayland and not os.environ.get("WAYLAND_DISPLAY"):
-        sys.exit("cookies.py: --wayland needs WAYLAND_DISPLAY (a nested compositor, web/tools/nest.sh)")
+        sys.exit("cookies.py: --wayland needs WAYLAND_DISPLAY (a nested compositor, tools/nest.sh)")
     return run(a)
 
 

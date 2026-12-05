@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """C-PICK live check: the picker (KEYS.md "Picker", T58-T68) in the headless nested dwl
-(web/tools/nest.sh), never on the user's display.
+(tools/nest.sh), never on the user's display.
 
-    web/shell/test/c_pick_live.py --out .qwork/c-pick --inject .qwork/inject/release/inject
+    shell/test/c_pick_live.py --out .qwork/c-pick --inject .qwork/inject/release/inject
 
 The state directory (--out/state) gets a seeded history file before the shell starts. Steps:
 `:historySearch` opens the picker over the history (the bar logs `>| pick history [1/N of N] <url>`)
@@ -48,7 +48,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

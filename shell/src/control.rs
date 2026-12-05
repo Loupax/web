@@ -1,4 +1,4 @@
-//! The control socket (web/PROTOCOL.md "Transport"): the shell listens on a Unix socket in
+//! The control socket (PROTOCOL.md "Transport"): the shell listens on a Unix socket in
 //! a private directory under $XDG_RUNTIME_DIR, the engine host connects once.
 
 use std::io::Read;

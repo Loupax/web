@@ -8,10 +8,10 @@ white frame, so the shell asks the host to keep a previewed page drawing, `set-v
 buffer's (drawn full size behind and scaled in the window), then
 `contain`, a text buffer, a buffer opened and hidden at once, a killed buffer (placeholder) and an unknown
 number (TypeError). Pixels are read from grim shots and from the shell's own probe (WEB_PROBE) inside the
-window's interior. Local pages only (127.0.0.1), in the headless nested dwl (web/tools/nest.sh), on a PRIVATE
+window's interior. Local pages only (127.0.0.1), in the headless nested dwl (tools/nest.sh), on a PRIVATE
 D-Bus session bus.
 
-    web/shell/test/c_floatpage_live.py --out .qwork/c-floatpage --inject .qwork/inject/release/inject
+    shell/test/c_floatpage_live.py --out .qwork/c-floatpage --inject .qwork/inject/release/inject
 
 Screenshots go into --out (never commit them). Exit 0 when every step passed; the report says what the
 background page showed. Needs what test/live.py needs, and PIL."""
@@ -81,7 +81,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_FLOATPAGE_PRIVATE_BUS"):
         env = dict(os.environ, C_FLOATPAGE_PRIVATE_BUS="1")

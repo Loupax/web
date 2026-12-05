@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
 """C2 live check: browse a test page in web-shell with injected mouse and keyboard, inside
-the nested dwl (web/tools/nest.sh), never on the user's display.
+the nested dwl (tools/nest.sh), never on the user's display.
 
-    web/shell/test/live.py --out .qwork/c2-wayland            # shell as a Wayland window
-    web/shell/test/live.py --out .qwork/c2-x11 --x11          # shell as an X11 window (nested Xwayland)
-    web/shell/test/live.py --out .qwork/c2-proxy --proxy      # also through a local forward proxy
+    shell/test/live.py --out .qwork/c2-wayland            # shell as a Wayland window
+    shell/test/live.py --out .qwork/c2-x11 --x11          # shell as an X11 window (nested Xwayland)
+    shell/test/live.py --out .qwork/c2-proxy --proxy      # also through a local forward proxy
 
 The shell runs in a memory-capped systemd scope (it starts web-host-cef, so the scope covers
 every CEF process) that is stopped at the end in any case. Pages come from test/pages on
-127.0.0.1. Each step injects input (web/tools/inject) and waits for what it must cause:
+127.0.0.1. Each step injects input (tools/inject) and waits for what it must cause:
 page titles (the page reports clicks, typing, select, scroll, fullscreen in its title,
 which the host sends as `title` events the shell logs), cursor changes and popups (the
 shell's log), and the page server's request log. Screenshots of the test page go into
 --out (never commit them). Exit 0 when every step passed.
 
-Needs: web/shell/target/debug/web, web/host-cef/target/debug/web-host-cef (or --web,
---host-bin), the inject tool (--inject; build web/tools/inject), grim, dwl (and Xwayland
+Needs: shell/target/debug/web, host-cef/target/debug/web-host-cef (or --web,
+--host-bin), the inject tool (--inject; build tools/inject), grim, dwl (and Xwayland
 for --x11).
 
-C6b: at a nest scale (`NEST_SCALE=2 web/shell/test/live.py ...`, passed on to nest.sh) the
+C6b: at a nest scale (`NEST_SCALE=2 shell/test/live.py ...`, passed on to nest.sh) the
 coordinates stay logical: the output's logical size is grim's pixels over the nest's scale
 (nest.sh's registry), and pixel checks on screenshots multiply by it."""
 
@@ -158,7 +158,7 @@ def main():
     ap.add_argument("--proxy", action="store_true", help="route the page through host-cef/test/fwd_proxy.py")
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -173,7 +173,7 @@ def main():
         disp = subprocess.run([os.path.join(WEB, "tools/nest.sh"), "--x11-display"], check=True,
                               capture_output=True, text=True).stdout.strip()
         if not disp:
-            raise SystemExit("the nested dwl has no Xwayland (DISPLAY unknown; try web/tools/nest.sh --new)")
+            raise SystemExit("the nested dwl has no Xwayland (DISPLAY unknown; try tools/nest.sh --new)")
         shell_env.pop("WAYLAND_DISPLAY", None)
         shell_env["DISPLAY"] = disp
         print(f"nested dwl {wl}, shell on its Xwayland {disp}")

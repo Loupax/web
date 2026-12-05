@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """C-NOTAB check: no way to open a second tab or window from the page. Run it inside a
-nested compositor (web/tools/nest.sh), never on the user's display:
+nested compositor (tools/nest.sh), never on the user's display:
 
-    (cd web/tools/inject && cargo build --release)
-    WAYLAND_DISPLAY=wayland-1 web/host-cef/test/notab.py --out .qwork/notab
+    (cd tools/inject && cargo build --release)
+    WAYLAND_DISPLAY=wayland-1 host-cef/test/notab.py --out .qwork/notab
 
 It plays the shell like drive.py (control socket, memory-capped host, test pages from
-127.0.0.1) and uses real input through web/tools/inject (nested compositor):
+127.0.0.1) and uses real input through tools/inject (nested compositor):
   - Ctrl+click, Shift+click and Ctrl+Shift+click on a link, and Ctrl+Enter in a form that
     targets _blank: no event at all (no new page, the page is not navigated either), and the
     host log says the popup was dropped;
@@ -93,7 +93,7 @@ def run(a):
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     if not os.path.exists(INJECT):
-        sys.exit(f"notab.py: build the injector first: (cd web/tools/inject && cargo build --release): {INJECT}")
+        sys.exit(f"notab.py: build the injector first: (cd tools/inject && cargo build --release): {INJECT}")
     sh = Shell(out)
     fixture_log = open(os.path.join(out, "fixture.log"), "w")
     handler = functools.partial(Pages, directory=os.path.join(HERE, "pages"), log=fixture_log)
@@ -318,7 +318,7 @@ def main():
     a = ap.parse_args()
     a.size = tuple(int(v) for v in a.size.split("x"))
     if not os.environ.get("WAYLAND_DISPLAY"):
-        sys.exit("notab.py: set WAYLAND_DISPLAY to a nested compositor (web/tools/nest.sh)")
+        sys.exit("notab.py: set WAYLAND_DISPLAY to a nested compositor (tools/nest.sh)")
     return run(a)
 
 

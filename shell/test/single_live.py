@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""C-SINGLE live check, inside the nested headless dwl (web/tools/nest.sh), never on the user's display:
+"""C-SINGLE live check, inside the nested headless dwl (tools/nest.sh), never on the user's display:
 
-    web/shell/test/single_live.py --out .qwork/single-live --inject web/tools/inject/target/release/inject \
-        --host-bin web/host-cef/target/debug/web-host-cef
+    shell/test/single_live.py --out .qwork/single-live --inject tools/inject/target/release/inject \
+        --host-bin host-cef/target/debug/web-host-cef
 
 Steps (one state directory under --out, never the user's):
   1. shell A starts on page-a.

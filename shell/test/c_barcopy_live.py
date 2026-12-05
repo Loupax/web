@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """C-BARCOPY live check: copying from the status bar with the mouse, `:messages` and `<C-y>` in a picker
-(KEYS.md T230-T238), in the headless nested dwl (web/tools/nest.sh), never on the user's display or
+(KEYS.md T230-T238), in the headless nested dwl (tools/nest.sh), never on the user's display or
 clipboard, with a TEMPORARY state directory and XDG_CONFIG_HOME under --out, a local 127.0.0.1 page, on a
-PRIVATE D-Bus session bus (web/tools/notify-probe/private-bus.conf):
+PRIVATE D-Bus session bus (tools/notify-probe/private-bus.conf):
 
-    web/shell/test/c_barcopy_live.py --out .qwork/barcopy --inject .qwork/inject/release/inject
+    shell/test/c_barcopy_live.py --out .qwork/barcopy --inject .qwork/inject/release/inject
 
 The bar is the window's bottom STATUS_BAR_H (24) logical px; the message is drawn right-aligned, so a press
 a few px left of the window's right edge (minus the padding) is on it, and the URL starts after the mode.
@@ -43,7 +43,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_BARCOPY_PRIVATE_BUS"):
         env = dict(os.environ, C_BARCOPY_PRIVATE_BUS="1")

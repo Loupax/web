@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """C-CMDHIST live check: Up/Down in the `:` line and the history kept in DIR/cmdhistory (KEYS.md T125-T128,
-STASH.md "Command history"), in the headless nested dwl (web/tools/nest.sh), never on the user's display, with
+STASH.md "Command history"), in the headless nested dwl (tools/nest.sh), never on the user's display, with
 a TEMPORARY state directory under --out (never the user's), a local 127.0.0.1 page, on a PRIVATE D-Bus session
-bus (web/tools/notify-probe/private-bus.conf):
+bus (tools/notify-probe/private-bus.conf):
 
-    web/shell/test/c_cmdhist_live.py --out .qwork/cmdhist --inject web/tools/inject/target/release/inject
+    shell/test/c_cmdhist_live.py --out .qwork/cmdhist --inject tools/inject/target/release/inject
 
 Steps: run two lines (`:nosuchone`, `:nosuchtwo`); the file holds them, mode 0600; `:q` ends web and is a line
 too; web starts again on the same state directory; Up recalls the lines newest first (`q`, `nosuchtwo`,
@@ -40,7 +40,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_CMDHIST_PRIVATE_BUS"):
         env = dict(os.environ, C_CMDHIST_PRIVATE_BUS="1")

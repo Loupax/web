@@ -1,9 +1,9 @@
-//! web: the browser's shell (web/TODO.txt C2, Architecture C in web/DECISIONS.md).
+//! web: the browser's shell (TODO.txt C2, Architecture C in DECISIONS.md).
 //!
 //! A small Wayland compositor (smithay) shown as one window on the user's desktop (winit:
 //! a Wayland or an X11 window). It starts the engine host (web-host-cef) with
 //! WAYLAND_DISPLAY set to its own socket and drives it over a control socket it listens
-//! on (web/PROTOCOL.md). The page's window fills the shell window minus the status bar.
+//! on (PROTOCOL.md). The page's window fills the shell window minus the status bar.
 
 mod args;
 mod barcopy;

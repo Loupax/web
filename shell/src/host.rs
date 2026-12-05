@@ -1,4 +1,4 @@
-//! Starting the engine host (web/PROTOCOL.md "Host command line") and the paths it gets.
+//! Starting the engine host (PROTOCOL.md "Host command line") and the paths it gets.
 
 use crate::args::{Args, Engine};
 use std::path::{Path, PathBuf};
@@ -83,7 +83,7 @@ pub fn host_command(args: &Args, program: PathBuf, profile: &Path, control: &Pat
         env: vec![
             ("WAYLAND_DISPLAY".into(), wayland_display.into()),
             // Keeps Chromium from moving itself out of the caller's (memory-capped) systemd
-            // scope through the xdg portal (web/spike/README.md W1, host-cef/run.sh).
+            // scope through the xdg portal (spike/README.md W1, host-cef/run.sh).
             ("FLATPAK_SANDBOX_DIR".into(), profile.display().to_string()),
         ],
         // On an X11 desktop the host must still talk Wayland to the shell, not X11 to the

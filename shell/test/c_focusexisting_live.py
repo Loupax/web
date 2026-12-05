@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """C-FOCUSEXISTING live check (KEYS.md T170, T105; SCRIPTING.md `web.buffers.focusExisting`) in the
-headless nested dwl (web/tools/nest.sh), never on the user's display. Real clicks through web/tools/inject.
+headless nested dwl (tools/nest.sh), never on the user's display. Real clicks through tools/inject.
 
-    web/shell/test/c_focusexisting_live.py --out .qwork/c-focusexisting --inject web/tools/inject/target/release/inject
+    shell/test/c_focusexisting_live.py --out .qwork/c-focusexisting --inject tools/inject/target/release/inject
 
 Every web it starts gets a temporary XDG_CONFIG_HOME (with a test profiles/default/init.js), XDG_STATE_HOME,
 XDG_DATA_HOME and --state-dir under --out: never the user's. Pages: test/pages/fe-a.html (red, target=_blank
@@ -67,7 +67,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

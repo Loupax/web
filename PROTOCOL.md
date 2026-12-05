@@ -576,7 +576,7 @@ function called); a popup that had no URL (`window.open()` then `document.write`
 ## Notifications (C-BELL)
 
 A page's Web Notifications go to the shell as `notify` events and never to the desktop
-(web/notes/C-BELL-SPIKE.md: CEF exposes only the permission prompt, and Chrome's runtime would show a
+(notes/C-BELL-SPIKE.md: CEF exposes only the permission prompt, and Chrome's runtime would show a
 granted notification itself over D-Bus). web-host-cef:
 
 - replaces, in every script context of every frame before any page script runs, `Notification`

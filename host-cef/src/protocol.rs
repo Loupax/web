@@ -1,4 +1,4 @@
-//! Control protocol v1 (web/PROTOCOL.md; v1 = v0 plus several pages, C4): one JSON object per line, shell -> host
+//! Control protocol v1 (PROTOCOL.md; v1 = v0 plus several pages, C4): one JSON object per line, shell -> host
 //! commands tagged by "cmd", host -> shell events tagged by "event". No CEF types
 //! here, so all of it is unit tested.
 

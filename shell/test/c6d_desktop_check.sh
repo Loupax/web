@@ -2,7 +2,7 @@
 # C6d: the dmabuf check on the user's REAL desktop (agents never run this: it opens windows
 # on the session's display). One command, about two minutes, prints PASS/FAIL and numbers:
 #
-#     web/shell/test/c6d_desktop_check.sh
+#     shell/test/c6d_desktop_check.sh
 #
 # Needs release builds (it says how if they are missing) and a Wayland session (Plasma here).
 # 1. one scroll run with WAYLAND_DEBUG=server: the shell must say "dmabuf: offered" and
@@ -14,8 +14,8 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel)
-WEB=${WEB_BIN:-$ROOT/web/shell/target/release/web}
-HOST=${WEB_HOST_BIN:-$ROOT/web/host-cef/target/release/web-host-cef}
+WEB=${WEB_BIN:-$ROOT/shell/target/release/web}
+HOST=${WEB_HOST_BIN:-$ROOT/host-cef/target/release/web-host-cef}
 OUT=$ROOT/.qwork/c6d-desktop
 if [ -z "$WAYLAND_DISPLAY" ]; then
   echo "c6d_desktop_check: no WAYLAND_DISPLAY (run it in the desktop session)" >&2; exit 2
@@ -23,8 +23,8 @@ fi
 for b in "$WEB" "$HOST"; do
   if [ ! -x "$b" ]; then
     echo "c6d_desktop_check: $b is missing; build first:" >&2
-    echo "  (cd web/shell && cargo build --release)" >&2
-    echo "  (cd web/host-cef && CEF_PATH=\$HOME/.cache/web-spike/cef cargo build --release)" >&2
+    echo "  (cd shell && cargo build --release)" >&2
+    echo "  (cd host-cef && CEF_PATH=\$HOME/.cache/web-spike/cef cargo build --release)" >&2
     exit 2
   fi
 done

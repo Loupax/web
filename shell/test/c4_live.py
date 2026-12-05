@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""C4 live check: buffers (KEYS.md "Buffers", T77-T91) in the headless nested dwl (web/tools/nest.sh),
+"""C4 live check: buffers (KEYS.md "Buffers", T77-T91) in the headless nested dwl (tools/nest.sh),
 never on the user's display.
 
-    web/shell/test/c4_live.py --out .qwork/c4 --inject .qwork/inject/release/inject
+    shell/test/c4_live.py --out .qwork/c4 --inject .qwork/inject/release/inject
 
 Two buffers walked through open, switch, describe, search and kill. Buffer 1 is a red page, buffer 2 a
 blue one (test/pages/c4.html: the page's colour shows in screenshots which buffer the shell draws; its
@@ -42,7 +42,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     # #770: no built-in Ctrl-^; the temporary profile (live.py isolates XDG_CONFIG_HOME) maps it.
     prof = os.path.join(os.environ["XDG_CONFIG_HOME"], "web", "profiles", "default")

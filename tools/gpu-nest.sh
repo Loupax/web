@@ -2,17 +2,17 @@
 # C6d: a headless nested compositor WITH the GPU, for dmabuf checks and GPU-path measurements.
 # Prints its Wayland socket name (wayland-gpu-<worktree hash>) on stdout.
 #
-# web/tools/nest.sh's headless dwl renders with pixman (the user's wlroots is built without
+# tools/nest.sh's headless dwl renders with pixman (the user's wlroots is built without
 # GLES/Vulkan) and offers no zwp_linux_dmabuf_v1, so the shell inside it renders with llvmpipe
 # and cannot import dmabufs: the dmabuf path cannot be exercised there. This helper runs
 # KWin's virtual backend instead (`kwin_wayland --virtual`): no display, no window on the
 # desktop, but it renders on the GPU (GBM on the render node) and offers linux-dmabuf v5, like
 # the user's own Plasma desktop. It runs in its own D-Bus session (dbus-run-session), so it
 # never talks to the user's session, and in a memory-capped scope (stop: --stop).
-# No input injection (web/tools/inject needs wlroots' virtual keyboard/pointer): use it for
+# No input injection (tools/inject needs wlroots' virtual keyboard/pointer): use it for
 # page loads and measurements; input checks stay on nest.sh.
 #
-# Usage: web/tools/gpu-nest.sh [--stop | --shot FILE.png]
+# Usage: tools/gpu-nest.sh [--stop | --shot FILE.png]
 #   --stop   stop the scope (kwin, its D-Bus session and the portals it started)
 #   --shot   screenshot of the whole virtual screen (spectacle over KWin's ScreenShot2,
 #            through the nest's own D-Bus session)
@@ -20,7 +20,7 @@
 # Registry: <worktree>/.qwork/gpu-nest (unit, disp, dbus, kwin.log).
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
-ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || echo "$HERE/../..")
+ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null || echo "$HERE/..")
 REG=$ROOT/.qwork/gpu-nest
 TAG=$(echo "$ROOT" | sha256sum | cut -c1-8)
 UNIT=web-gpu-nest-$TAG

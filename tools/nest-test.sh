@@ -1,8 +1,8 @@
 #!/bin/bash
-# NEST-HEADLESS: checks web/tools/nest.sh's default (headless) mode on a registry of its own:
+# NEST-HEADLESS: checks tools/nest.sh's default (headless) mode on a registry of its own:
 # it starts, records an Xwayland DISPLAY (--x11-display), has none of the session's display variables, is reused by a second call,
 # screenshots at NEST_SIZE with grim, takes injected input without error (needs
-# web/tools/inject built: cd web/tools/inject && cargo build --release; skipped otherwise),
+# tools/inject built: cd tools/inject && cargo build --release; skipped otherwise),
 # NEST_SCALE=2 replaces it with an output of twice the pixels (C6b), and --stop ends it. Exit 0 when all pass. Opens no window anywhere.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -27,7 +27,7 @@ fi
 x=$("$HERE/nest.sh" --x11-display); [ -n "$x" ] && ok "--x11-display: $x (Xwayland in the headless dwl)" || bad "--x11-display printed nothing"
 shot=$NEST_REG/shot.png
 if WAYLAND_DISPLAY=$disp grim "$shot" && file "$shot" | grep -q "640 x 480"; then ok "grim screenshot 640x480"; else bad "grim: $(file "$shot")"; fi
-inj=$ROOT/web/tools/inject/target/release/inject
+inj=$ROOT/tools/inject/target/release/inject
 if [ -x "$inj" ]; then
   WAYLAND_DISPLAY=$disp "$inj" 640 480 move:10,10 click hold:c key:a release type:ab && ok "inject ran" || bad "inject failed"
 else

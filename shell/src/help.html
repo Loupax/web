@@ -1,4 +1,4 @@
-<!-- web's `:help` page (web/TODO.txt C3; rewritten from scratchy's src/help.html).
+<!-- web's `:help` page (TODO.txt C3; rewritten from scratchy's src/help.html).
      Built into the `web` binary, written next to its control socket at start and
      loaded by the engine host from that file. Update it whenever a command or a key
      binding changes, in the same change: a help page that drifts from what the
@@ -74,7 +74,7 @@ switch back; press <code>Esc</code> twice.</li>
 <p>Scrolling is done by giving the page a real key press (<code>Down</code>,
 <code>PageDown</code>, <code>Home</code>, ...), so the page scrolls exactly as
 it would for that key. The keys are the <code>BINDINGS</code> and
-<code>SCROLL_INPUTS</code> tables in <code>web/shell/src/config.rs</code>, with
+<code>SCROLL_INPUTS</code> tables in <code>shell/src/config.rs</code>, with
 the timing next to them. There is no config file: edit that file and rebuild.</p>
 <p>Your own keys: <code>web.map("n", keys, rhs)</code> in <code>~/.config/web/profiles/default/init.js</code> (your profile's <code>init.js</code>)
 maps keys in this mode, in vim's notation (<code>"gh"</code>, <code>"&lt;C-x&gt;"</code>,

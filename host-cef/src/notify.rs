@@ -1,4 +1,4 @@
-//! C-BELL: a page's Web Notifications go to the shell, never to the desktop (web/notes/C-BELL-SPIKE.md).
+//! C-BELL: a page's Web Notifications go to the shell, never to the desktop (notes/C-BELL-SPIKE.md).
 //!
 //! CEF shows the host only the permission prompt, never the notification (Chrome's runtime sends a
 //! granted one straight to D-Bus). So:

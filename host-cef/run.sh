@@ -1,16 +1,16 @@
 #!/bin/bash
 # Run web-host-cef in a memory-capped systemd scope (covers every CEF child process).
 # For development and the C1 check; the shell (C2) will start the host itself.
-# Usage: web/host-cef/run.sh [--x11] [host options and Chromium switches...]
+# Usage: host-cef/run.sh [--x11] [host options and Chromium switches...]
 #   e.g. run.sh --url https://example.com/
 #        run.sh --proxy 127.0.0.1:3128 --control /path/control.sock
 #   Wayland by default (needs WAYLAND_DISPLAY); --x11 uses DISPLAY (e.g. a nested Xwayland).
-#   No network namespace: web enforces nothing (web/DECISIONS.md "No enforcement in web").
+#   No network namespace: web enforces nothing (DECISIONS.md "No enforcement in web").
 # Env:
-#   WEB_HOST_PROFILE  throwaway profile/cache dir (default: web/host-cef/.qwork/profile, git-ignored)
+#   WEB_HOST_PROFILE  throwaway profile/cache dir (default: host-cef/.qwork/profile, git-ignored)
 #   WEB_HOST_UNIT     systemd scope name (default: web-host-cef-<pid>); stop the whole tree with
 #                     `systemctl --user stop <unit>.scope`
-#   WEB_HOST_BIN      binary (default: web/host-cef/target/debug/web-host-cef)
+#   WEB_HOST_BIN      binary (default: host-cef/target/debug/web-host-cef)
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 BIN=${WEB_HOST_BIN:-$HERE/target/debug/web-host-cef}
@@ -27,7 +27,7 @@ echo "run.sh: unit $UNIT.scope, profile $PROFILE, ozone $OZONE" >&2
 # StartTransientUnit) to move the browser process into its own
 # app-org.chromium.Chromium-<pid>.scope, i.e. OUT of this memory-capped scope.
 # components/dbus/xdg/systemd.cc skips that when this variable (or SNAP) is set;
-# nothing else in libcef reads it (web/spike/README.md, W1).
+# nothing else in libcef reads it (spike/README.md, W1).
 exec systemd-run --user --scope -q --unit="$UNIT" -p MemoryMax=6G -p MemorySwapMax=0 \
   env FLATPAK_SANDBOX_DIR="$PROFILE" \
   "$BIN" --profile="$PROFILE" --ozone-platform="$OZONE" "$@"

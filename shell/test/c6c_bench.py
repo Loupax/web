@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""C6c bench: frame pacing in the headless nested dwl (web/tools/nest.sh), never on the user's display.
+"""C6c bench: frame pacing in the headless nested dwl (tools/nest.sh), never on the user's display.
 
-    web/shell/test/c6c_bench.py --out .qwork/c6c [--web PATH] [--modes idle,raf,css,video]
+    shell/test/c6c_bench.py --out .qwork/c6c [--web PATH] [--modes idle,raf,css,video]
 
 For each mode (test/pages/c6c.html: idle, raf = requestAnimationFrame only, css = a CSS
 animation, video = a generated 30 fps WebM, scroll = a long page scrolled 40 px every frame
@@ -165,7 +165,7 @@ def main():
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
     ap.add_argument("--modes", default="idle,raf,css,video,scroll")
     ap.add_argument("--wayland", help="C6d: run on this Wayland display instead of the nest.sh dwl (e.g. a GPU "
-                    "nest from web/tools/gpu-nest.sh)")
+                    "nest from tools/gpu-nest.sh)")
     ap.add_argument("--wayland-debug", action="store_true",
                     help="C6d: WAYLAND_DEBUG=server in the shell; the line says wl_shm or dmabuf (not for measuring)")
     ap.add_argument("--x11", action="store_true", help="run the shell as an X11 window (the nest's Xwayland): no desktop frame callbacks")

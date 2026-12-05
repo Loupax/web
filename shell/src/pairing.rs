@@ -1,4 +1,4 @@
-//! Pairs the engine host's page windows with their `tab-created` events (web/PROTOCOL.md
+//! Pairs the engine host's page windows with their `tab-created` events (PROTOCOL.md
 //! "Pairing"). The two arrive on different sockets, so either can come first.
 //!
 //! C4, several pages: the host announces every page with `tab-created` before it maps the page's

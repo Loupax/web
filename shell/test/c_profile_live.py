@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """C-PROFILE and C-SCRIPT-MODULES live check (SCRIPTING.md "Files and profiles", "Modules", STASH.md "State
 directory"), in the headless
-nested dwl (web/tools/nest.sh), never on the user's display, with a TEMPORARY XDG_CONFIG_HOME and
+nested dwl (tools/nest.sh), never on the user's display, with a TEMPORARY XDG_CONFIG_HOME and
 XDG_STATE_HOME under --out (never the user's), local 127.0.0.1 pages only, on a PRIVATE D-Bus session bus
-(web/tools/notify-probe/private-bus.conf):
+(tools/notify-probe/private-bus.conf):
 
-    web/shell/test/c_profile_live.py --out .qwork/c-profile --host-bin web/host-cef/target/release/web-host-cef
+    shell/test/c_profile_live.py --out .qwork/c-profile --host-bin host-cef/target/release/web-host-cef
 
 Steps: two profiles (alpha, beta) side by side, each with its own init.js that imports ONE shared module,
 `$XDG_CONFIG_HOME/web/lib/common.js` (alpha as `../../lib/common.js`, beta by its absolute path; the module

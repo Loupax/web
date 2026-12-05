@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""P-FORGET-SHELL + C-SOCKDIR live check, inside the nested headless dwl (web/tools/nest.sh),
+"""P-FORGET-SHELL + C-SOCKDIR live check, inside the nested headless dwl (tools/nest.sh),
 never on the user's display:
 
-    web/shell/test/forget_live.py --out .qwork/forget-live --inject web/tools/inject/target/release/inject \
+    shell/test/forget_live.py --out .qwork/forget-live --inject tools/inject/target/release/inject \
         --host-bin ~/.local/lib/web/current/web-host-cef
 
 Uses host-cef/test/forget.py's three local test sites (site-a.test and sub.site-a.test are

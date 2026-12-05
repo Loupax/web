@@ -2,10 +2,10 @@
 """C-SCRIPT live check (SCRIPTING.md, KEYS.md T115-T117): an init.js under a TEMPORARY XDG_CONFIG_HOME (in
 --out, never the user's ~/.config) opens two buffers from `web.on("ready")`, its user command works from the
 `:` line, and an error in a user command shows `init.js:LINE: message` in the bar. Local pages only
-(127.0.0.1), in the headless nested dwl (web/tools/nest.sh), on a PRIVATE D-Bus session bus
-(web/tools/notify-probe/private-bus.conf: no service activation).
+(127.0.0.1), in the headless nested dwl (tools/nest.sh), on a PRIVATE D-Bus session bus
+(tools/notify-probe/private-bus.conf: no service activation).
 
-    web/shell/test/c_script_live.py --out .qwork/c-script --inject .qwork/inject/release/inject
+    shell/test/c_script_live.py --out .qwork/c-script --inject .qwork/inject/release/inject
 
 Exit 0 when every step passed. Needs what test/live.py needs."""
 
@@ -57,7 +57,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_SCRIPT_PRIVATE_BUS"):
         env = dict(os.environ, C_SCRIPT_PRIVATE_BUS="1")

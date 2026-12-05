@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """C-BELL live check: a page's Web Notifications reach the status bar, never the desktop (KEYS.md
-"Notifications", T106-T110), in the headless nested dwl (web/tools/nest.sh), never on the user's display.
+"Notifications", T106-T110), in the headless nested dwl (tools/nest.sh), never on the user's display.
 
-    web/shell/test/c_bell_live.py --out .qwork/bell --inject .qwork/inject/release/inject
+    shell/test/c_bell_live.py --out .qwork/bell --inject .qwork/inject/release/inject
 
-Runs on a PRIVATE D-Bus session bus (web/tools/notify-probe/private-bus.conf: no service activation)
+Runs on a PRIVATE D-Bus session bus (tools/notify-probe/private-bus.conf: no service activation)
 with fake_notifyd.py owning org.freedesktop.Notifications, so nothing can reach the user's desktop and
 its log shows whether Chromium tried (it must not: only its start-up GetCapabilities/GetServerInformation).
-Buffer 1 is the probe page (web/tools/notify-probe/probe.html) told to start after a delay; buffer 2
+Buffer 1 is the probe page (tools/notify-probe/probe.html) told to start after a delay; buffer 2
 (`:new`) is shown meanwhile. Steps: the hidden buffer's notifications (page, service worker
 registration, iframe, a burst the host rate-limits) make the bar flash once and show `[1!]`; `:ls`
 marks buffer 1 `!` (screenshot); `:notifications` lists them (unread marked), filtering and Enter show buffer 1 and the mark goes (Ctrl-^ still works); a notification of the shown buffer
@@ -43,7 +43,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_BELL_PRIVATE_BUS"):
         # Again, inside a fresh private session bus that ends with us.

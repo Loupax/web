@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """C-CLOSE-POLITE live check (issue #757): closing web asks pages with `beforeunload`; "Stay" keeps
 web running, "Leave" closes it with status 0; SIGTERM is a forced quit. Headless nested dwl
-(web/tools/nest.sh), never the user's display; a PRIVATE D-Bus session bus
-(web/tools/notify-probe/private-bus.conf), never the user's session bus.
+(tools/nest.sh), never the user's display; a PRIVATE D-Bus session bus
+(tools/notify-probe/private-bus.conf), never the user's session bus.
 
-    web/shell/test/c_close_polite_live.py --out .qwork/close-polite --inject .qwork/inject/release/inject
+    shell/test/c_close_polite_live.py --out .qwork/close-polite --inject .qwork/inject/release/inject
 
 The window's close request is sent the way the desktop sends it: dwl's killclient binding (Logo+q
 in the user's dwl config) makes dwl send xdg_toplevel.close, which winit reports as CloseRequested,
@@ -56,7 +56,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     ap.add_argument("--only", default="", help="comma-separated step numbers to run (default: all)")
     a = ap.parse_args()
     if not os.environ.get("C_CLOSE_POLITE_PRIVATE_BUS"):

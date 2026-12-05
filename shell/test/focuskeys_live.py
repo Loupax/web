@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""C-FOCUSKEYS + C3-SHIFTSYNC live check, inside the headless nested dwl (web/tools/nest.sh), never
+"""C-FOCUSKEYS + C3-SHIFTSYNC live check, inside the headless nested dwl (tools/nest.sh), never
 on the user's display.
 
-    web/shell/test/focuskeys_live.py --out .qwork/focuskeys --inject .qwork/inject-target/release/inject \
+    shell/test/focuskeys_live.py --out .qwork/focuskeys --inject .qwork/inject-target/release/inject \
         --host-bin ~/.local/lib/web/current/web-host-cef
 
 The page (pages/focuskeys.html) logs every keydown/keyup it gets with the modifier flags, and its

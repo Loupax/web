@@ -1,6 +1,6 @@
 # web-shell (`web`)
 
-The browser's shell (web/TODO.txt C2, C3; Architecture C in `../DECISIONS.md`): a small
+The browser's shell (TODO.txt C2, C3; Architecture C in `../DECISIONS.md`): a small
 Wayland compositor built on smithay, shown as **one window** on the user's desktop
 through winit (a Wayland window on a Wayland desktop, an X11 window on an X11 one). It
 starts the engine host (`web-host-cef`, the only one for now) with `WAYLAND_DISPLAY` set
@@ -184,7 +184,7 @@ host-cef it is in CI (it needs only libxkbcommon to link).
   Chromium commits its new surrounding text and caret only with its next text-input commit,
   i.e. one input-method round late (a real input method's next key catches it up). Tests
   `src/tests/c6e_tests.rs`, live check `test/c6e_live.py` (a scripted input-method-v2 client,
-  `web/tools/inject ime`, through the nest dwl's relay; also at `NEST_SCALE=2`).
+  `tools/inject ime`, through the nest dwl's relay; also at `NEST_SCALE=2`).
 
 Not in C2/C3/C5/C6 (later items): frame pacing, dmabuf.
 
@@ -197,7 +197,7 @@ layout group of its `modifiers`), on X11 the XKB extension and libxkbcommon-x11 
 
 ## Build and test
 
-    cd web/shell
+    cd shell
     CARGO_BUILD_JOBS=4 nice -n 19 ionice -c3 cargo build
     cargo test            # args, protocol, layout and popups, pairing, host command line; C3: src/tests/ (KEYS.md rows)
 
@@ -208,7 +208,7 @@ layout group of its `modifiers`), on X11 the XKB extension and libxkbcommon-x11 
 - `--state-dir`: default `$WEB_STATE_DIR`, else `$XDG_STATE_HOME/web`; the CEF profile is
   `DIR/engines/cef/` (STASH.md "State directory").
 - `--host-bin`: default `$WEB_HOST_CEF`, else `web-host-cef` next to `web`, else on PATH.
-  For development: `--host-bin web/host-cef/target/debug/web-host-cef`.
+  For development: `--host-bin host-cef/target/debug/web-host-cef`.
 - `--proxy` is optional and passed to the host; without it the engine connects directly.
 - After `--`: passed to the host unchanged (Chromium switches).
 - The control socket is `$XDG_RUNTIME_DIR/web-<pid>/control.sock`, removed at exit.
@@ -226,17 +226,17 @@ layout group of its `modifiers`), on X11 the XKB extension and libxkbcommon-x11 
 For development run it in a memory-capped scope (it starts CEF) and in the nested
 compositor, never on the user's display:
 
-    web/tools/nest.sh                                   # prints e.g. wayland-1
+    tools/nest.sh                                   # prints e.g. wayland-1
     WAYLAND_DISPLAY=wayland-1 systemd-run --user --scope -p MemoryMax=6G -p MemorySwapMax=0 \
-        web/shell/target/debug/web --state-dir .qwork/state \
-        --host-bin web/host-cef/target/debug/web-host-cef https://example.com/
-    # as an X11 window: env -u WAYLAND_DISPLAY DISPLAY=$(web/tools/nest.sh --x11-display) ...
-    web/tools/nest.sh --stop
+        shell/target/debug/web --state-dir .qwork/state \
+        --host-bin host-cef/target/debug/web-host-cef https://example.com/
+    # as an X11 window: env -u WAYLAND_DISPLAY DISPLAY=$(tools/nest.sh --x11-display) ...
+    tools/nest.sh --stop
 
 ## The C2 check
 
 `test/live.py` browses `test/pages/` in the shell inside the nested dwl with injected
-input (`web/tools/inject`): the page fills the window minus the bar, pairing, a click,
+input (`tools/inject`): the page fills the window minus the bar, pairing, a click,
 typing into a field, cursor shapes (pointer, crosshair, an image cursor, default over
 the bar), a `<select>` popup chosen with the keyboard, wheel scrolling, a `<select>` flush with the right edge (its dropdown
 slid inside the window, closed by Esc and by a click outside), page
@@ -244,13 +244,13 @@ fullscreen and back, a JS alert, a permission bubble, a form submitted with Ente
 link, `--proxy` passed through, and quitting on SIGTERM. Screenshots of the test page
 land in `--out` (never commit them).
 
-    (cd web/tools/inject && CARGO_TARGET_DIR=$PWD/../../../.qwork/inject cargo build --release)
-    web/shell/test/live.py --out .qwork/c2-wayland --inject .qwork/inject/release/inject
-    web/shell/test/live.py --out .qwork/c2-x11 --x11 --inject .qwork/inject/release/inject
-    web/shell/test/live.py --out .qwork/c2-proxy --proxy --inject .qwork/inject/release/inject
-    web/tools/nest.sh --stop
+    (cd tools/inject && CARGO_TARGET_DIR=$PWD/../../../.qwork/inject cargo build --release)
+    shell/test/live.py --out .qwork/c2-wayland --inject .qwork/inject/release/inject
+    shell/test/live.py --out .qwork/c2-x11 --x11 --inject .qwork/inject/release/inject
+    shell/test/live.py --out .qwork/c2-proxy --proxy --inject .qwork/inject/release/inject
+    tools/nest.sh --stop
 
-`--x11` runs the shell on the nested dwl's Xwayland (`web/tools/nest.sh --x11-display`),
+`--x11` runs the shell on the nested dwl's Xwayland (`tools/nest.sh --x11-display`),
 so winit opens an X11 window while the engine host still speaks Wayland to the shell.
 
 ## The C3 check
@@ -265,11 +265,11 @@ Esc cancelling the line, a load error in the bar, the history file, `:q` quittin
 Shifted characters are typed with a held Shift key (`hold:s`): inject's `type:` sends
 modifier state alone, which the shell (smithay's winit backend) does not see.
 
-    web/shell/test/c3_live.py --out .qwork/c3 --inject .qwork/inject/release/inject
+    shell/test/c3_live.py --out .qwork/c3 --inject .qwork/inject/release/inject
 
 ## The C6b check
 
-`test/c6b_live.py` runs at the nest's scale (`NEST_SCALE`, passed on to `web/tools/nest.sh`,
+`test/c6b_live.py` runs at the nest's scale (`NEST_SCALE`, passed on to `tools/nest.sh`,
 which replaces a nest of another scale; the output then has NEST_SIZE times the scale pixels):
 the shell takes the output's scale; the page's devicePixelRatio is the scale and its CSS
 viewport the page window; a click lands on the CSS pixel aimed at; a 1 CSS px line is pure
@@ -279,9 +279,9 @@ wlr-output-management) and the page follows (devicePixelRatio, CSS size, clicks,
 and the scale is put back. live.py and c3_live.py run at any `NEST_SCALE` too (coordinates
 logical; screenshot checks multiply by the nest's scale).
 
-    NEST_SCALE=1.5 web/shell/test/c6b_live.py --out .qwork/c6b-1.5 --inject .qwork/inject/release/inject
-    NEST_SCALE=2 web/shell/test/c6b_live.py --out .qwork/c6b-2 --inject .qwork/inject/release/inject
-    NEST_SCALE=2 web/shell/test/live.py --out .qwork/c2-s2 --inject .qwork/inject/release/inject
+    NEST_SCALE=1.5 shell/test/c6b_live.py --out .qwork/c6b-1.5 --inject .qwork/inject/release/inject
+    NEST_SCALE=2 shell/test/c6b_live.py --out .qwork/c6b-2 --inject .qwork/inject/release/inject
+    NEST_SCALE=2 shell/test/live.py --out .qwork/c2-s2 --inject .qwork/inject/release/inject
 
 ## C6c: frame pacing
 
@@ -294,7 +294,7 @@ requestAnimationFrame); on X11 nothing holds a redraw back, so a timer spaces re
 interval of the monitor's refresh rate. The inner output reports the outer monitor's refresh
 rate (winit; 60 Hz if unknown). An idle page costs nothing: no dirty flag, no timer.
 `WEB_FRAME_STATS=1` logs `frames: N renders in 5 s`. `test/c6c_bench.py` measures cadence and
-CPU (run it under `flock /tmp/scratchy-perf.lock`); `NEST_REFRESH=Hz` for web/tools/nest.sh sets
+CPU (run it under `flock /tmp/scratchy-perf.lock`); `NEST_REFRESH=Hz` for tools/nest.sh sets
 the headless output's refresh (default 60).
 
 ## C6d: dmabuf
@@ -311,15 +311,15 @@ device, or `WEB_NO_DMABUF=1` is set; then everything is as before. A failed impo
 and takes the global away for clients that bind later. The start log says `dmabuf: offered (N
 formats on /dev/dri/renderD128)`, and the first imported page buffer is logged once.
 
-Headless: web/tools/nest.sh's dwl renders with pixman and offers no dmabuf (the user's wlroots
+Headless: tools/nest.sh's dwl renders with pixman and offers no dmabuf (the user's wlroots
 is built without GLES/Vulkan), so the shell inside it is llvmpipe and stays on wl_shm.
-`web/tools/gpu-nest.sh` runs KWin's virtual backend instead (no display, own D-Bus session,
+`tools/gpu-nest.sh` runs KWin's virtual backend instead (no display, own D-Bus session,
 memory-capped scope; it renders on the GPU and offers linux-dmabuf, like a Plasma desktop):
-`c6c_bench.py --wayland $(web/tools/gpu-nest.sh)` exercises the dmabuf path headless,
-`web/tools/gpu-nest.sh --shot f.png` screenshots it, `--stop` ends it. It has no input injection.
+`c6c_bench.py --wayland $(tools/gpu-nest.sh)` exercises the dmabuf path headless,
+`tools/gpu-nest.sh --shot f.png` screenshots it, `--stop` ends it. It has no input injection.
 `c6c_bench.py` now also has a `scroll` mode (a long page scrolled 40 px per frame), reports the
 engine's GPU-process / renderer / total CPU, and with `--wayland-debug` counts the page's
-wl_shm pools and dmabufs. On the real desktop: `web/shell/test/c6d_desktop_check.sh` (PASS/FAIL
+wl_shm pools and dmabufs. On the real desktop: `shell/test/c6d_desktop_check.sh` (PASS/FAIL
 plus CPU with and without dmabuf).
 
 Measured 2026-11-23 on the GPU nest (960x1006, release, % of one core, 2 runs averaged):
@@ -366,6 +366,6 @@ video and raf; rAF cadence unchanged (sd ~1 ms); the 30 fps test video's frame i
 regular (vsd 6.3 -> 11 ms, mean 33.4 unchanged): a frame whose GPU work is not finished at the
 shell's render is now shown one outer frame later instead of half drawn.
 
-    web/tools/gpu-nest.sh                       # the check starts it itself when --wayland is not given
-    web/shell/test/c_flicker_live.py --out .qwork/c-flicker --compare
-    web/tools/gpu-nest.sh --stop
+    tools/gpu-nest.sh                       # the check starts it itself when --wayland is not given
+    shell/test/c_flicker_live.py --out .qwork/c-flicker --compare
+    tools/gpu-nest.sh --stop

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """C6e live check: an input method types composed (preedit) text into a page field, through the
-shell's text-input-v3 relay, inside the headless nested dwl (web/tools/nest.sh).
+shell's text-input-v3 relay, inside the headless nested dwl (tools/nest.sh).
 
-    web/shell/test/c6e_live.py --out .qwork/c6e --inject .qwork/inject/release/inject
-    NEST_SCALE=2 web/shell/test/c6e_live.py --out .qwork/c6e-2 --inject .qwork/inject/release/inject
+    shell/test/c6e_live.py --out .qwork/c6e --inject .qwork/inject/release/inject
+    NEST_SCALE=2 shell/test/c6e_live.py --out .qwork/c6e-2 --inject .qwork/inject/release/inject
 
 The input method: no fcitx5 or IBus with a Wayland frontend is installed and none installs without
-root, so the test IME is `inject ime` (web/tools/inject/src/ime.rs), a scripted zwp_input_method_v2
+root, so the test IME is `inject ime` (tools/inject/src/ime.rs), a scripted zwp_input_method_v2
 client. The nest's dwl relays text-input-v3 <-> input-method-v2 (the C6E-NEST hunk of
-web/tools/nest/dwl-headless.patch) and logs what it relays to its dwl.log as `nest-ime: ...`.
+tools/nest/dwl-headless.patch) and logs what it relays to its dwl.log as `nest-ime: ...`.
 The chain: test IME -> dwl -> the shell window's own zwp_text_input_v3 -> the shell (ime.rs) ->
 the page's zwp_text_input_v3 (Chromium, --enable-wayland-ime --wayland-text-input-version=3).
 
@@ -140,7 +140,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)

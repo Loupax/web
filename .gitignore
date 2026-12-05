@@ -1,0 +1,5 @@
+# local scratch, test data and recordings (never commit)
+.coordinator/
+.qwork/
+**/.qwork/
+__pycache__/

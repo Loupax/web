@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """C-SCRIPT-MAP live check (SCRIPTING.md "web.map", KEYS.md T118-T124): an init.js under a TEMPORARY
-XDG_CONFIG_HOME (in --out, never the user's ~/.config) maps NORMAL keys; real key presses (web/tools/inject)
+XDG_CONFIG_HOME (in --out, never the user's ~/.config) maps NORMAL keys; real key presses (tools/inject)
 run them, a prefix waits and is replayed on the timeout, `gg` still scrolls to the top with `gh` mapped, and a
 bad mapping is refused at map time. Local pages only (127.0.0.1), in the headless nested dwl
-(web/tools/nest.sh), on a PRIVATE D-Bus session bus (web/tools/notify-probe/private-bus.conf).
+(tools/nest.sh), on a PRIVATE D-Bus session bus (tools/notify-probe/private-bus.conf).
 
-    web/shell/test/c_script_map_live.py --out .qwork/c-script-map --inject .qwork/inject/release/inject
+    shell/test/c_script_map_live.py --out .qwork/c-script-map --inject .qwork/inject/release/inject
 
 Exit 0 when every step passed. Needs what test/live.py needs."""
 
@@ -45,7 +45,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--web", default=os.path.join(SHELL, "target/debug/web"))
     ap.add_argument("--host-bin", default=os.path.join(WEB, "host-cef/target/debug/web-host-cef"))
-    ap.add_argument("--inject", required=True, help="the inject binary (build web/tools/inject)")
+    ap.add_argument("--inject", required=True, help="the inject binary (build tools/inject)")
     a = ap.parse_args()
     if not os.environ.get("C_SCRIPT_MAP_PRIVATE_BUS"):
         env = dict(os.environ, C_SCRIPT_MAP_PRIVATE_BUS="1")

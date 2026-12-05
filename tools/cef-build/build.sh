@@ -2,9 +2,9 @@
 # Build a CEF binary distribution with proprietary codecs (H.264/AAC in <video>/MSE, WebRTC
 # H.264 via OpenH264) for web-host-cef, and lay it out where cef-dll-sys finds it via CEF_PATH.
 # The output is for this machine only: NEVER commit, upload or publish it (codec patents,
-# web/DECISIONS.md 2026-11-23 "H.264: build CEF ourselves"). See README.md next to this file.
+# DECISIONS.md 2026-11-23 "H.264: build CEF ourselves"). See README.md next to this file.
 #
-#   web/tools/cef-build/build.sh [STEP ...]       (default: all)
+#   tools/cef-build/build.sh [STEP ...]       (default: all)
 #
 # Steps, in order (each can be re-run alone; `all` runs them all):
 #   sync     depot_tools + CEF + Chromium checkout (no history) at the pinned versions
