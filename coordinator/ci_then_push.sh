@@ -1,9 +1,8 @@
 #!/bin/bash
-# Wait for the newest main CI run; push local tracking commits and reinstall ONLY if it succeeded.
-# usage: ci_then_push.sh [--install <crate dir>|none]   (default: none since A-ARCHIVE1; e.g. --install wire2, --install web)
-# `--install web` runs install.sh (shell + host + CEF runtime into ~/.local), not cargo install.
+# Wait for the newest main CI run; push local tracking commits (and install) ONLY if it succeeded.
+# usage: coordinator/ci_then_push.sh [--install web|none]   (default: none)
 INSTALL=none
-[ "$1" = --install ] && INSTALL=$2
+[ "${1:-}" = --install ] && INSTALL=${2:-none}
 cd "$(dirname "$0")/.." || exit 2
 id=$(gh run list --branch main --limit 1 --json databaseId -q '.[0].databaseId')
 timeout 2700 gh run watch "$id" --exit-status >/dev/null 2>&1
@@ -14,26 +13,14 @@ case "$res" in
   *) echo "NOT pushing, NOT installing: main CI is not green"; exit 1 ;;
 esac
 git fetch -q origin && git rebase -q origin/main || { echo "rebase onto origin/main FAILED"; exit 1; }
-git push -q origin main || { sleep 15; git fetch -q origin && git rebase -q origin/main && git push -q origin main; } || echo "PUSH FAILED twice (local tracking commits kept)"
+git push -q origin main || { sleep 15; git fetch -q origin && git rebase -q origin/main && git push -q origin main; } || { echo "PUSH FAILED twice (local commits kept)"; exit 1; }
 git log --oneline -1 origin/main
-[ "$INSTALL" = none ] && { echo "--install none: skipping cargo install"; exit 0; }
-if [ "$INSTALL" = web ]; then
-  # web needs CEF's runtime files beside the host: install.sh builds and installs both (user's machine only).
-  if [ -d "$HOME/.cache/web-spike/cef" ]; then
-    # C-H264-BUILD: prefer our own CEF with proprietary codecs when it has been built (never committed).
-    if [ -d "$HOME/.cache/web-cef-build/dist" ]; then export CEF_PATH=$HOME/.cache/web-cef-build/dist; echo "web: using CEF from $CEF_PATH"; fi
-    timeout 3000 ./install.sh 2>&1 | tail -2
-  else
-    echo "not the user's machine: skipping web install"
-  fi
-  exit 0
+[ "$INSTALL" = web ] || exit 0
+# prefer our own CEF with proprietary codecs when it has been built (never committed)
+if [ -d "$HOME/.cache/web-cef-build/dist" ]; then
+  export CEF_PATH=$HOME/.cache/web-cef-build/dist
+elif [ ! -d "$HOME/.cache/web-spike/cef" ]; then
+  echo "not the user's machine: skipping install"; exit 0
 fi
-[ -f "$INSTALL/Cargo.toml" ] || { echo "no crate at $INSTALL/: skipping cargo install"; exit 0; }
-# Reinstall only on the user's machine (the V8 archive cache exists there); cloud sessions skip it.
-V8A=$HOME/.cache/librusty_v8-152.2.0.a
-if [ -f "$V8A" ]; then
-  RUSTY_V8_ARCHIVE=$V8A timeout 3000 nice -n 19 ionice -c3 cargo install --path "$INSTALL" --force -j4 2>&1 | tail -1
-else
-  echo "not the user's machine: skipping cargo install"; exit 0
-fi
-ls -la --time-style=+%H:%M ~/.cargo/bin/"$(basename "$INSTALL")"
+set -o pipefail
+timeout 3000 ./install.sh 2>&1 | tail -2
