@@ -10,6 +10,9 @@ with no `init.js` has neither (DECISIONS.md 2026-11-27).
 Rule for this file: **nothing is exposed to scripts unless the user asked for it.** Every
 addition to the API below is a user decision, recorded here with its date.
 
+For an example to start from, run `./init-profile.sh [NAME]`: it writes a profile's `init.js` and
+installs the plugin it uses, without overwriting anything.
+
 ## Engine
 
 QuickJS (the `rquickjs` crate), embedded in web-shell. Nothing runs in the engine host: the
