@@ -13,6 +13,7 @@ the record of investigations.
 | `cef-build/` | Builds Chromium (CEF) with H.264/AAC | Yes, if you want H.264 (video calls, much web video) |
 | `codec-probe/` | A page reporting which codecs and capabilities the browser has | Handy after a CEF build |
 | `notify-probe/` | Investigation of web notifications (C-BELL) | Yes: live tests use its bus config, page and fake notification server |
+| `demo/` | Headless recorder for the README feature demo (`docs/demo.webp`) | Yes: regenerates the demo WebP/MP4 from real `web` |
 
 ## Live testing
 

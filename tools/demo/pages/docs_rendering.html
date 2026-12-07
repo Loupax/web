@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rendering Pipeline — web docs</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Inter", "DejaVu Sans", sans-serif;
+    line-height: 1.65;
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand { font-weight: 700; font-size: 18px; display: flex; align-items: center; gap: 10px; }
+  .brand-badge {
+    background: #181818;
+    color: #78c8ff;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 13px;
+    padding: 3px 9px;
+    border-radius: 5px;
+  }
+  .wrap { max-width: 880px; margin: 40px auto 100px; padding: 0 36px; }
+  .crumb { font-size: 13px; color: var(--accent); font-weight: 600; margin-bottom: 8px; }
+  h1 { font-size: 34px; letter-spacing: -0.03em; margin: 0 0 12px; }
+  .lead { font-size: 18px; color: var(--muted); margin: 0 0 32px; }
+  .diagram {
+    background: #141821;
+    color: #e2e8f0;
+    border-radius: 12px;
+    padding: 28px;
+    margin: 24px 0 32px;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 13.5px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+  }
+  .stage {
+    background: #1e2433;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .stage .num { color: #78c8ff; font-size: 11px; margin-bottom: 6px; }
+  .stage .name { font-weight: 700; color: #f8fafc; margin-bottom: 6px; }
+  .stage .desc { color: #94a3b8; font-size: 12px; line-height: 1.5; }
+  h2 { font-size: 22px; margin: 32px 0 12px; }
+  p { color: #334155; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="brand-badge">web</span><span>Documentation</span></div>
+  <div style="font-size:13px;color:#64748b;">v1.0.0 · Rendering Pipeline</div>
+</header>
+<div class="wrap">
+  <div class="crumb">ARCHITECTURE / RENDERING PIPELINE</div>
+  <h1>Compositor Rendering Pipeline</h1>
+  <p class="lead">
+    Each browser page commits GPU-backed Wayland buffers directly into the Rust shell, enabling
+    low-latency scrolling and live read-only page previews inside floating windows.
+  </p>
+  <div class="diagram">
+    <div class="stage">
+      <div class="num">01 · ENGINE HOST</div>
+      <div class="name">CEF Surface Commit</div>
+      <div class="desc">Chromium composites web content into a Wayland surface per buffer with explicit sync.</div>
+    </div>
+    <div class="stage">
+      <div class="num">02 · COMPOSITOR</div>
+      <div class="name">Smithay Scene Graph</div>
+      <div class="desc">Layers the active page, status bar, fuzzy picker, and floating preview windows.</div>
+    </div>
+    <div class="stage">
+      <div class="num">03 · OUTPUT</div>
+      <div class="name">Wayland / X11 Frame</div>
+      <div class="desc">Presents one crisp desktop window with software or dmabuf zero-copy presentation.</div>
+    </div>
+  </div>
+  <h2>Live Read-Only Previews</h2>
+  <p>
+    Because the shell already owns every buffer's rendered surface texture, any plugin can bind an
+    open page buffer to a floating window via <code>previewWin.setBuffer(bufferNumber)</code>.
+    The preview updates live without stealing keyboard focus or altering navigation history.
+  </p>
+</div>
+</body>
+</html>

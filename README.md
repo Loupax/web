@@ -4,6 +4,8 @@ A keyboard-driven web browser for Linux. A small Rust shell (a Wayland composito
 status bar and command line) runs Chromium, through CEF, as its engine. It works on Wayland and X11
 desktops.
 
+![web demo](docs/demo.webp)
+
 ## Requirements
 
 - Linux with a Wayland or X11 desktop

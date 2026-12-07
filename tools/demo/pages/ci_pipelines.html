@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CI Pipelines — web v1.0.0</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #11141a;
+    color: #e2e8f0;
+    font-family: "Inter", "DejaVu Sans", sans-serif;
+  }
+  header {
+    background: #171b24;
+    border-bottom: 1px solid #262e3d;
+    padding: 16px 40px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .logo { font-weight: 700; font-size: 17px; display: flex; align-items: center; gap: 10px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 10px #4ade80; }
+  .wrap { max-width: 980px; margin: 34px auto; padding: 0 36px; }
+  h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -0.02em; }
+  .sub { color: #94a3b8; font-size: 14.5px; margin-bottom: 26px; }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-bottom: 26px;
+  }
+  .stat {
+    background: #181d27;
+    border: 1px solid #273042;
+    border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .stat .label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; }
+  .stat .val { font-size: 24px; font-weight: 700; margin-top: 6px; font-family: "JetBrains Mono", monospace; }
+  .green { color: #4ade80; }
+  .blue { color: #78c8ff; }
+  .list {
+    background: #181d27;
+    border: 1px solid #273042;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 30px 1fr 180px 110px;
+    align-items: center;
+    padding: 15px 20px;
+    border-bottom: 1px solid #232b3b;
+    font-size: 14.5px;
+  }
+  .row:last-child { border-bottom: none; }
+  .check { color: #4ade80; font-weight: 700; font-family: "JetBrains Mono", monospace; }
+  .job-name { font-weight: 600; color: #f8fafc; }
+  .job-sub { font-size: 12.5px; color: #94a3b8; margin-top: 2px; }
+  .sha { font-family: "JetBrains Mono", monospace; font-size: 13px; color: #78c8ff; }
+  .dur { text-align: right; font-family: "JetBrains Mono", monospace; font-size: 13px; color: #94a3b8; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><span class="dot"></span><span>Build &amp; Release Pipeline</span></div>
+  <div style="font-family:'JetBrains Mono',monospace;font-size:13px;color:#94a3b8;">branch: main · v1.0.0</div>
+</header>
+<div class="wrap">
+  <h1>Release Verification Pipeline #104</h1>
+  <div class="sub">Continuous verification for compositor shell, CEF host, and Wayland/X11 rendering pipeline.</div>
+  <div class="stats">
+    <div class="stat"><div class="label">Status</div><div class="val green">PASSED</div></div>
+    <div class="stat"><div class="label">Checks</div><div class="val">318 / 318</div></div>
+    <div class="stat"><div class="label">Duration</div><div class="val blue">42.8s</div></div>
+    <div class="stat"><div class="label">Targets</div><div class="val">x86_64</div></div>
+  </div>
+  <div class="list">
+    <div class="row">
+      <div class="check">✓</div>
+      <div><div class="job-name">shell · cargo test &amp; clippy</div><div class="job-sub">Modal keys, status bar, fuzzy pickers, QuickJS scripting</div></div>
+      <div class="sha">03008ad</div>
+      <div class="dur">14.2s</div>
+    </div>
+    <div class="row">
+      <div class="check">✓</div>
+      <div><div class="job-name">host-cef · protocol &amp; isolation</div><div class="job-sub">Popup blocking, Web Notifications, forget-site storage purge</div></div>
+      <div class="sha">03008ad</div>
+      <div class="dur">16.1s</div>
+    </div>
+    <div class="row">
+      <div class="check">✓</div>
+      <div><div class="job-name">live · compositor &amp; previews</div><div class="job-sub">Floating windows, live read-only page previews, buffer grep</div></div>
+      <div class="sha">03008ad</div>
+      <div class="dur">12.5s</div>
+    </div>
+  </div>
+</div>
+<script>
+let seenNotify = 0;
+let seenPopup = 0;
+async function pollSignals() {
+  try {
+    const r = await fetch("http://ci.demo/__signal", { cache: "no-store" });
+    if (r.ok) {
+      const s = await r.json();
+      if (s.notify > seenNotify) {
+        seenNotify = s.notify;
+        new Notification("CI: v1.0.0 Passed", {
+          body: "All 318 compositor & host checks green in 42.8s"
+        });
+      }
+      if (s.popup > seenPopup) {
+        seenPopup = s.popup;
+        window.open("http://ci.demo/artifacts", "_blank", "width=900,height=600");
+      }
+    }
+  } catch (e) {}
+  setTimeout(pollSignals, 250);
+}
+setTimeout(pollSignals, 300);
+</script>
+</body>
+</html>
