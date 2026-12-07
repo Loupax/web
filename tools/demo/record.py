@@ -11,8 +11,10 @@ Usage:
 """
 
 import argparse
+import contextlib
 import json
 import os
+import random
 import shutil
 import signal
 import socket
@@ -99,6 +101,19 @@ class Timeline:
             "note": note,
         })
 
+    @contextlib.contextmanager
+    def key_step(self, keys: list[str], note: str = "", hold: float = 0.85):
+        t = self.now()
+        for prev in self.keystrokes:
+            if prev["end"] > t:
+                prev["end"] = t
+        entry = {"start": t, "end": t + 60.0, "keys": keys, "note": note}
+        self.keystrokes.append(entry)
+        try:
+            yield
+        finally:
+            entry["end"] = self.now() + hold
+
     def to_dict(self) -> dict:
         return {
             "trim_start": self.trim_start,
@@ -108,11 +123,19 @@ class Timeline:
         }
 
 
+FAST_BIGRAMS = {
+    "er", "in", "ti", "on", "en", "re", "te", "an", "st", "ar", "nd", "or",
+    "nt", "is", "of", "al", "se", "le", "de", "ra", "ch", "oo", "ll", "ss",
+    "ee", "pp", "tt", "li", "ne", "pe", "es", "sc", "ri", "be",
+}
+
+
 class Driver:
-    def __init__(self, display: str, signal_file: str):
+    def __init__(self, display: str, signal_file: str, seed: int = 42):
         self.env = dict(os.environ, DISPLAY=display)
         self.signal_file = signal_file
         self.signals = {"notify": 0, "popup": 0}
+        self.rng = random.Random(seed)
         self._write_signals()
 
     def _write_signals(self):
@@ -136,12 +159,47 @@ class Driver:
             check=True,
         )
 
-    def type(self, text: str, delay_ms: int = 55):
-        subprocess.run(
-            ["xdotool", "type", "--clearmodifiers", "--delay", str(delay_ms), "--", text],
-            env=self.env,
-            check=True,
-        )
+    def enter(self, pre_delay: float = 0.28):
+        """Natural brief pause (~250-320ms) before pressing Return so viewers can read the line."""
+        if pre_delay > 0:
+            time.sleep(self.rng.uniform(max(0.18, pre_delay - 0.03), pre_delay + 0.04))
+        self.key("Return")
+
+    def type(self, text: str, speed: float = 1.0):
+        """Type text with a realistic, deterministic human cadence."""
+        prev = ""
+        for idx, ch in enumerate(text):
+            t_start = time.monotonic()
+            subprocess.run(
+                ["xdotool", "type", "--clearmodifiers", "--delay", "0", "--", ch],
+                env=self.env,
+                check=True,
+            )
+            if idx == len(text) - 1:
+                break
+
+            nxt = text[idx + 1]
+            # Base human inter-key interval (~95ms avg, clamped to natural range)
+            delay = max(0.055, min(0.165, self.rng.gauss(0.095, 0.024)))
+            if nxt == ch:
+                delay *= 0.72
+            elif (ch + nxt).lower() in FAST_BIGRAMS:
+                delay *= 0.82
+            if nxt.isupper():
+                delay += self.rng.uniform(0.035, 0.075)
+            if nxt in " -/.:&":
+                delay += self.rng.uniform(0.030, 0.068)
+            elif ch in " /:.":
+                delay += self.rng.uniform(0.020, 0.050)
+            if self.rng.random() < 0.08:
+                delay += self.rng.uniform(0.045, 0.095)
+            delay /= max(0.3, speed)
+
+            elapsed = time.monotonic() - t_start
+            rem = delay - elapsed
+            if rem > 0:
+                time.sleep(rem)
+            prev = ch
 
     def sleep(self, sec: float):
         time.sleep(sec)
@@ -200,142 +258,138 @@ def run_choreography(drv: Driver, tl: Timeline):
     tl.caption("Vim Modes & Navigation", "NORMAL mode scrolling · / search + Enter follows links")
     drv.sleep(1.8)
 
-    tl.keys(["j", "j", "j"], duration=2.0, note="scroll down")
-    for _ in range(7):
-        drv.key("j")
-        drv.sleep(0.11)
+    with tl.key_step(["j", "j", "j"], note="scroll down", hold=0.8):
+        for _ in range(7):
+            drv.key("j")
+            drv.sleep(drv.rng.uniform(0.095, 0.155))
     drv.sleep(1.1)
 
-    tl.keys(["/", "rendering", "Enter"], duration=2.8, note="in-page search")
-    drv.key("slash")
-    drv.sleep(0.18)
-    drv.type("rendering", delay_ms=55)
-    drv.sleep(0.35)
-    drv.key("Return")
+    with tl.key_step(["/", "rendering", "Enter"], note="in-page search", hold=0.9):
+        drv.key("slash")
+        drv.sleep(0.22)
+        drv.type("rendering")
+        drv.enter()
     drv.sleep(1.3)
 
-    tl.keys(["n"], duration=1.5, note="next match")
-    drv.key("n")
+    with tl.key_step(["n"], note="next match", hold=0.9):
+        drv.key("n")
     drv.sleep(1.3)
 
-    tl.keys(["Enter"], duration=2.2, note="follow matched link")
-    drv.key("Return")
-    drv.sleep(2.2)
+    with tl.key_step(["Enter"], note="follow matched link", hold=1.2):
+        drv.key("Return")
+    drv.sleep(2.1)
 
-    tl.keys(["h"], duration=1.7, note="history back")
-    drv.key("h")
-    drv.sleep(1.7)
+    with tl.key_step(["h"], note="history back", hold=1.0):
+        drv.key("h")
+    drv.sleep(1.6)
 
     # --- BEAT 2: Command Line Completion & Buffers ---
     tl.caption("Command Line & Buffers", "Ghost completion · numbered buffers · custom labels")
-    tl.keys([":new not", "Tab", "Enter"], duration=4.4, note="cycle ghost completion")
-    drv.key("colon")
-    drv.sleep(0.18)
-    drv.type("new not", delay_ms=65)
-    drv.sleep(1.1)   # let viewer see dimmed ghost suggestion
-    drv.key("Tab")   # cycle from site root to notes.demo/issue/42
-    drv.sleep(1.0)
-    drv.key("Return")
-    drv.sleep(1.8)
-
-    tl.keys([":bufferDescribe release notes", "Enter"], duration=3.2, note="label buffer")
-    drv.key("colon")
-    drv.sleep(0.15)
-    drv.type("bufferDescribe release notes", delay_ms=38)
-    drv.sleep(0.35)
-    drv.key("Return")
-    drv.sleep(1.6)
-
-    tl.keys([":new ci.demo/pipelines", "Enter"], duration=3.0, note="new buffer")
-    drv.key("colon")
-    drv.sleep(0.15)
-    drv.type("new ci.demo/pipelines", delay_ms=42)
-    drv.sleep(0.3)
-    drv.key("Return")
-    drv.sleep(2.0)
-
-    tl.keys([":ls", "Enter"], duration=2.4, note="list & switch buffers")
-    drv.key("colon")
-    drv.sleep(0.15)
-    drv.type("ls", delay_ms=55)
-    drv.key("Return")
-    drv.sleep(1.8)
-
-    tl.keys(["Down", "Enter"], duration=2.4, note="jump to buffer #2")
-    drv.key("Down")
-    drv.sleep(0.9)
-    drv.key("Return")
+    with tl.key_step([":new not", "Tab", "Enter"], note="cycle ghost completion", hold=1.0):
+        drv.key("colon")
+        drv.sleep(0.22)
+        drv.type("new not")
+        drv.sleep(1.1)   # let viewer see dimmed ghost suggestion
+        drv.key("Tab")   # cycle from site root to notes.demo/issue/42
+        drv.sleep(0.95)
+        drv.enter(0.25)
     drv.sleep(1.7)
+
+    with tl.key_step([":bufferDescribe release notes", "Enter"], note="label buffer", hold=1.0):
+        drv.key("colon")
+        drv.sleep(0.2)
+        drv.type("bufferDescribe release notes")
+        drv.enter()
+    drv.sleep(1.5)
+
+    with tl.key_step([":new ci.demo/pipelines", "Enter"], note="new buffer", hold=1.1):
+        drv.key("colon")
+        drv.sleep(0.2)
+        drv.type("new ci.demo/pipelines")
+        drv.enter()
+    drv.sleep(1.9)
+
+    with tl.key_step([":ls", "Enter"], note="list & switch buffers", hold=1.1):
+        drv.key("colon")
+        drv.sleep(0.2)
+        drv.type("ls")
+        drv.enter()
+    drv.sleep(1.7)
+
+    with tl.key_step(["Down", "Enter"], note="jump to buffer #2", hold=1.0):
+        drv.key("Down")
+        drv.sleep(0.85)
+        drv.enter(0.26)
+    drv.sleep(1.6)
 
     # --- BEAT 3: INPUT Mode & Ctrl-e External Editor ---
     tl.caption("INPUT Mode & External Editor", "gi focuses field · Ctrl-e edits in your $EDITOR (Vim)")
-    tl.keys(["g", "i"], duration=1.8, note="focus field → INPUT")
-    drv.key("g")
-    drv.sleep(0.08)
-    drv.key("i")
+    with tl.key_step(["g", "i"], note="focus field → INPUT", hold=1.0):
+        drv.key("g")
+        drv.sleep(0.11)
+        drv.key("i")
     drv.sleep(1.5)
 
-    tl.keys(["Ctrl-e"], duration=2.0, note="open field in Vim")
-    drv.key("ctrl+e")
-    drv.sleep(1.7)  # let viewer see Vim open with the field's text
+    with tl.key_step(["Ctrl-e"], note="open field in Vim", hold=1.1):
+        drv.key("ctrl+e")
+    drv.sleep(1.6)  # let viewer see Vim open with the field's text
 
-    tl.keys(["G", "o", "…", "Esc", ":wq", "Enter"], duration=5.2, note="edit & write back")
-    drv.key("G")
-    drv.sleep(0.25)
-    drv.key("o")
-    drv.sleep(0.2)
-    drv.type("- Scriptable QuickJS plugins & floating previews", delay_ms=34)
-    drv.sleep(0.9)
-    drv.key("Escape")
-    drv.sleep(0.35)
-    drv.type(":wq", delay_ms=70)
-    drv.sleep(0.35)
-    drv.key("Return")
-    drv.sleep(2.2)  # let viewer read "field updated" and the updated textarea!
+    with tl.key_step(["G", "o", "…", "Esc", ":wq", "Enter"], note="edit & write back", hold=1.3):
+        drv.key("G")
+        drv.sleep(0.32)
+        drv.key("o")
+        drv.sleep(0.24)
+        drv.type("- Scriptable QuickJS plugins & floating previews", speed=1.15)
+        drv.sleep(0.85)
+        drv.key("Escape")
+        drv.sleep(0.35)
+        drv.type(":wq")
+        drv.enter()
+    drv.sleep(2.1)  # let viewer read "field updated" and the updated textarea!
 
-    tl.keys(["Esc", "Esc"], duration=1.5, note="back to NORMAL")
-    drv.key("Escape")
-    drv.sleep(0.08)
-    drv.key("Escape")
-    drv.sleep(1.5)
+    with tl.key_step(["Esc", "Esc"], note="back to NORMAL", hold=1.0):
+        drv.key("Escape")
+        drv.sleep(0.09)
+        drv.key("Escape")
+    drv.sleep(1.4)
 
     # --- BEAT 4: Built-in Fuzzy Pickers (Bookmarks & History) ---
     tl.caption("Built-in Fuzzy Pickers", "Bookmark pages · fuzzy-search bookmarks & history")
-    tl.keys([":bookmarkAdd", "Enter"], duration=2.1, note="save bookmark")
-    drv.key("colon")
-    drv.sleep(0.12)
-    drv.type("bookmarkAdd", delay_ms=38)
-    drv.key("Return")
+    with tl.key_step([":bookmarkAdd", "Enter"], note="save bookmark", hold=1.0):
+        drv.key("colon")
+        drv.sleep(0.2)
+        drv.type("bookmarkAdd")
+        drv.enter()
     drv.sleep(1.5)
 
     # Open buffer #4 so buffer #2 keeps the Vim-edited release notes visible in Sonar!
     drv.key("colon")
-    drv.type("new", delay_ms=30)
+    drv.type("new", speed=1.3)
     drv.key("Return")
     drv.sleep(0.25)
     drv.key("Escape")  # dismiss :new's automatic `:go <url>` prompt
-    drv.sleep(0.15)
+    drv.sleep(0.18)
 
-    tl.keys([":bookmarkSearch", "Enter", "wiki", "Enter"], duration=4.4, note="fuzzy bookmarks")
-    drv.key("colon")
-    drv.sleep(0.12)
-    drv.type("bookmarkSearch", delay_ms=38)
-    drv.key("Return")
-    drv.sleep(1.2)
-    drv.type("wiki", delay_ms=60)
-    drv.sleep(1.3)
-    drv.key("Return")
-    drv.sleep(1.9)
+    with tl.key_step([":bookmarkSearch", "Enter", "wiki", "Enter"], note="fuzzy bookmarks", hold=1.1):
+        drv.key("colon")
+        drv.sleep(0.2)
+        drv.type("bookmarkSearch")
+        drv.enter()
+        drv.sleep(1.1)
+        drv.type("wiki")
+        drv.sleep(1.0)
+        drv.enter(0.26)
+    drv.sleep(1.8)
 
-    tl.keys([":historySearch", "Enter", "arch", "Esc"], duration=3.6, note="fuzzy history")
-    drv.key("colon")
-    drv.sleep(0.12)
-    drv.type("historySearch", delay_ms=38)
-    drv.key("Return")
-    drv.sleep(1.1)
-    drv.type("arch", delay_ms=60)
-    drv.sleep(1.5)
-    drv.key("Escape")
+    with tl.key_step([":historySearch", "Enter", "arch", "Esc"], note="fuzzy history", hold=0.8):
+        drv.key("colon")
+        drv.sleep(0.2)
+        drv.type("historySearch")
+        drv.enter()
+        drv.sleep(1.0)
+        drv.type("arch")
+        drv.sleep(1.4)
+        drv.key("Escape")
     drv.sleep(1.2)
 
     # --- BEAT 5: Extendability — Sonar Plugin ---
@@ -344,62 +398,62 @@ def run_choreography(drv: Driver, tl: Timeline):
         "Floating windows · live page previews · full-text buffer grep",
         tag="JS PLUGIN",
     )
-    tl.keys(["Space", "Space"], duration=2.2, note="open Sonar (init.js)")
-    drv.key("space")
-    drv.sleep(0.10)
-    drv.key("space")
-    drv.sleep(2.0)
-
-    tl.keys(["Ctrl-n", "Ctrl-n"], duration=3.9, note="live buffer previews")
-    drv.key("ctrl+n")  # highlights buffer #2 (with the Vim edit live!)
-    drv.sleep(1.9)
-    drv.key("ctrl+n")  # highlights buffer #3 (CI pipelines live!)
+    with tl.key_step(["Space", "Space"], note="open Sonar (init.js)", hold=1.2):
+        drv.key("space")
+        drv.sleep(0.12)
+        drv.key("space")
     drv.sleep(1.9)
 
-    tl.keys(["Tab", "Tab"], duration=1.7, note="switch to grep source")
-    drv.key("Tab")
-    drv.sleep(0.35)
-    drv.key("Tab")
+    with tl.key_step(["Ctrl-n", "Ctrl-n"], note="live buffer previews", hold=1.2):
+        drv.key("ctrl+n")  # highlights buffer #2 (with the Vim edit live!)
+        drv.sleep(1.9)
+        drv.key("ctrl+n")  # highlights buffer #3 (CI pipelines live!)
+    drv.sleep(1.8)
+
+    with tl.key_step(["Tab", "Tab"], note="switch to grep source", hold=0.9):
+        drv.key("Tab")
+        drv.sleep(0.38)
+        drv.key("Tab")
     drv.sleep(1.1)
 
-    tl.keys(["pipeline", "Ctrl-n", "Enter"], duration=5.4, note="grep open buffers")
-    drv.type("pipeline", delay_ms=55)
-    drv.sleep(2.2)  # let viewer read green [grep] snippets + live preview
-    drv.key("ctrl+n")
-    drv.sleep(1.6)
-    drv.key("Return")  # jumps to buffer #1 (docs.demo), leaving buffer #3 in background
-    drv.sleep(1.8)
+    with tl.key_step(["pipeline", "Ctrl-n", "Enter"], note="grep open buffers", hold=1.1):
+        drv.type("pipeline")
+        drv.sleep(2.1)  # let viewer read green [grep] snippets + live preview
+        drv.key("ctrl+n")
+        drv.sleep(1.4)
+        drv.enter(0.28)
+    drv.sleep(1.7)
 
     # --- BEAT 6: Power Features — Notifications, Popups & :help ---
     tl.caption("Power Features", "Status-bar notifications · popup blocker · built-in :help")
     drv.trigger_notify()
-    drv.sleep(2.1)  # status bar flashes #78c8ff and shows [3!]
+    drv.sleep(2.0)  # status bar flashes #78c8ff
 
-    tl.keys([":notifications", "Enter", "Enter"], duration=3.8, note="inspect & jump to buffer")
-    drv.key("colon")
-    drv.sleep(0.12)
-    drv.type("notifications", delay_ms=38)
-    drv.key("Return")
-    drv.sleep(1.8)
-    drv.key("Return")  # jumps directly to ci.demo/pipelines!
-    drv.sleep(1.6)
+    with tl.key_step([":notifications", "Enter", "Enter"], note="inspect & jump to buffer", hold=1.0):
+        drv.key("colon")
+        drv.sleep(0.2)
+        drv.type("notifications")
+        drv.enter()
+        drv.sleep(1.7)
+        drv.enter(0.26)  # jumps directly to ci.demo/pipelines!
+    drv.sleep(1.5)
 
     drv.trigger_popup()
     drv.sleep(2.0)  # "popup blocked: http://ci.demo/artifacts" appears in status bar
 
-    tl.keys([":popupOpen", "Enter"], duration=3.0, note="open blocked popup")
-    drv.key("colon")
-    drv.sleep(0.12)
-    drv.type("popupOpen", delay_ms=42)
-    drv.key("Return")
-    drv.sleep(2.2)
+    with tl.key_step([":popupOpen", "Enter"], note="open blocked popup", hold=1.2):
+        drv.key("colon")
+        drv.sleep(0.2)
+        drv.type("popupOpen")
+        drv.enter()
+    drv.sleep(2.1)
 
-    tl.keys([":help", "Enter"], duration=3.0, note="built-in reference")
-    drv.key("colon")
-    drv.sleep(0.12)
-    drv.type("help", delay_ms=50)
-    drv.key("Return")
-    drv.sleep(3.0)
+    with tl.key_step([":help", "Enter"], note="built-in reference", hold=1.5):
+        drv.key("colon")
+        drv.sleep(0.2)
+        drv.type("help")
+        drv.enter()
+    drv.sleep(2.8)
 
     tl.mark_end()
 
