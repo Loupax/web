@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compositor Architecture — web docs</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #0284c7;
+    --accent-soft: #e0f2fe;
+    --code-bg: #0f172a;
+    --code-fg: #e2e8f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Inter", "DejaVu Sans", sans-serif;
+    line-height: 1.65;
+    font-size: 16px;
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .brand {
+    font-weight: 700;
+    font-size: 18px;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-badge {
+    background: #181818;
+    color: #78c8ff;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 13px;
+    padding: 3px 9px;
+    border-radius: 5px;
+  }
+  nav { display: flex; gap: 24px; font-size: 14px; color: var(--muted); }
+  nav a { color: var(--muted); text-decoration: none; font-weight: 500; }
+  nav a.active { color: var(--accent); font-weight: 600; }
+  .layout {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: 40px;
+    padding: 36px 40px 140px;
+  }
+  aside {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  aside h4 {
+    text-transform: uppercase;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: #64748b;
+    margin: 0 0 12px;
+  }
+  aside ul { list-style: none; padding: 0; margin: 0 0 24px; }
+  aside li { padding: 5px 10px; border-radius: 6px; margin-bottom: 2px; }
+  aside li.current { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  main h1 {
+    font-size: 34px;
+    letter-spacing: -0.03em;
+    margin: 0 0 12px;
+    line-height: 1.2;
+  }
+  .lead { font-size: 18px; color: var(--muted); margin: 0 0 28px; }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin: 28px 0 36px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px;
+  }
+  .card .k {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 12px;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; font-size: 14px; color: var(--muted); }
+  h2 {
+    font-size: 22px;
+    letter-spacing: -0.02em;
+    margin: 40px 0 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+  }
+  pre {
+    background: var(--code-bg);
+    color: var(--code-fg);
+    padding: 18px 20px;
+    border-radius: 10px;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 13.5px;
+    line-height: 1.6;
+    overflow-x: auto;
+  }
+  .kw { color: #78c8ff; }
+  .str { color: #9ece6a; }
+  .cm { color: #64748b; }
+  .callout {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+    padding: 18px 22px;
+    margin: 28px 0;
+  }
+  .callout strong { display: block; margin-bottom: 4px; }
+  a.next-link {
+    display: inline-block;
+    margin-top: 10px;
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  a.next-link:focus {
+    outline: 3px solid #0284c7;
+    outline-offset: 3px;
+    border-radius: 4px;
+    background: #e0f2fe;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="brand-badge">web</span>
+    <span>Documentation</span>
+  </div>
+  <nav>
+    <a href="http://docs.demo/architecture" class="active">Architecture</a>
+    <a href="http://docs.demo/rendering">Rendering</a>
+    <a href="http://wiki.demo/modal-browsing">Modal Guide</a>
+    <a href="http://ci.demo/pipelines">Pipelines</a>
+  </nav>
+</header>
+
+<div class="layout">
+  <aside>
+    <h4>Core Design</h4>
+    <ul>
+      <li class="current">Compositor Shell</li>
+      <li>Wayland Protocol</li>
+      <li>Control Socket</li>
+      <li>Modal Keymap</li>
+    </ul>
+    <h4>Extendability</h4>
+    <ul>
+      <li>QuickJS init.js</li>
+      <li>Floating Windows</li>
+      <li>Live Previews</li>
+    </ul>
+  </aside>
+
+  <main>
+    <h1>Nested Wayland Compositor Architecture</h1>
+    <p class="lead">
+      A keyboard-driven browser split into two isolated programs: a minimal Rust compositor shell
+      for every UI surface and keystroke, and an embedded Chromium engine host.
+    </p>
+
+    <div class="cards">
+      <div class="card">
+        <div class="k">SHELL · RUST</div>
+        <h3>Input &amp; Chrome</h3>
+        <p>Owns NORMAL and INPUT modes, the status bar, fuzzy pickers, floating windows, and QuickJS scripting.</p>
+      </div>
+      <div class="card">
+        <div class="k">HOST · CEF</div>
+        <h3>Web Engine</h3>
+        <p>Renders each buffer as its own Wayland surface with full Chromium standards support and isolated storage.</p>
+      </div>
+      <div class="card">
+        <div class="k">IPC · JSONL</div>
+        <h3>Clean Boundary</h3>
+        <p>Commands and events flow over a Unix control socket — pages never intercept browser keybindings.</p>
+      </div>
+    </div>
+
+    <h2>Zero-Conflict Modal Input</h2>
+    <p>
+      Because the shell sits directly in front of the engine as its Wayland display, every key press arrives at the
+      shell first. In <strong>NORMAL</strong> mode, navigation, scrolling, command-line actions, and script keymaps
+      are handled natively without fighting website JavaScript handlers.
+    </p>
+
+    <pre><span class="cm">// ~/.config/web/profiles/default/init.js</span>
+<span class="kw">import</span> web <span class="kw">from</span> <span class="str">"web:api"</span>;
+<span class="kw">import</span> { setupSonar } <span class="kw">from</span> <span class="str">"../../lib/sonar.js"</span>;
+
+web.settings.leader = <span class="str">"&lt;Space&gt;"</span>;
+web.map(<span class="str">"n"</span>, <span class="str">"yy"</span>, <span class="str">":let @+ = @%&lt;CR&gt;"</span>);
+setupSonar({ searchMode: <span class="str">"fuzzy"</span> });</pre>
+
+    <h2>Buffer Isolation &amp; Rendering</h2>
+    <p>
+      Every open tab is a numbered buffer with optional user descriptions, instant switching via
+      <code>:ls</code> or <code>:b</code>, and zero-copy read-only live thumbnails inside scriptable floating windows.
+      Even background buffers stay searchable via live content grep across open pages.
+    </p>
+
+    <div class="callout">
+      <strong>Deep Dive: Frame Pacing &amp; Surfaces</strong>
+      Learn how the compositor synchronizes dmabuf frames, scales live page previews, and schedules
+      tear-free redraws across Wayland and X11 desktops.
+      <div>
+        <a class="next-link" href="http://docs.demo/rendering">Read the Rendering Pipeline guide →</a>
+      </div>
+    </div>
+
+    <h2>Deterministic Scripting Runtime</h2>
+    <p>
+      User scripts execute inside a sandboxed QuickJS engine with strict per-call time and memory budgets.
+      Plugins like <strong>Sonar</strong> combine async search streams across buffers, bookmarks, history,
+      and full-text page contents with floating windows and live buffer previews.
+    </p>
+  </main>
+</div>
+</body>
+</html>
