@@ -193,3 +193,12 @@
       (X11 `XUrgencyHint`, Wayland `xdg_activation_v1`), and clear it with `request_user_attention(None)` on
       `WinitEvent::Focus(true)`. Excludes the initial startup buffer, doomed buffers, and unlisted buffers (`:help`).
       Docs: DECISIONS.md, KEYS.md, shell/README.md. Unit tests in `shell/src/state.rs`.
+
+=== from TODO.txt: --- (no header)
+- [x] C-SHOWTAB-FOCUS DONE #9 [XS] (bypassed TODO.txt; user, 2026-12-08: "some times I have to click on the page for my key events to take effect ... It happens specifcally when I navigate buffers using :bn :bp")
+      `show-tab` over the control socket can run in `host-cef` before Wayland delivers `xdg_toplevel::Activated`
+      to the target page's window (and the first page never gets `show-tab`), leaving the `BrowserView` /
+      `RenderWidgetHostView` unfocused until clicked. Implement `HostWindowDelegate::on_window_activation_changed`
+      in `host-cef/src/page.rs` to call `request_focus()` + `host.set_focus(1)` when becoming active while visible,
+      and also call `host.set_focus(1)` in `show_tab` when the window is already active. Docs: `host-cef/README.md`.
+      Unit tests in `host-cef/src/page.rs`.

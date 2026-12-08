@@ -295,6 +295,20 @@ wrap_task! {
     }
 }
 
+/// Gives Views and Blink focus to `bv` once its window is active and visible.
+fn focus_view(bv: &BrowserView) {
+    bv.request_focus();
+    if let Some(host) = bv.browser().and_then(|b| b.host()) {
+        host.set_focus(1);
+    }
+}
+
+/// Whether `on_window_activation_changed` should focus the page's browser view:
+/// only when becoming active while the view is visible (hidden background tabs stay unfocused).
+fn should_focus_on_activation(active: bool, visible: bool) -> bool {
+    active && visible
+}
+
 /// `show-tab`: page `id` visible and focused, every other page hidden (C-FLOATPAGE: but the
 /// ones kept visible by `set-visible`).
 fn show_tab(id: TabId) -> Result<(), String> {
@@ -320,7 +334,11 @@ fn show_tab(id: TabId) -> Result<(), String> {
     }
     if let Some((_, Some(v))) = views.iter().find(|(pid, _)| *pid == id) {
         v.set_visible(1);
-        v.request_focus();
+        if v.window().is_some_and(|w| w.is_active() != 0) {
+            focus_view(v);
+        } else {
+            v.request_focus();
+        }
     }
     log!("tab {id} shown, {hidden} hidden");
     Ok(())
@@ -401,6 +419,24 @@ wrap_window_delegate! {
 
         fn on_window_destroyed(&self, _window: Option<&mut Window>) {
             *self.browser_view.borrow_mut() = None;
+        }
+
+        // `show-tab` over the control socket can run before Wayland delivers `xdg_toplevel::Activated`
+        // to the switched-to page (and the first page never gets `show-tab` at all). Focus the
+        // BrowserView and its WebContents once the window actually becomes active while visible.
+        fn on_window_activation_changed(&self, _window: Option<&mut Window>, active: i32) {
+            let bv = self.browser_view.borrow();
+            let Some(bv) = bv.as_ref() else { return };
+            let visible = bv.is_visible() != 0;
+            trace!(
+                "on_window_activation_changed: browser {} active={} visible={}",
+                bv.browser().map(|b| b.identifier()).unwrap_or(0),
+                active != 0,
+                visible
+            );
+            if should_focus_on_activation(active != 0, visible) {
+                focus_view(bv);
+            }
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
@@ -1698,7 +1734,7 @@ pub fn run_command(line: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::find_start_js;
+    use super::{find_start_js, should_focus_on_activation};
 
     #[test]
     fn find_start_js_passes_the_query_as_a_json_string() {
@@ -1708,5 +1744,13 @@ mod tests {
         let js = find_start_js("needle", false);
         assert!(js.ends_with(r#"("needle", false);"#));
         assert!(js.contains("web-host.find-start:"));
+    }
+
+    #[test]
+    fn activation_focuses_only_when_active_and_visible() {
+        assert!(should_focus_on_activation(true, true));
+        assert!(!should_focus_on_activation(true, false));
+        assert!(!should_focus_on_activation(false, true));
+        assert!(!should_focus_on_activation(false, false));
     }
 }
