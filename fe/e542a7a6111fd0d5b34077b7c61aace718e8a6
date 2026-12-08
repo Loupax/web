@@ -1,0 +1,26 @@
+PROTOCOL.md
+  h_d9cf17075acac8 162,208,248-252
+host-cef/src/audio.js
+  h_d9cf17075acac8 1-358
+host-cef/src/audio.rs
+  h_d9cf17075acac8 1-229
+host-cef/src/main.rs
+  h_d9cf17075acac8 43
+host-cef/src/page.rs
+  h_d9cf17075acac8 593,1003,1090,1094,1229
+host-cef/src/protocol.rs
+  h_d9cf17075acac8 414-418,658,1341-1344
+host-cef/src/renderer.rs
+  h_d9cf17075acac8 126-129,132,138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.21",
+  "base_commit_sha": "fee542a7a6111fd0d5b34077b7c61aace718e8a6",
+  "prompts": {},
+  "humans": {
+    "h_d9cf17075acac8": {
+      "author": "Konstantinos Loupasakis <konstantinos.loupasakis@deliveryhero.com>"
+    }
+  }
+}
