@@ -23,7 +23,7 @@ use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::Sta
 use smithay::reexports::wayland_server::backend::{ClientData, ClientId, DisconnectReason};
 use smithay::reexports::wayland_server::protocol::{wl_buffer, wl_output, wl_seat, wl_surface::WlSurface};
 use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
-use smithay::reexports::winit::window::Fullscreen;
+use smithay::reexports::winit::window::{Fullscreen, UserAttentionType};
 use smithay::utils::{Logical, Physical, Point, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{get_parent, is_sync_subsurface, CompositorClientState, CompositorHandler, CompositorState};
@@ -106,6 +106,8 @@ pub struct State {
     pub dialogs: Vec<Window>,
     /// The shell window has the host desktop's keyboard focus.
     pub window_focused: bool,
+    /// Desktop attention (X11 urgency hint / Wayland xdg_activation_v1) was requested while unfocused.
+    pub attention_requested: bool,
     pub pointer_loc: Point<f64, Logical>,
     pub cursor: CursorImageStatus,
     pub cursor_log: String,
@@ -307,13 +309,21 @@ impl State {
     /// C4: `tab-created`: the page joins its buffer (shown if that buffer is current) and its window,
     /// if it came first. C-POPUPS: a popup (`popup`: its opener and cause) gets a new buffer, shown.
     fn tab_created(&mut self, tab: u64, req: Option<u64>, popup: Option<(u64, String)>) {
-        if let Some((opener, cause)) = popup {
+        let (is_popup, outcome, unlisted) = if let Some((opener, cause)) = popup {
             let num = self.keys.popup_created(tab, opener, &cause);
             self.log(&format!("tab {tab} is a popup ({cause}) of tab {opener}: buffer {num}"));
             self.apply_key_effects(0);
+            (true, None, false)
         } else {
-            self.page_created(tab, req);
-        }
+            let outcome = self.page_created(tab, req);
+            let unlisted = match outcome {
+                crate::buffers::TabCreated::Buffer(n) | crate::buffers::TabCreated::Adopted(n) => {
+                    self.keys.buffers.get(n).is_some_and(|b| b.unlisted)
+                }
+                crate::buffers::TabCreated::Doomed => false,
+            };
+            (false, Some(outcome), unlisted)
+        };
         if let Some(s) = self.pairing.tab_created(tab) {
             if let Some(i) = self.dialogs.iter().position(|w| w.toplevel().is_some_and(|t| t.wl_surface() == &s)) {
                 let w = self.dialogs.remove(i);
@@ -329,12 +339,16 @@ impl State {
             self.keys.script_ready();
             self.apply_key_effects(0);
         }
+        if tab_created_wants_attention(self.window_focused, is_popup, req, outcome, unlisted) {
+            self.request_attention();
+        }
     }
 
     /// A page that is not a popup: the first one, `new-tab`'s answer, or one nobody asked for.
-    fn page_created(&mut self, tab: u64, req: Option<u64>) {
+    fn page_created(&mut self, tab: u64, req: Option<u64>) -> crate::buffers::TabCreated {
         use crate::buffers::TabCreated;
-        match self.keys.buffers.tab_created(tab, req) {
+        let outcome = self.keys.buffers.tab_created(tab, req);
+        match outcome {
             TabCreated::Buffer(n) => {
                 self.log(&format!("tab {tab} is buffer {n}'s page"));
                 if n == self.keys.buffers.current && req.is_some() {
@@ -347,6 +361,7 @@ impl State {
                 self.send(Command::CloseTab { tab });
             }
         }
+        outcome
     }
 
     /// C4: a page event's effect on its buffer (`Keys::page_event`). True: not the current buffer's,
@@ -573,6 +588,25 @@ impl State {
         let t = if !self.title.is_empty() { &self.title } else { &self.url };
         let t = if t.is_empty() { "web".to_string() } else { format!("{t} - web") };
         self.backend.window().set_title(&t);
+    }
+
+    /// Asks the desktop WM/compositor to draw attention to the shell window (X11 urgency hint /
+    /// Wayland xdg_activation_v1) when it is not focused.
+    pub fn request_attention(&mut self) {
+        if !self.window_focused {
+            self.attention_requested = true;
+            self.log("requesting user attention");
+            self.backend.window().request_user_attention(Some(UserAttentionType::Informational));
+        }
+    }
+
+    /// Clears a pending attention request once the shell window gains focus (for X11 WMs that do not
+    /// clear `XUrgencyHint` automatically; no-op on Wayland).
+    pub fn clear_attention(&mut self) {
+        if self.attention_requested {
+            self.attention_requested = false;
+            self.backend.window().request_user_attention(None);
+        }
     }
 
     // ---- engine host ----
@@ -1353,5 +1387,72 @@ pub fn exit_code_for(closing: bool, code: Option<i32>) -> i32 {
         code.unwrap_or(1)
     } else {
         code.unwrap_or(1).max(1)
+    }
+}
+
+/// Whether a `tab-created` event started a new listed buffer that should request desktop attention
+/// while the shell window is not focused.
+pub(crate) fn tab_created_wants_attention(
+    window_focused: bool,
+    popup: bool,
+    req: Option<u64>,
+    outcome: Option<crate::buffers::TabCreated>,
+    unlisted: bool,
+) -> bool {
+    if window_focused || unlisted {
+        return false;
+    }
+    if popup {
+        return true;
+    }
+    match outcome {
+        Some(crate::buffers::TabCreated::Buffer(_)) => req.is_some(),
+        Some(crate::buffers::TabCreated::Adopted(_)) => true,
+        Some(crate::buffers::TabCreated::Doomed) | None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tab_created_wants_attention;
+    use crate::buffers::TabCreated;
+
+    #[test]
+    fn attention_requested_for_new_buffers_when_unfocused() {
+        assert!(tab_created_wants_attention(
+            false,
+            false,
+            Some(1),
+            Some(TabCreated::Buffer(2)),
+            false
+        ));
+        assert!(tab_created_wants_attention(false, true, None, None, false));
+        assert!(tab_created_wants_attention(false, false, None, Some(TabCreated::Adopted(2)), false));
+    }
+
+    #[test]
+    fn attention_not_requested_when_focused_or_startup_or_doomed_or_unlisted() {
+        // Window is focused: never request attention.
+        assert!(!tab_created_wants_attention(
+            true,
+            false,
+            Some(1),
+            Some(TabCreated::Buffer(2)),
+            false
+        ));
+        assert!(!tab_created_wants_attention(true, true, None, None, false));
+        assert!(!tab_created_wants_attention(true, false, None, Some(TabCreated::Adopted(2)), false));
+        // Initial startup buffer (buffer 1, no req): do not flash.
+        assert!(!tab_created_wants_attention(false, false, None, Some(TabCreated::Buffer(1)), false));
+        // Buffer already killed before its tab arrived.
+        assert!(!tab_created_wants_attention(false, false, Some(1), Some(TabCreated::Doomed), false));
+        // Unlisted buffer (e.g. :help).
+        assert!(!tab_created_wants_attention(
+            false,
+            false,
+            Some(1),
+            Some(TabCreated::Buffer(2)),
+            true
+        ));
     }
 }
