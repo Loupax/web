@@ -1,0 +1,18 @@
+DECISIONS.md
+  h_d9cf17075acac8 5-21
+KEYS.md
+  h_d9cf17075acac8 552-556,858-861
+shell/README.md
+  h_d9cf17075acac8 154-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.21",
+  "base_commit_sha": "d493bad0b5a591949134fa19c93c4fd7e9624c78",
+  "prompts": {},
+  "humans": {
+    "h_d9cf17075acac8": {
+      "author": "Konstantinos Loupasakis <konstantinos.loupasakis@deliveryhero.com>"
+    }
+  }
+}
