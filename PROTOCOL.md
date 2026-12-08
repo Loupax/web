@@ -159,6 +159,7 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 | `load <id> start\|end <status> <kind>` | `{"event":"load","tab":1,"phase":"end","status":200,"kind":"new"}`, optional `"error":"ERR_ABORTED"` |
 | `load-error <id> <code> <text>` | `{"event":"load-error","tab":1,"code":-105,"name":"ERR_NAME_NOT_RESOLVED","text":"ERR_NAME_NOT_RESOLVED"}` |
 | `editable-focused <id> true\|false` | `{"event":"editable-focused","tab":1,"focused":true}` |
+| `audible <id> true\|false` | `{"event":"audible","tab":1,"audible":true}` |
 | `field-result <id> <op> <ok>` | `{"event":"field-result","tab":1,"op":"last","ok":true}` |
 | `selection <tab> <req> <n> chars` | `{"event":"selection","tab":4,"req":7,"text":"..."}` (the text form never holds the text, "Selection (C-YANK)") |
 | `field-read-result <tab> <id> ok <kind> <n> chars`, `field-read-result <tab> <id> failed <reason>` | `{"event":"field-read-result","tab":1,"id":1,"ok":true,"kind":"textarea","text":"..."}`, `{"event":"field-read-result","tab":1,"id":1,"ok":false,"reason":"password"}` (the text form never holds the text, "Field edit") |
@@ -204,7 +205,7 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
   characters; a cut one ends with `…`), turns control characters (newlines) into spaces, and
   rate-limits per page (a burst of 5, then one every 2 s; the rest is dropped, logged once per run).
 - `tab-closed`: once per page, when its browser has closed (`close-tab`, `close-all`, `quit`).
-- Every page event (`url`, `title`, `load`, `load-error`, `editable-focused`, `find-result`,
+- Every page event (`url`, `title`, `load`, `load-error`, `editable-focused`, `audible`, `find-result`,
   `crashed`, `popup-blocked`, `notify`) carries the page's `tab`; hidden pages send theirs too.
 - `url`: the main frame's URL, sent when it changes (also for same-document
   navigations). For every load, the new `url` comes **before** its `load end`.
@@ -244,6 +245,11 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
   change only, `true` for every focus that lands in an editable, also straight from
   another one (C-AUTOFOCUS). A new document starts with `false`. The shell uses it for
   INPUT mode (KEYS.md T29, T32).
+- `audible`: whether any frame of the page is currently playing audible sound (`true` or `false`,
+  sent on changes only). Tracks playing `<audio>`/`<video>` elements (excluding muted/zero-volume
+  and audio-less videos) and non-silent Web Audio `AudioContext` output. A new cross-document load
+  or renderer crash resets it to `false`. The shell exposes it on `web.buffers.list()` and
+  `web.buffers.search()` (SCRIPTING.md).
 - `field-result` (C-AUTOFOCUS): the answer to `blur-field` (`op` `blur`) or `focus-field`
   (`op` `last` / `first`); `ok` whether a field was blurred / has the focus now. web-host-cef:
   a script installed in every frame's main world before any page script (`field.js`) keeps the

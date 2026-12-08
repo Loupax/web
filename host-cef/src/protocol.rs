@@ -411,6 +411,11 @@ pub enum Event {
         tab: TabId,
         focused: bool,
     },
+    /// C-AUDIBLE: whether page `tab` is currently playing audible sound.
+    Audible {
+        tab: TabId,
+        audible: bool,
+    },
     /// C-AUTOFOCUS: the answer to `blur-field` / `focus-field`: `ok` = a field was blurred / has the
     /// focus now.
     FieldResult {
@@ -650,6 +655,7 @@ pub fn event_text(ev: &Event) -> String {
         }
         Event::LoadError { tab, code, name, text } => format!("load-error {tab} {code} {name} {text}"),
         Event::EditableFocused { tab, focused } => format!("editable-focused {tab} {focused}"),
+        Event::Audible { tab, audible } => format!("audible {tab} {audible}"),
         Event::FieldResult { tab, op, ok } => format!("field-result {tab} {} {ok}", op.name()),
         Event::Selection { tab, req, text } => format!("selection {tab} {req} {} chars", text.chars().count()),
         // C-FIELDEDIT: as `selection`, never the field's text.
@@ -1331,6 +1337,10 @@ mod tests {
             (
                 Event::EditableFocused { tab: 1, focused: true },
                 r#"{"event":"editable-focused","tab":1,"focused":true}"#,
+            ),
+            (
+                Event::Audible { tab: 1, audible: true },
+                r#"{"event":"audible","tab":1,"audible":true}"#,
             ),
             (
                 Event::FieldResult {

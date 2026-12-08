@@ -590,6 +590,7 @@ wrap_client! {
                 || crate::selection::result_message(page_of(&browser), msg)
                 || crate::field_edit::result_message(page_of(&browser), msg)
                 || crate::bufsearch::result_message(page_of(&browser), msg)
+                || crate::audio::handle_message(page_of(&browser), msg)
             {
                 return 1;
             }
@@ -999,6 +1000,7 @@ wrap_life_span_handler! {
             crate::filedialog::page_closed(id);
             crate::field_edit::forget_tab(id);
             crate::bufsearch::forget_tab(id);
+            crate::audio::forget_tab(id);
             emit(Event::TabClosed { tab: id });
             // The last page gone ends the host only on `quit` (or standalone, when its window was
             // closed): the shell opens a new page before it closes its last one (PROTOCOL.md).
@@ -1085,10 +1087,11 @@ wrap_load_handler! {
                 p.editable
             });
             load_event(id, LoadPhase::Start, 0, kind, None);
-            // The new document starts with nothing focused.
+            // The new document starts with nothing focused and nothing playing.
             if was_editable == Some(true) {
                 set_editable(id, false, None);
             }
+            crate::audio::clear_tab(id);
         }
 
         fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, http_status_code: i32) {
@@ -1223,6 +1226,7 @@ wrap_request_handler! {
                 p.editable = false;
             });
             crate::bufsearch::set_crashed(id, true);
+            crate::audio::clear_tab(id);
             emit(Event::Crashed { tab: id, reason });
         }
     }
