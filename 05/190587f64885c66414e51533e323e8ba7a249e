@@ -1,0 +1,20 @@
+TODO-DONE.txt
+  h_d9cf17075acac8 204
+host-cef/src/page.rs
+  h_d9cf17075acac8 298-321,325-335,363-364,460,1758,1771-1793
+shell/test/c4_live.py
+  h_d9cf17075acac8 181-206
+shell/test/pages/c4.html
+  h_d9cf17075acac8 18-21,24-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.21",
+  "base_commit_sha": "05190587f64885c66414e51533e323e8ba7a249e",
+  "prompts": {},
+  "humans": {
+    "h_d9cf17075acac8": {
+      "author": "Konstantinos Loupasakis <konstantinos.loupasakis@deliveryhero.com>"
+    }
+  }
+}
