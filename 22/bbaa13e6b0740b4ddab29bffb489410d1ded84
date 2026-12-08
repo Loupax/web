@@ -1,0 +1,16 @@
+shell/src/main.rs
+  h_d9cf17075acac8 360,472
+shell/src/state.rs
+  h_d9cf17075acac8 26,109-110,312,316,318-326,342-344,348,350-351,364,593-611,1392-1458
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.21",
+  "base_commit_sha": "22bbaa13e6b0740b4ddab29bffb489410d1ded84",
+  "prompts": {},
+  "humans": {
+    "h_d9cf17075acac8": {
+      "author": "Konstantinos Loupasakis <konstantinos.loupasakis@deliveryhero.com>"
+    }
+  }
+}
