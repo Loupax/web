@@ -2,6 +2,23 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-08 Desktop attention when a new buffer starts unfocused
+
+User (2026-12-08): noticed that when new buffers start while the `web` window is in another WM tab,
+the desktop status bar does not flash as it does for Firefox and Chrome. "Do it for all buffers and
+I'll decide later if that's too much."
+
+- **Scope**: every new listed buffer that starts (`tab-created` for a requested `new-tab` — e.g. a
+  second `web URL`, `:new`, a script — a popup, or a host-adopted tab) while the shell window does
+  not have desktop focus (`!window_focused`). The initial startup buffer, doomed buffers (killed
+  before their page arrived), and unlisted buffers (`:help`) are excluded.
+- **Mechanism**: `winit`'s `Window::request_user_attention(Some(UserAttentionType::Informational))`
+  (`State::request_attention` in `shell/src/state.rs`), which sets `XUrgencyHint` in `WM_HINTS` on
+  X11 and requests an unprivileged `xdg_activation_v1` activation on Wayland. On regaining desktop
+  focus (`WinitEvent::Focus(true)` in `shell/src/main.rs`), `State::clear_attention` calls
+  `request_user_attention(None)` when attention was previously requested (clearing `XUrgencyHint` on
+  X11 WMs that do not clear it automatically; a no-op on Wayland).
+
 ## 2026-12-04 Interactive page windows; `:help` as the real page in its own window (C-PICK-MIGRATE review)
 
 The user's review of PR #818 (2026-12-04, also on issue #806), quoted:
