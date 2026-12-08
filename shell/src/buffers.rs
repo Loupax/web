@@ -39,6 +39,8 @@ pub struct Buffer {
     pub loading: bool,
     /// The page's renderer died (`crashed`); a new load clears it.
     pub crashed: bool,
+    /// C-AUDIBLE: the page is currently playing audible sound.
+    pub audible: bool,
     /// The search while the buffer is not current (`Keys::search` while it is).
     pub search: SearchState,
     /// T57's mode to return to while the buffer is not current (`Keys::popup_return` while it is).
@@ -303,6 +305,8 @@ pub struct BufferInfo {
     pub alternate: bool,
     pub loading: bool,
     pub crashed: bool,
+    /// C-AUDIBLE: whether the page is currently playing audible sound.
+    pub audible: bool,
     /// Notifications that came while it was not shown.
     pub unread: usize,
     /// C-BUFSEARCH: the host's page (None until `tab-created`); not shown to scripts.
@@ -325,6 +329,7 @@ pub fn infos(b: &Buffers) -> Vec<BufferInfo> {
             alternate: b.alternate == Some(x.num) && x.num != b.current,
             loading: x.loading,
             crashed: x.crashed,
+            audible: x.audible,
             unread: x.unread.len(),
             tab: x.tab,
         })
@@ -352,6 +357,7 @@ impl Keys {
                 if phase == "start" {
                     b.loading = true;
                     b.crashed = false;
+                    b.audible = false;
                     // C-POPUPS (T96): another document; its blocked popups go (the host's too).
                     b.blocked.clear();
                     // C-AUTOFOCUS: and its parked field.
@@ -370,9 +376,13 @@ impl Keys {
                 b.original_url = original.clone();
             }
             Event::Title { title, .. } if !current => b.title = title.clone(),
+            Event::Audible { audible, .. } => {
+                b.audible = *audible;
+            }
             Event::Crashed { .. } => {
                 b.crashed = true;
                 b.loading = false;
+                b.audible = false;
                 if !current {
                     let n = b.num;
                     self.message = format!("web: the page of buffer {n} crashed (the other buffers are fine)");

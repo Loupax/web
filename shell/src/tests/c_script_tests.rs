@@ -404,6 +404,7 @@ fn buflist_shell(expr: &str) -> Keys {
     k.buffers.get_mut(2).unwrap().description = "mid".into();
     k.buffers.get_mut(1).unwrap().loading = true;
     k.buffers.get_mut(2).unwrap().crashed = true;
+    k.buffers.get_mut(1).unwrap().audible = true;
     k
 }
 
@@ -423,6 +424,8 @@ fn c_script_buflist_fields_and_order() {
     assert_eq!(a[1]["description"], "mid");
     assert_eq!(a[1]["crashed"], true);
     assert_eq!(a[0]["loading"], true);
+    assert_eq!(a[0]["audible"], true);
+    assert_eq!(a[1]["audible"], false);
     assert_eq!(a[2]["current"], true);
     assert_eq!(a[2]["alternate"], false);
     assert_eq!(a[0]["current"], false);
@@ -437,6 +440,79 @@ fn c_script_buflist_fields_and_order() {
         })
         .collect();
     assert_eq!(picker, vec![1, 2, 3]);
+}
+
+#[test]
+fn c_audible_event_updates_buffers_and_script_cycles_them() {
+    use crate::protocol::Event;
+    let mut k = shell(
+        r#"web.command("NextAudible", () => {
+             const a = web.buffers.list().filter(b => b.audible);
+             if (!a.length) return web.cmd("echo none");
+             const i = a.findIndex(b => b.current);
+             web.cmd("b " + a[(i + 1) % a.length].number);
+           });"#,
+    );
+    k.script_ready();
+    type_line(&mut k, "new https://two.test/");
+    k.buffers.tab_created(2, Some(1));
+    type_line(&mut k, "new https://three.test/");
+    k.buffers.tab_created(3, Some(2));
+    assert_eq!(k.buffers.current, 3);
+
+    // None audible yet.
+    type_line(&mut k, "NextAudible");
+    assert_eq!(k.message, "none");
+    assert_eq!(k.buffers.current, 3);
+
+    // Tabs 1 and 3 become audible (tab 1 is background, tab 3 is current).
+    assert!(k.page_event(1, &Event::Audible { tab: 1, audible: true }));
+    assert!(!k.page_event(3, &Event::Audible { tab: 3, audible: true }));
+    assert!(k.buffers.get(1).unwrap().audible);
+    assert!(!k.buffers.get(2).unwrap().audible);
+    assert!(k.buffers.get(3).unwrap().audible);
+
+    // Cycling from 3 (audible) wraps to 1, then back to 3.
+    type_line(&mut k, "NextAudible");
+    assert_eq!(k.buffers.current, 1);
+    type_line(&mut k, "NextAudible");
+    assert_eq!(k.buffers.current, 3);
+
+    // From non-audible buffer 2, jumps to first audible (1), then 3.
+    type_line(&mut k, "b 2");
+    assert_eq!(k.buffers.current, 2);
+    type_line(&mut k, "NextAudible");
+    assert_eq!(k.buffers.current, 1);
+    type_line(&mut k, "NextAudible");
+    assert_eq!(k.buffers.current, 3);
+
+    // Cross-document load start clears audible; crash clears audible; same-document keeps it.
+    k.page_event(
+        3,
+        &Event::Load {
+            tab: 3,
+            phase: "start".into(),
+            status: 0,
+            kind: "same-document".into(),
+            error: None,
+        },
+    );
+    assert!(k.buffers.get(3).unwrap().audible, "same-document load keeps audible");
+
+    k.page_event(
+        3,
+        &Event::Load {
+            tab: 3,
+            phase: "start".into(),
+            status: 0,
+            kind: "new".into(),
+            error: None,
+        },
+    );
+    assert!(!k.buffers.get(3).unwrap().audible, "cross-document load clears audible");
+
+    k.page_event(1, &Event::Crashed { tab: 1, reason: "killed".into() });
+    assert!(!k.buffers.get(1).unwrap().audible, "crash clears audible");
 }
 
 #[test]
