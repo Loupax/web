@@ -151,10 +151,14 @@ host-cef it is in CI (it needs only libxkbcommon to link).
   URL, title, search and popup return and swaps them on a switch. The compositor keeps every page
   window (`State::pages`, paired FIFO by `pairing.rs`), sizes them all to the page area and maps
   only the current buffer's (`State::sync_page`); events of other pages update their buffer only
-  (`Keys::page_event`). When a new listed buffer starts while the shell window is unfocused, the
-  shell calls `winit`'s `request_user_attention` (`State::request_attention` / `clear_attention`:
-  X11 `XUrgencyHint`, Wayland `xdg_activation_v1`), cleared on regaining focus. Tests
-  `src/tests/c4_tests.rs`, `state::tests`, live check `test/c4_live.py`.
+  (`Keys::page_event`). When `State::refocus` focuses a page in NORMAL mode (or leaving INPUT),
+  `State::clear_page_mods` clears Shift/Ctrl/Alt/Super on the page (`keymap::clear_normal_mods`,
+  preserving locks and layout group) so modifiers held during a buffer-switch chord (e.g. `>`/`:bn`,
+  `<`/`:bp`, `<C-^>`) or WM focus switch do not stay stuck on the page. When a new listed buffer
+  starts while the shell window is unfocused, the shell calls `winit`'s `request_user_attention`
+  (`State::request_attention` / `clear_attention`: X11 `XUrgencyHint`, Wayland `xdg_activation_v1`),
+  cleared on regaining focus. Tests `src/tests/c4_tests.rs`, `state::tests`, `c_focuskeys_tests`,
+  live check `test/c4_live.py`.
 - **HiDPI and fractional scale** (C6b): the inner output takes the shell window's scale factor
   (winit's, from the desktop; its `Resized` events carry changes, e.g. the window moved to
   another monitor). The output's mode is the window's framebuffer in pixels and its scale the

@@ -1,7 +1,7 @@
 //! C-FOCUSKEYS (the page's pressed set is released on focus-out) and C3-SHIFTSYNC (the desktop's
 //! modifier masks are the shell's modifier state).
 
-use crate::keymap::{mods_for_masks, same_mods};
+use crate::keymap::{clear_normal_mods, mods_for_masks, same_mods};
 use crate::keys::*;
 use smithay::input::keyboard::{xkb, Keysym};
 use std::time::Instant;
@@ -90,4 +90,36 @@ fn shiftsync_shift_from_masks_makes_semicolon_a_colon() {
     assert_eq!(st.key_get_one_sym(semi), Keysym::semicolon);
     st.update_mask(shift, 0, 0, 0, 0, 0);
     assert_eq!(st.key_get_one_sym(semi), Keysym::colon);
+}
+
+#[test]
+fn clear_normal_mods_clears_held_modifiers_and_keeps_locks_and_layout() {
+    let km = keymap();
+    let shift = 1 << km.mod_get_index(xkb::MOD_NAME_SHIFT);
+    let ctrl = 1 << km.mod_get_index(xkb::MOD_NAME_CTRL);
+    let alt = 1 << km.mod_get_index(xkb::MOD_NAME_ALT);
+    let logo = 1 << km.mod_get_index(xkb::MOD_NAME_LOGO);
+    let caps = 1 << km.mod_get_index(xkb::MOD_NAME_CAPS);
+
+    // Clean state (or locks only): no extra modifiers event needed.
+    let clean = mods_for_masks(&km, 0, 0, caps);
+    assert_eq!(clear_normal_mods(&km, &clean), None);
+
+    // Shift held (e.g. `>` -> `:bn` or `<` -> `:bp`): cleared in fields and serialized masks,
+    // while Caps Lock and layout group stay untouched.
+    let mut held_shift = mods_for_masks(&km, shift, 0, caps);
+    held_shift.serialized.layout_effective = 1;
+    let cleared = clear_normal_mods(&km, &held_shift).expect("Shift should be cleared");
+    assert!(!cleared.shift && !cleared.ctrl && !cleared.alt && !cleared.logo);
+    assert_eq!(cleared.serialized.depressed & shift, 0);
+    assert!(cleared.caps_lock);
+    assert_eq!(cleared.serialized.locked, caps);
+    assert_eq!(cleared.serialized.layout_effective, 1);
+
+    // Ctrl+Shift (e.g. `<C-^>`) and Alt/Super (e.g. WM tab switch): all cleared.
+    let chord = mods_for_masks(&km, ctrl | shift | alt | logo, shift, 0);
+    let cleared = clear_normal_mods(&km, &chord).expect("chord modifiers should be cleared");
+    assert!(!cleared.shift && !cleared.ctrl && !cleared.alt && !cleared.logo);
+    assert_eq!(cleared.serialized.depressed & (ctrl | shift | alt | logo), 0);
+    assert_eq!(cleared.serialized.latched & shift, 0);
 }

@@ -48,7 +48,10 @@ def main():
     prof = os.path.join(os.environ["XDG_CONFIG_HOME"], "web", "profiles", "default")
     os.makedirs(prof, exist_ok=True)
     with open(os.path.join(prof, "init.js"), "w") as f:
-        f.write('web.map("n", "<C-^>", ":bufferAlternate<CR>");\n')
+        f.write(
+            'web.map("n", "<C-^>", ":bufferAlternate<CR>");\n'
+            'web.map("n", ">", ":bn<CR>");\n'
+        )
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     state = os.path.join(out, "state")
@@ -179,8 +182,9 @@ def main():
         step("T78/T80/T84 :buffer N, :bufferNext, :bp, Ctrl-^", switch)
 
         def switch_keys():
-            # C-SHOWTAB-FOCUS: switching buffers with :bp / :bn must focus the target page immediately
-            # so key events scroll it without clicking inside the page first.
+            # C-SHOWTAB-FOCUS: switching buffers with :bp / :bn (and shifted/chorded mappings like
+            # `>` = Shift+. or `<C-^>` = Ctrl+Shift+6) must focus the target page with clean
+            # modifiers so key events scroll it immediately without clicking inside the page first.
             k = command("bp")
             log.wait(r"buffer 1 of 2 is current", k, 5)
             log.wait(r'"title":"one visible"', k, 10)
@@ -191,16 +195,34 @@ def main():
             inject("key:g", "wait:100", "key:g", "wait:400")
             log.wait(r'"title":"one visible"', k, 8)
 
-            k = command("bn")
+            # Switch with `>` (Shift+. -> :bn): Shift is held when refocus() runs.
+            k = log.mark()
+            inject("hold:s", "key:.", "release", "wait:200")
             log.wait(r"buffer 2 of 2 is current", k, 5)
             log.wait(r'"title":"two visible"', k, 10)
             k = log.mark()
-            inject("hold:s", "key:g", "release", "wait:400")
+            inject("key:j", "wait:400")
             log.wait(r'"title":"two visible y=[1-9]\d*"', k, 8)
             k = log.mark()
             inject("key:g", "wait:100", "key:g", "wait:400")
             log.wait(r'"title":"two visible"', k, 8)
-            return ":bp then G/gg scrolled buffer 1, :bn then G/gg scrolled buffer 2 (no click)"
+
+            # Switch with `<C-^>` (Ctrl+Shift+6): Ctrl+Shift are held when refocus() runs.
+            k = log.mark()
+            inject("hold:cs", "key:6", "release", "wait:200")
+            log.wait(r"buffer 1 of 2 is current", k, 5)
+            log.wait(r'"title":"one visible"', k, 10)
+            k = log.mark()
+            inject("key:j", "wait:400")
+            log.wait(r'"title":"one visible y=[1-9]\d*"', k, 8)
+            k = log.mark()
+            inject("key:g", "wait:100", "key:g", "wait:400")
+            log.wait(r'"title":"one visible"', k, 8)
+
+            k = command("bn")
+            log.wait(r"buffer 2 of 2 is current", k, 5)
+            log.wait(r'"title":"two visible"', k, 10)
+            return ":bp (G/gg), `>` (j/gg), and Ctrl-^ (j/gg) scrolled without clicking"
 
         step("C-SHOWTAB-FOCUS :bp / :bn deliver page keys without clicking", switch_keys)
 

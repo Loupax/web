@@ -255,6 +255,17 @@ pub fn press_mods(
     m
 }
 
+/// Modifier state to send to a newly focused page (or one leaving INPUT) in NORMAL mode:
+/// clears Shift, Ctrl, Alt and Super while keeping Caps/Num Lock, AltGr and the active layout
+/// group. Returns `Some(cleared)` only when `now` has any of those modifiers set.
+pub fn clear_normal_mods(
+    keymap: &smithay::input::keyboard::xkb::Keymap,
+    now: &smithay::input::keyboard::ModifiersState,
+) -> Option<smithay::input::keyboard::ModifiersState> {
+    let cleared = press_mods(keymap, now, crate::keys::KeyMods::default());
+    (cleared != *now).then_some(cleared)
+}
+
 /// The modifiers the bindings and the page look at.
 pub fn same_mods(a: &smithay::input::keyboard::ModifiersState, b: &smithay::input::keyboard::ModifiersState) -> bool {
     (a.ctrl, a.alt, a.shift, a.caps_lock, a.logo, a.num_lock, a.iso_level3_shift)
