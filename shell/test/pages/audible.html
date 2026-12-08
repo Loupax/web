@@ -1,0 +1,140 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>audible-test</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: sans-serif; }
+  #btn { width: 100%; height: 100%; font-size: 24px; border: 0; cursor: pointer; background: #222; color: #eee; }
+  #top { width: 100%; height: 50%; border: 0; display: block; }
+  #rm  { width: 100%; height: 50%; font-size: 24px; border: 0; cursor: pointer; background: #422; color: #eee; }
+</style>
+</head>
+<body>
+<script>
+const params = new URLSearchParams(location.search);
+const mode = params.get("mode") || "audio";
+document.title = "audible-" + mode;
+
+// Generate a 1-second 440Hz PCM WAV at very low amplitude (~-54 dBFS) so it is real non-silent
+// audio without being loud on speakers.
+function makeWavUrl() {
+  const sr = 8000, n = sr;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE");
+  w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const s = Math.sin((2 * Math.PI * 440 * i) / sr) * 0.002;
+    v.setInt16(44 + i * 2, Math.round(s * 32767), true);
+  }
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+
+if (mode === "audio") {
+  const btn = document.createElement("button");
+  btn.id = "btn";
+  btn.textContent = "audio step 0";
+  document.body.appendChild(btn);
+  const a = document.createElement("audio");
+  a.loop = true;
+  a.src = makeWavUrl();
+  document.body.appendChild(a);
+  let step = 0;
+  btn.addEventListener("click", () => {
+    step++;
+    if (step === 1) { a.play(); btn.textContent = "audio playing"; }
+    else if (step === 2) { a.muted = true; btn.textContent = "audio muted"; }
+    else if (step === 3) { a.muted = false; btn.textContent = "audio unmuted"; }
+    else { a.pause(); btn.textContent = "audio paused"; }
+  });
+} else if (mode === "detached") {
+  const btn = document.createElement("button");
+  btn.id = "btn";
+  btn.textContent = "detached step 0";
+  document.body.appendChild(btn);
+  let a = null;
+  try {
+    a = new Audio(makeWavUrl());
+    a.loop = true;
+  } catch (e) {
+    document.title = "detached-ctor-err:" + e;
+  }
+  let step = 0;
+  btn.addEventListener("click", () => {
+    step++;
+    if (step === 1) {
+      document.title = "detached-click-1";
+      a.play().then(() => { document.title = "detached-playing:" + a.readyState + ":" + a.paused; })
+              .catch(e => { document.title = "detached-play-err:" + e; });
+      btn.textContent = "detached playing";
+    } else {
+      a.pause();
+      document.title = "detached-paused";
+      btn.textContent = "detached paused";
+    }
+  });
+} else if (mode === "webaudio") {
+  const btn = document.createElement("button");
+  btn.id = "btn";
+  btn.textContent = "webaudio step 0";
+  document.body.appendChild(btn);
+  let ctx = null, osc = null, step = 0;
+  btn.addEventListener("click", () => {
+    step++;
+    if (step === 1) {
+      try {
+        ctx = new AudioContext();
+        osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        g.gain.value = 0.002;
+        osc.frequency.value = 440;
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start();
+        document.title = "webaudio-started:" + ctx.state + ":" + (typeof AudioNode.prototype.connect);
+        setTimeout(() => { document.title = "webaudio-t500:" + ctx.state + ":" + ctx.currentTime.toFixed(2); }, 500);
+      } catch (e) {
+        document.title = "webaudio-err:" + e;
+      }
+      btn.textContent = "webaudio playing";
+    } else if (step === 2) {
+      // Stop oscillator while leaving AudioContext running: silence holdoff must clear audible.
+      osc.stop();
+      document.title = "webaudio-stopped";
+      btn.textContent = "webaudio silent";
+    }
+  });
+} else if (mode === "silent-video") {
+  const c = document.createElement("canvas");
+  c.width = 64; c.height = 64;
+  const g = c.getContext("2d");
+  let f = 0;
+  setInterval(() => { g.fillStyle = (f++ % 2) ? "#246" : "#468"; g.fillRect(0, 0, 64, 64); }, 100);
+  const v = document.createElement("video");
+  v.autoplay = true;
+  v.muted = false; // unmuted, but video-only MediaStream (no audio tracks)
+  v.playsInline = true;
+  v.srcObject = c.captureStream(10);
+  document.body.appendChild(v);
+  v.play().catch(() => {});
+} else if (mode === "iframe") {
+  const fr = document.createElement("iframe");
+  fr.id = "top";
+  fr.src = "/audible.html?mode=audio";
+  document.body.appendChild(fr);
+  const rm = document.createElement("button");
+  rm.id = "rm";
+  rm.textContent = "remove iframe";
+  document.body.appendChild(rm);
+  rm.addEventListener("click", () => {
+    fr.remove();
+    rm.textContent = "iframe removed";
+  });
+}
+</script>
+</body>
+</html>
