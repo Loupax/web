@@ -549,8 +549,11 @@ page but the shown one, so a buffer in the background runs like a background tab
 animation frames, timers at most once a second, audio keeps playing). Buffer numbers are the shell's:
 1, 2, 3, ... in the order buffers were opened, never reused in a run (vim's). Per buffer the shell keeps
 the URL, the title, whether it is loading or crashed, the search (kept query, find session, `[i/N]`), the
-mode a popup returns to (T57) and the description. Not now (the user's decision): searching page
-contents, restoring buffers after a restart.
+mode a popup returns to (T57) and the description. When a new listed buffer starts while the shell window
+does not have desktop focus (a second `web <url>`, a popup, a script, or a host-adopted page — not the
+initial startup buffer or unlisted `:help`), the shell asks the desktop WM/compositor for user attention
+(X11 `XUrgencyHint` / Wayland `xdg_activation_v1`, cleared when the window regains focus). Not now (the
+user's decision): searching page contents, restoring buffers after a restart.
 
 | # | From | Event | Guard | To | Effect |
 |---|---|---|---|---|---|
@@ -852,6 +855,10 @@ Esc Esc, so there is nothing left to switch off, and Esc Esc cannot be locked ou
 
 ## Decision log
 
+- 2026-12-08 (user): when a new listed buffer starts while the shell window is not focused on the desktop,
+  request user attention via winit (`XUrgencyHint` on X11, `xdg_activation_v1` on Wayland) and clear it on
+  focus gain. Applies to all new listed buffers (excludes the initial startup buffer, doomed buffers, and
+  unlisted `:help`). DECISIONS.md "Desktop attention when a new buffer starts unfocused".
 - 2026-12-04 (user, C-PICK-MIGRATE, issue #806): "Dogfood the floating window + text buffer layer under the
   existing built-in pickers"; "Treat `:help` as its own window so `:q` closes it through the standard
   window-closing path instead of a hardcoded `help_url` `Back` check." T250-T259; T91 and T204 amended (the

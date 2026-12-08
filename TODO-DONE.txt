@@ -185,3 +185,11 @@
       forwards double/triple clicks to the host with the click count (CEF `click_count`), or whether only the test's
       injector is at fault. If the shell is wrong, fix it so a double click selects a word and a triple click a
       paragraph as in Chrome, with a KEYS.md row (T260+) and a live step; if only the injector, fix that and say so.
+
+=== from TODO.txt: --- (no header)
+- [x] C-USER-ATTENTION DONE 22bbaa1 #8 [XS] (bypassed TODO.txt; user, 2026-12-08: "when new buffers start while the web window is in another tab, my status bar doesn't flash, as opposed to how firefox and chrome do"; "Do it for all buffers and I'll decide later if that's too much")
+      When a new listed buffer starts (`tab-created` for a requested `new-tab`, popup, or host-adopted page) while the
+      shell window is not focused on the desktop, call winit's `request_user_attention(Some(UserAttentionType::Informational))`
+      (X11 `XUrgencyHint`, Wayland `xdg_activation_v1`), and clear it with `request_user_attention(None)` on
+      `WinitEvent::Focus(true)`. Excludes the initial startup buffer, doomed buffers, and unlisted buffers (`:help`).
+      Docs: DECISIONS.md, KEYS.md, shell/README.md. Unit tests in `shell/src/state.rs`.

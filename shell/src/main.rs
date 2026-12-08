@@ -357,6 +357,7 @@ fn main() {
         page_size: (0, 0).into(),
         dialogs: Vec::new(),
         window_focused: true,
+        attention_requested: false,
         pointer_loc: (0.0, 0.0).into(),
         cursor: CursorImageStatus::default_named(),
         cursor_log: String::new(),
@@ -468,6 +469,7 @@ fn main() {
                 // Live checks wait for this before the first click (c6_live.py).
                 state.log(&format!("shell window focused: {focused}"));
                 if focused {
+                    state.clear_attention();
                     // C6: a copy made on the desktop meanwhile is offered to the page (X11: on Wayland the
                     // desktop sends its selections again on a focus gain, C-CLIPTYPES).
                     state.sync_from_desktop(clipboard::Which::Clipboard);
