@@ -1,0 +1,26 @@
+TODO-DONE.txt
+  h_d9cf17075acac8 199-212
+shell/README.md
+  h_d9cf17075acac8 154-161
+shell/src/input.rs
+  h_d9cf17075acac8 81,91-110,118,136-138
+shell/src/keymap.rs
+  h_d9cf17075acac8 258-268
+shell/src/state.rs
+  h_d9cf17075acac8 415-422
+shell/src/tests/c_focuskeys_tests.rs
+  h_d9cf17075acac8 4,94-125
+shell/test/c4_live.py
+  h_d9cf17075acac8 51-54,185-187,198-200,204,209-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.21",
+  "base_commit_sha": "6dbc98ab9d80269486d8060b73c88dbc01116ae1",
+  "prompts": {},
+  "humans": {
+    "h_d9cf17075acac8": {
+      "author": "Konstantinos Loupasakis <konstantinos.loupasakis@deliveryhero.com>"
+    }
+  }
+}
