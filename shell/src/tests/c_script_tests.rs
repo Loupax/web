@@ -511,7 +511,13 @@ fn c_audible_event_updates_buffers_and_script_cycles_them() {
     );
     assert!(!k.buffers.get(3).unwrap().audible, "cross-document load clears audible");
 
-    k.page_event(1, &Event::Crashed { tab: 1, reason: "killed".into() });
+    k.page_event(
+        1,
+        &Event::Crashed {
+            tab: 1,
+            reason: "killed".into(),
+        },
+    );
     assert!(!k.buffers.get(1).unwrap().audible, "crash clears audible");
 }
 
