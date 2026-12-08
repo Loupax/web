@@ -1,0 +1,30 @@
+SCRIPTING.md
+  h_d9cf17075acac8 447,499
+shell/src/buffers.rs
+  h_d9cf17075acac8 42-43,308-309,332,360,379-381,385
+shell/src/help.html
+  h_d9cf17075acac8 145
+shell/src/protocol.rs
+  h_d9cf17075acac8 65-69,215,639-642
+shell/src/script.rs
+  h_d9cf17075acac8 1279
+shell/src/script_search.rs
+  h_d9cf17075acac8 495
+shell/src/tests/c_floatpage_tests.rs
+  h_d9cf17075acac8 102
+shell/src/tests/c_script_tests.rs
+  h_d9cf17075acac8 407,427-428,445-517
+shell/src/tests/c_search_api_tests.rs
+  h_d9cf17075acac8 252,255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.21",
+  "base_commit_sha": "10e5727c92aab2a65cf334e0f5397ce2dd2589bd",
+  "prompts": {},
+  "humans": {
+    "h_d9cf17075acac8": {
+      "author": "Konstantinos Loupasakis <konstantinos.loupasakis@deliveryhero.com>"
+    }
+  }
+}
