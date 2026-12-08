@@ -78,13 +78,33 @@ impl State {
     }
 
     /// Tells the page (the keyboard focus) a modifier state; the seat's own state is untouched.
-    fn page_modifiers(&mut self, mods: smithay::input::keyboard::ModifiersState) {
+    pub(crate) fn page_modifiers(&mut self, mods: smithay::input::keyboard::ModifiersState) {
         use smithay::input::keyboard::KeyboardTarget;
         let Some(keyboard) = self.seat.get_keyboard() else { return };
         if let Some(focus) = keyboard.current_focus() {
             let serial = SERIAL_COUNTER.next_serial();
             let seat = self.seat.clone();
             focus.modifiers(&seat, self, mods, serial);
+        }
+    }
+
+    /// Clears Shift, Ctrl, Alt and Super on the focused page while keeping its layout group and
+    /// locks (`keymap::clear_normal_mods`). In NORMAL mode key releases are intercepted, so any
+    /// modifier held during `set_focus` (e.g. `>`/`:bn`, `<`/`:bp`, `<C-^>`, `Alt+Tab`) or when
+    /// leaving INPUT would otherwise stay stuck on the page until a click cleared it.
+    pub fn clear_page_mods(&mut self) {
+        let Some(keyboard) = self.seat.get_keyboard() else { return };
+        if keyboard.current_focus().is_none() {
+            return;
+        }
+        let now = keyboard.modifier_state();
+        let cleared = keyboard.with_xkb_state(self, |ctx| {
+            let xkb = ctx.xkb().lock().unwrap();
+            // Safety: a read-only look at the seat's current keymap.
+            crate::keymap::clear_normal_mods(unsafe { xkb.keymap() }, &now)
+        });
+        if let Some(cleared) = cleared {
+            self.page_modifiers(cleared);
         }
     }
 
@@ -95,6 +115,7 @@ impl State {
                 let time = Event::time_msec(&event);
                 let code = event.key_code();
                 let pressed = event.state() == KeyState::Pressed;
+                let was_input = self.keys.key_mode == crate::keys::KeyMode::Input;
                 let keyboard = self.seat.get_keyboard().unwrap();
                 // C3: the modes (KEYS.md, `keys.rs`) decide what the page gets. Modifier
                 // keys go through the same decision, so in NORMAL the page's idea of the
@@ -112,6 +133,9 @@ impl State {
                     }
                 });
                 self.apply_key_effects(time);
+                if was_input && self.keys.key_mode != crate::keys::KeyMode::Input {
+                    self.clear_page_mods();
+                }
                 self.arm_key_repeat();
                 self.arm_map_timer();
             }

@@ -15,7 +15,12 @@
   const q = new URLSearchParams(location.search);
   document.body.style.background = q.get('c') || 'white';
   const name = q.get('n') || 'c4';
-  const show = () => { document.title = name + ' ' + document.visibilityState; };
+  const show = () => {
+    const y = Math.round(scrollY);
+    document.title = name + ' ' + document.visibilityState + (y > 0 ? ' y=' + y : '');
+  };
   show();
   document.addEventListener('visibilitychange', show);
+  let stm;
+  addEventListener('scroll', () => { clearTimeout(stm); stm = setTimeout(show, 150); });
 </script>

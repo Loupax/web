@@ -193,3 +193,20 @@
       (X11 `XUrgencyHint`, Wayland `xdg_activation_v1`), and clear it with `request_user_attention(None)` on
       `WinitEvent::Focus(true)`. Excludes the initial startup buffer, doomed buffers, and unlisted buffers (`:help`).
       Docs: DECISIONS.md, KEYS.md, shell/README.md. Unit tests in `shell/src/state.rs`.
+
+=== from TODO.txt: --- (no header)
+- [x] C-SHOWTAB-FOCUS DONE #9 [XS] (bypassed TODO.txt; user, 2026-12-08: "some times I have to click on the page for my key events to take effect ... It happens specifcally when I navigate buffers using :bn :bp")
+      Two causes when switching buffers (`:bn`, `:bp`, `:bufferAlternate`) or focusing a newly opened buffer:
+      1. Stuck modifiers on `refocus()` (`shell/src/state.rs`, `input.rs`, `keymap.rs`): smithay's `keyboard.set_focus`
+         sends the seat's live `mods_state` to the newly focused page. When switching buffers via a modified key
+         (such as `>` / `<` = Shift+. / Shift+, for `:bn`/`:bp`, `<C-^>`, or `Alt+Tab` back to `web`), releasing the
+         modifier is intercepted in NORMAL mode, leaving Shift/Ctrl/Alt/Super stuck on the page (so `j`/`k`/`G`/`gg`
+         arrive as `Shift+Down` etc. and fail to scroll) until a click hits `ClickMods::Clear`. Clear Shift/Ctrl/Alt/
+         Super on the page (`clear_page_mods` / `keymap::clear_normal_mods`, preserving locks and layout group) right
+         after `set_focus` in NORMAL mode and when leaving INPUT mode.
+      2. Activation race (`host-cef/src/page.rs`): `show-tab` over the control socket can run before Wayland delivers
+         `xdg_toplevel::Activated` to the target page's window (and the first page never gets `show-tab`). Implement
+         `HostWindowDelegate::on_window_activation_changed` to focus Views and Blink (`request_focus()` +
+         `host.set_focus(1)`) when becoming active while visible, and in `show_tab` when already active.
+      Docs: `host-cef/README.md`, `shell/README.md`. Unit tests in `shell/src/tests/c_focuskeys_tests.rs` and
+      `host-cef/src/page.rs`; live check step in `shell/test/c4_live.py`.

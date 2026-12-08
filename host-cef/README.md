@@ -173,7 +173,12 @@ The verdict logic is unit-tested in `test/test_cookies.py`.
   `Pages`). `new-tab` creates a BrowserView in its own top-level window; its `tab-created`
   carries the `req` (the view is matched with `IsSame` when the browser is announced). A new
   page is hidden 50 ms after its window is shown (`HideTask`): hidden at once, inside the
-  callback that shows the window, the page still reported `visible` (`test/drive.py`).
+  callback that shows the window, the page still reported `visible` (`test/drive.py`). Because
+  `show-tab` over the control socket can arrive before Wayland delivers `xdg_toplevel::Activated`
+  (and the first page never gets `show-tab`), `HostWindowDelegate::on_window_activation_changed`
+  also focuses the `BrowserView` and its `BrowserHost` (`request_focus` + `set_focus(1)`) whenever
+  the window becomes active while its view is visible; `show-tab` does the same when the window is
+  already active.
   `quit` (and SIGTERM, `term.rs`) closes every browser; the message loop ends when the last
   one is gone. CEF 156 runs `beforeunload` even on a forced close, so while quitting
   `HostJsdialogHandler` answers it "Leave" without a dialog; a page still open 2 s later (a

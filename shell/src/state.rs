@@ -412,7 +412,14 @@ impl State {
         let want = if self.window_focused { self.focus_target() } else { None };
         if keyboard.current_focus() != want {
             let serial = smithay::utils::SERIAL_COUNTER.next_serial();
-            keyboard.set_focus(self, want, serial);
+            keyboard.set_focus(self, want.clone(), serial);
+            // smithay's `set_focus` sends the seat's live `mods_state` to the newly focused page.
+            // In NORMAL mode, releasing whatever modifier was held during the focus switch (e.g.
+            // `>`/`:bn`, `<`/`:bp`, `<C-^>`, `Alt+Tab`) is intercepted, which would leave that
+            // modifier stuck on the page until a click cleared it.
+            if want.is_some() && self.keys.key_mode != crate::keys::KeyMode::Input {
+                self.clear_page_mods();
+            }
         }
     }
 
