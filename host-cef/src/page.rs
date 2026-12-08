@@ -295,18 +295,44 @@ wrap_task! {
     }
 }
 
-/// Gives Views and Blink focus to `bv` once its window is active and visible.
-fn focus_view(bv: &BrowserView) {
-    bv.request_focus();
-    if let Some(host) = bv.browser().and_then(|b| b.host()) {
-        host.set_focus(1);
+/// What focus call(s) to make on a page's `BrowserView` / `BrowserHost`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FocusAction {
+    /// Leave focus alone (window inactive or view hidden).
+    None,
+    /// Window is not active yet: request Views focus only (do not force Blink focus while inactive).
+    ViewOnly,
+    /// Window is active and view is visible: focus both Views and Blink (`BrowserHost::set_focus(1)`).
+    ViewAndHost,
+}
+
+fn focus_action_on_show(window_active: bool) -> FocusAction {
+    if window_active {
+        FocusAction::ViewAndHost
+    } else {
+        FocusAction::ViewOnly
     }
 }
 
-/// Whether `on_window_activation_changed` should focus the page's browser view:
-/// only when becoming active while the view is visible (hidden background tabs stay unfocused).
-fn should_focus_on_activation(active: bool, visible: bool) -> bool {
-    active && visible
+fn focus_action_on_activation(active: bool, visible: bool) -> FocusAction {
+    if active && visible {
+        FocusAction::ViewAndHost
+    } else {
+        FocusAction::None
+    }
+}
+
+fn apply_focus_action(bv: &BrowserView, action: FocusAction) {
+    match action {
+        FocusAction::None => {}
+        FocusAction::ViewOnly => bv.request_focus(),
+        FocusAction::ViewAndHost => {
+            bv.request_focus();
+            if let Some(host) = bv.browser().and_then(|b| b.host()) {
+                host.set_focus(1);
+            }
+        }
+    }
 }
 
 /// `show-tab`: page `id` visible and focused, every other page hidden (C-FLOATPAGE: but the
@@ -334,11 +360,8 @@ fn show_tab(id: TabId) -> Result<(), String> {
     }
     if let Some((_, Some(v))) = views.iter().find(|(pid, _)| *pid == id) {
         v.set_visible(1);
-        if v.window().is_some_and(|w| w.is_active() != 0) {
-            focus_view(v);
-        } else {
-            v.request_focus();
-        }
+        let active = v.window().is_some_and(|w| w.is_active() != 0);
+        apply_focus_action(v, focus_action_on_show(active));
     }
     log!("tab {id} shown, {hidden} hidden");
     Ok(())
@@ -434,9 +457,7 @@ wrap_window_delegate! {
                 active != 0,
                 visible
             );
-            if should_focus_on_activation(active != 0, visible) {
-                focus_view(bv);
-            }
+            apply_focus_action(bv, focus_action_on_activation(active != 0, visible));
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 {
@@ -1734,7 +1755,7 @@ pub fn run_command(line: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_start_js, should_focus_on_activation};
+    use super::{find_start_js, focus_action_on_activation, focus_action_on_show, FocusAction};
 
     #[test]
     fn find_start_js_passes_the_query_as_a_json_string() {
@@ -1747,10 +1768,28 @@ mod tests {
     }
 
     #[test]
-    fn activation_focuses_only_when_active_and_visible() {
-        assert!(should_focus_on_activation(true, true));
-        assert!(!should_focus_on_activation(true, false));
-        assert!(!should_focus_on_activation(false, true));
-        assert!(!should_focus_on_activation(false, false));
+    fn show_tab_and_activation_focus_in_either_arrival_order() {
+        // Order 1 (common on :bn/:bp): show-tab over control.sock arrives before Wayland Activated.
+        // show_tab sets visible=true while window is still inactive (no host.set_focus yet),
+        // then Wayland Activated arrives and focuses both Views and Blink.
+        let mut active = false;
+        let visible = true;
+        assert_eq!(focus_action_on_show(active), FocusAction::ViewOnly);
+        active = true;
+        assert_eq!(focus_action_on_activation(active, visible), FocusAction::ViewAndHost);
+
+        // Order 2: Wayland Activated arrives before show-tab (view still hidden).
+        // Activation skips the hidden view; show_tab then sees active=true and focuses both.
+        let visible = false;
+        let active = true;
+        assert_eq!(focus_action_on_activation(active, visible), FocusAction::None);
+        assert_eq!(focus_action_on_show(active), FocusAction::ViewAndHost);
+
+        // Startup page (show-tab never called): visible from window.show(), focused on activation.
+        assert_eq!(focus_action_on_activation(true, true), FocusAction::ViewAndHost);
+
+        // Deactivation never steals or requests focus.
+        assert_eq!(focus_action_on_activation(false, true), FocusAction::None);
+        assert_eq!(focus_action_on_activation(false, false), FocusAction::None);
     }
 }

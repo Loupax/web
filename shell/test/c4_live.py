@@ -178,6 +178,32 @@ def main():
 
         step("T78/T80/T84 :buffer N, :bufferNext, :bp, Ctrl-^", switch)
 
+        def switch_keys():
+            # C-SHOWTAB-FOCUS: switching buffers with :bp / :bn must focus the target page immediately
+            # so key events scroll it without clicking inside the page first.
+            k = command("bp")
+            log.wait(r"buffer 1 of 2 is current", k, 5)
+            log.wait(r'"title":"one visible"', k, 10)
+            k = log.mark()
+            inject("hold:s", "key:g", "release", "wait:400")
+            log.wait(r'"title":"one visible y=[1-9]\d*"', k, 8)
+            k = log.mark()
+            inject("key:g", "wait:100", "key:g", "wait:400")
+            log.wait(r'"title":"one visible"', k, 8)
+
+            k = command("bn")
+            log.wait(r"buffer 2 of 2 is current", k, 5)
+            log.wait(r'"title":"two visible"', k, 10)
+            k = log.mark()
+            inject("hold:s", "key:g", "release", "wait:400")
+            log.wait(r'"title":"two visible y=[1-9]\d*"', k, 8)
+            k = log.mark()
+            inject("key:g", "wait:100", "key:g", "wait:400")
+            log.wait(r'"title":"two visible"', k, 8)
+            return ":bp then G/gg scrolled buffer 1, :bn then G/gg scrolled buffer 2 (no click)"
+
+        step("C-SHOWTAB-FOCUS :bp / :bn deliver page keys without clicking", switch_keys)
+
         def ghost():
             k = log.mark()
             inject(*keys_for(":bufferNe"), "wait:300")

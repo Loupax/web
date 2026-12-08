@@ -201,4 +201,4 @@
       `RenderWidgetHostView` unfocused until clicked. Implement `HostWindowDelegate::on_window_activation_changed`
       in `host-cef/src/page.rs` to call `request_focus()` + `host.set_focus(1)` when becoming active while visible,
       and also call `host.set_focus(1)` in `show_tab` when the window is already active. Docs: `host-cef/README.md`.
-      Unit tests in `host-cef/src/page.rs`.
+      Unit tests in `host-cef/src/page.rs`; live check step in `shell/test/c4_live.py`.
