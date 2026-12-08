@@ -444,7 +444,7 @@ The open buffers, in `:ls` order (by number), as a new array of plain objects:
 | `current` | the buffer shown |
 | `alternate` | the buffer `:bufferAlternate` goes to |
 | `loading`, `crashed` | booleans |
-| `audible` | boolean: whether the page is currently playing audible sound (2026-12-08) |
+| `audible` | boolean: whether the page is currently playing audible sound (2026-12-08, C-AUDIBLE) |
 | `unread` | how many notifications came while it was not shown |
 
 It is a function, not a property: it reads the buffers at the moment of the call, and what it returned is
@@ -462,6 +462,14 @@ import { URL } from "web:url";
 web.map("n", "gs", () => {
   const b = web.buffers.list().find(b => URL.parse(b.url)?.hostname === "app.slack.com");
   web.cmd(b ? "b " + b.number : "new https://app.slack.com");
+});
+
+// ga: cycle through buffers currently playing sound.
+web.map("n", "ga", () => {
+  const audible = web.buffers.list().filter(b => b.audible);
+  if (!audible.length) return web.cmd("echo no audible buffer");
+  const idx = audible.findIndex(b => b.current);
+  web.cmd("b " + audible[(idx + 1) % audible.length].number);
 });
 ```
 

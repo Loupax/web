@@ -2,6 +2,30 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-08 Audible state on buffers for scripting (C-AUDIBLE)
+
+User (2026-12-08): wants a keystroke in `init.js` that brings a buffer playing sound into focus
+and cycles through multiple audible buffers. "If we have more than one audible buffers we must be
+able to cycle around them. I think it should be straight forward once we have an array of buffers
+and the current focused buffer in our hands."
+
+- **Scripting API only**: expose `audible` (`boolean`) on each buffer object returned by
+  `web.buffers.list()` and `web.buffers.search()` (no built-in keybinding and no unsolicited status
+  bar or `:ls` indicator). With `b.audible` and `b.current` on the `:ls`-ordered buffer list,
+  cycling across multiple audible buffers is a few lines in `init.js` (`SCRIPTING.md`).
+- **Protocol**: a per-tab edge-triggered `audible` event (`{"event":"audible","tab":N,"audible":true|false}`,
+  `PROTOCOL.md`), cleared on cross-document `load start` and `crashed`.
+- **Host (`host-cef`)**: CEF 156 has no `CefDisplayHandler::OnAudioStateChange` yet (upstream PR
+  #4335 is open) and `CefAudioHandler` is Alloy-only and intercepts/mutes output. `host-cef`
+  therefore tracks playback per frame via an injected renderer script (`src/audio.js` /
+  `src/audio.rs`, installed in `on_context_created` like `notify.rs`): `<audio>`/`<video>`
+  (light DOM, detached `new Audio()`, shadow DOM; ignoring muted/zero-volume elements and
+  audio-less videos, with a 500 ms `waiting`/`stalled` debounce so looping media does not flicker)
+  and Web Audio (`AudioContext` nodes connected to `ctx.destination`, passively tapped through an
+  `AnalyserNode` -> zero-gain sink with a 1.5 s silence holdoff). The browser process aggregates
+  frames per tab and clears on iframe removal (`on_context_released`), cross-document load, crash,
+  or close. When CEF adopts `OnAudioStateChange`, only the host-side producer needs to swap.
+
 ## 2026-12-08 Desktop attention when a new buffer starts unfocused
 
 User (2026-12-08): noticed that when new buffers start while the `web` window is in another WM tab,
