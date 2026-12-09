@@ -8,6 +8,10 @@
 //! `SELECTION_RESULT_MSG` (request, text), which becomes a `selection` event.
 //!
 //! Browser: which frame. The page's focused frame (the iframe clicked into), else the main frame.
+//! When `selection.js` returns empty (and the focused element is not a password input), the browser
+//! falls back to `frame.copy()` so canvas/custom-selection pages (Google Docs, Sheets, Figma, ...)
+//! that populate the clipboard in a `copy` event handler work with `:yank`; Chromium then writes
+//! to the shell's Wayland clipboard bridge, and the `selection` event sets `fallback: true`.
 
 use std::cell::RefCell;
 
@@ -17,7 +21,8 @@ use crate::protocol::{Event, TabId};
 
 /// Browser -> renderer: argument 0 is the request number (an int).
 pub const SELECTION_MSG: &str = "web-host.selection";
-/// Renderer -> browser: argument 0 the request number, argument 1 the selected text.
+/// Renderer -> browser: argument 0 the request number, argument 1 the selected text, argument 2
+/// whether an empty result may fall back to `frame.copy()` (false for password inputs).
 pub const SELECTION_RESULT_MSG: &str = "web-host.selection-result";
 
 const SELECTION_JS: &str = include_str!("selection.js");
@@ -68,18 +73,23 @@ pub fn renderer_message(frame: Option<&mut Frame>, msg: &ProcessMessage) -> bool
     let req = msg.argument_list().map(|a| a.int(0)).unwrap_or(0);
     let id = frame_id(frame);
     let found = SELECTIONS.with(|v| v.borrow().iter().find(|(i, _, _)| *i == id).map(|(_, c, f)| (c.clone(), f.clone())));
-    let text = match found {
-        Some((mut context, f)) => f
-            .execute_function_with_context(Some(&mut context), None, Some(&[]))
-            .filter(|r| r.is_string() != 0)
-            .map(|r| CefString::from(&r.string_value()).to_string())
-            .unwrap_or_default(),
-        None => String::new(),
+    let (text, allow_fallback) = match found {
+        Some((mut context, f)) => match f.execute_function_with_context(Some(&mut context), None, Some(&[])) {
+            Some(r) if r.is_null() != 0 => (String::new(), false),
+            Some(r) if r.is_string() != 0 => {
+                let s = CefString::from(&r.string_value()).to_string();
+                let empty = s.is_empty();
+                (s, empty)
+            }
+            _ => (String::new(), true),
+        },
+        None => (String::new(), true),
     };
     if let Some(mut reply) = process_message_create(Some(&CefString::from(SELECTION_RESULT_MSG))) {
         if let Some(a) = reply.argument_list() {
             a.set_int(0, req);
             a.set_string(1, Some(&CefString::from(text.as_str())));
+            a.set_bool(2, allow_fallback as i32);
         }
         frame.send_process_message(ProcessId::BROWSER, Some(&mut reply));
     }
@@ -96,6 +106,7 @@ pub fn request(tab: TabId, browser: &Browser, req: u64) {
             tab,
             req,
             text: String::new(),
+            fallback: false,
         });
     };
     if let Some(a) = msg.argument_list() {
@@ -105,18 +116,30 @@ pub fn request(tab: TabId, browser: &Browser, req: u64) {
 }
 
 /// Browser: a `SELECTION_RESULT_MSG` from page `tab`. Returns false for other messages.
-pub fn result_message(tab: Option<TabId>, msg: &ProcessMessage) -> bool {
+pub fn result_message(tab: Option<TabId>, browser: Option<&Browser>, frame: Option<&Frame>, msg: &ProcessMessage) -> bool {
     if CefString::from(&msg.name()).to_string() != SELECTION_RESULT_MSG {
         return false;
     }
     let (Some(tab), Some(a)) = (tab, msg.argument_list()) else {
         return true;
     };
-    crate::control::emit(Event::Selection {
-        tab,
-        req: req_from_int(a.int(0)),
-        text: CefString::from(&a.string(1)).to_string(),
-    });
+    let req = req_from_int(a.int(0));
+    let text = CefString::from(&a.string(1)).to_string();
+    let allow_fallback = a.bool(2) != 0;
+    let fallback = if text.is_empty() && allow_fallback {
+        if let Some(f) = frame {
+            f.copy();
+            true
+        } else if let Some(f) = browser.and_then(|b| b.focused_frame().or_else(|| b.main_frame())) {
+            f.copy();
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    crate::control::emit(Event::Selection { tab, req, text, fallback });
     true
 }
 

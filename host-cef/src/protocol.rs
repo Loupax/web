@@ -418,12 +418,17 @@ pub enum Event {
         op: FieldOp,
         ok: bool,
     },
-    /// C-YANK: the answer to `selection`: the selected text ("" when nothing is selected). Its text
-    /// form shows only the length, never the text (the log must not hold a copied password).
+    /// C-YANK: the answer to `selection`: the selected text ("" when nothing is selected). `fallback`
+    /// is true when the DOM selection was empty (not a password field) and the host fell back to the
+    /// engine's native copy (`frame.copy()`), which delivers any copied data through the clipboard
+    /// bridge. Its text form shows only the length, never the text (the log must not hold a copied
+    /// password).
     Selection {
         tab: TabId,
         req: u64,
         text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fallback: bool,
     },
     /// C-FIELDEDIT: the answer to `field-read`: the field's `kind` (`input`, `textarea`) and `text`,
     /// or `reason` (`no-field`, `password`, `type`, `disabled`, `read-only`, `too-large`, ...). Its
@@ -651,7 +656,10 @@ pub fn event_text(ev: &Event) -> String {
         Event::LoadError { tab, code, name, text } => format!("load-error {tab} {code} {name} {text}"),
         Event::EditableFocused { tab, focused } => format!("editable-focused {tab} {focused}"),
         Event::FieldResult { tab, op, ok } => format!("field-result {tab} {} {ok}", op.name()),
-        Event::Selection { tab, req, text } => format!("selection {tab} {req} {} chars", text.chars().count()),
+        Event::Selection { tab, req, text, fallback } => {
+            let fb = if *fallback { " fallback" } else { "" };
+            format!("selection {tab} {req} {} chars{fb}", text.chars().count())
+        }
         // C-FIELDEDIT: as `selection`, never the field's text.
         Event::FieldReadResult {
             tab,
@@ -1345,8 +1353,18 @@ mod tests {
                     tab: 4,
                     req: 7,
                     text: "hello\nw\u{f6}rld \"q\"".into(),
+                    fallback: false,
                 },
                 r#"{"event":"selection","tab":4,"req":7,"text":"hello\nwörld \"q\""}"#,
+            ),
+            (
+                Event::Selection {
+                    tab: 4,
+                    req: 8,
+                    text: String::new(),
+                    fallback: true,
+                },
+                r#"{"event":"selection","tab":4,"req":8,"text":"","fallback":true}"#,
             ),
             (
                 Event::FindResult {
@@ -1448,9 +1466,19 @@ mod tests {
             tab: 4,
             req: 7,
             text: "hunter2\nw\u{f6}rld".into(),
+            fallback: false,
         });
         assert_eq!(sel, "selection 4 7 13 chars");
         assert!(!sel.contains("hunter2"));
+        assert_eq!(
+            event_text(&Event::Selection {
+                tab: 4,
+                req: 8,
+                text: String::new(),
+                fallback: true,
+            }),
+            "selection 4 8 0 chars fallback"
+        );
         assert_eq!(
             event_text(&Event::BlankLink {
                 tab: 2,

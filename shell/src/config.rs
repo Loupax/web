@@ -206,6 +206,11 @@ pub const CLICK_FOCUS_MS: u64 = 1000;
 /// or control) and gives the page the Enter this many ms later, so it lands on that focus.
 pub const ENTER_AFTER_FIND_CLEAR_MS: u64 = 50;
 
+/// C-YANK: how long (ms) `:yank` waits for the page's clipboard selection after the host falls back
+/// to native copy (`frame.copy()` on an empty DOM selection, e.g. Google Docs) before reporting
+/// `web: nothing selected`.
+pub const YANK_FALLBACK_TIMEOUT_MS: u64 = 200;
+
 /// C-BARREPEAT: winit (smithay's backend) drops the OS's key repeats, so the shell repeats a held key
 /// in its own `:` and `/` lines and the picker's filter itself. These are the rate (keys per second;
 /// 0 = no repeat) and delay (ms before the first repeat) used until the desktop tells its own

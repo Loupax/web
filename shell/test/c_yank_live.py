@@ -40,7 +40,7 @@ YY_MAP = 'web.map("n", "yy", ":let @+ = @%<CR>");\n'
 MAP_TIMEOUT_MS = 1000  # config.rs (C-MAPTIMEOUT has not landed)
 
 # Button centres in the page (pages/cyank.html: fixed at left 10, top 10 + 40 i, 180x30).
-BUTTONS = {name: (100, 25 + 40 * i) for i, name in enumerate(["para", "first", "input", "area", "pass", "fake", "none"])}
+BUTTONS = {name: (100, 25 + 40 * i) for i, name in enumerate(["para", "first", "input", "area", "pass", "fake", "none", "copy"])}
 FRAME_BUTTON = (220 + 1 + 80, 420 + 1 + 20)  # the iframe's button (left 5, top 5, 150x30)
 EMPTY = (700, 700)  # page background, nothing there
 
@@ -216,6 +216,14 @@ def main():
                 raise Fail(f"the bar says {msg!r}")
             return "no selection, y: 'web: nothing selected'"
         step("T185: nothing selected", nothing)
+
+        def copy_fallback():
+            want = select("copy")
+            expect_copy(want)
+            if "text/html" not in desk.types():
+                raise Fail(f"expected text/html from copy fallback, got {desk.types()!r}")
+            return f"no DOM selection, page copy listener writes plain+html, y: desktop holds {want!r} + text/html"
+        step("T185: copy-event fallback (canvas/Docs style)", copy_fallback)
 
         def search_open(query):
             k = log.mark()

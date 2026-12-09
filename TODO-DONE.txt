@@ -210,3 +210,18 @@
          `host.set_focus(1)`) when becoming active while visible, and in `show_tab` when already active.
       Docs: `host-cef/README.md`, `shell/README.md`. Unit tests in `shell/src/tests/c_focuskeys_tests.rs` and
       `host-cef/src/page.rs`; live check step in `shell/test/c4_live.py`.
+
+=== from TODO.txt: --- (no header)
+- [x] C-YANK-FALLBACK DONE #12 [S] (bypassed TODO.txt; user, 2026-12-09: "Looks like we can't copy/paste content from things like google docs right now"; "No opt-in for now")
+      Canvas/custom-selection web apps (Google Docs, Sheets, Figma, ...) leave `window.getSelection()` empty and
+      rely on Chromium's trusted `copy` event (`CefFrame::Copy`) to populate the clipboard (including rich MIME
+      types). Keep `selection.js` DOM selection reading first so normal pages stay instant and non-forgeable;
+      return `null` for `<input type="password">` so native copy never runs on password fields. When DOM selection
+      is empty and the focused element is not a password input, `host-cef` calls `frame.copy()` on that frame and
+      emits `Event::Selection` with `"fallback": true` (`selection <tab> <req> 0 chars fallback` in logs). In the
+      shell, `Keys` waits up to `YANK_FALLBACK_TIMEOUT_MS` (200 ms) for the page's Wayland clipboard write
+      (`read_page_copies` -> `Keys::page_copied_clipboard`), reporting `Copied to clipboard` if it arrives (also
+      handling clipboard-before-event ordering) or `web: nothing selected` on timeout.
+      Docs: `PROTOCOL.md`, `KEYS.md`, `DECISIONS.md`. Unit tests in `shell/src/tests/c_yank_tests.rs`,
+      `shell/src/protocol.rs`, and `host-cef/src/protocol.rs`; live check step in `shell/test/c_yank_live.py`
+      and `shell/test/pages/cyank.html`.

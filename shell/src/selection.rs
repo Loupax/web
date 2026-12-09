@@ -297,10 +297,14 @@ impl State {
     /// after dispatch).
     pub fn read_page_copies(&mut self) {
         for (which, offered) in std::mem::take(&mut self.bridge.pending) {
+            let copied = which == Which::Clipboard && !offered.is_empty();
             if self.bridge.carries_types() {
                 self.carry_page_selection(which, &offered);
             }
             self.read_page_selection(which, offered);
+            if copied && self.keys.page_copied_clipboard() {
+                self.redraw();
+            }
         }
     }
 

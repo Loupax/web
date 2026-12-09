@@ -21,6 +21,7 @@
 <button class="b" id="b-pass" style="top: 170px">pass</button>
 <button class="b" id="b-fake" style="top: 210px">fake</button>
 <button class="b" id="b-none" style="top: 250px">none</button>
+<button class="b" id="b-copy" style="top: 290px">copy</button>
 <div id="content">
   <div id="blocks"><p id="p1">First block line</p><p id="p2">Second block has a zebrafish</p></div>
   <input id="inp" value="hello input world" size="30"><br>
@@ -37,11 +38,19 @@ line three</textarea><br>
   function seen() { return selStr.call(gs()); }
   // n: a new title every time, so the same selection made twice is reported twice.
   var n = 0;
+  var customCopy = false;
   function report(what, text) { document.title = "cy " + what + " n=" + (++n) + " sel=" + encodeURIComponent(text); }
-  function on(id, fn) { document.getElementById(id).addEventListener("click", fn); }
+  function on(id, fn) { document.getElementById(id).addEventListener("click", function () { customCopy = false; fn(); }); }
+  document.addEventListener("copy", function (e) {
+    if (!customCopy || !e.clipboardData) return;
+    e.clipboardData.setData("text/plain", "canvas copied text");
+    e.clipboardData.setData("text/html", "<b>canvas copied text</b>");
+    e.preventDefault();
+  });
   on("b-para", function () { gs().selectAllChildren(document.getElementById("blocks")); report("para", seen()); });
   on("b-first", function () { gs().selectAllChildren(document.getElementById("p1")); report("first", seen()); });
   on("b-none", function () { gs().removeAllRanges(); report("none", ""); });
+  on("b-copy", function () { gs().removeAllRanges(); customCopy = true; report("copy", "canvas copied text"); });
   on("b-input", function () {
     var f = document.getElementById("inp");
     f.focus();

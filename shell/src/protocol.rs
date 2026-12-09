@@ -112,11 +112,14 @@ pub enum Event {
         ok: bool,
     },
     /// C-YANK: the answer to `selection` `req`: page `tab`'s selected text ("" when nothing is
-    /// selected). Never logged as is (`log_text`).
+    /// selected). `fallback` is true when the DOM selection was empty and the host fell back to the
+    /// engine's native copy (`frame.copy()`). Never logged as is (`log_text`).
     Selection {
         tab: u64,
         req: u64,
         text: String,
+        #[serde(default)]
+        fallback: bool,
     },
     /// C-FIELDEDIT: the answer to `field-read` `id`: the field's `kind` and `text`, or why not
     /// (`reason`). Never logged as is (`log_text`).
@@ -426,7 +429,10 @@ impl Event {
     /// contents) only as its length. None: log the line as received.
     pub fn log_text(&self) -> Option<String> {
         match self {
-            Event::Selection { tab, req, text } => Some(format!("selection {tab} {req} {} chars", text.chars().count())),
+            Event::Selection { tab, req, text, fallback } => {
+                let fb = if *fallback { " fallback" } else { "" };
+                Some(format!("selection {tab} {req} {} chars{fb}", text.chars().count()))
+            }
             Event::FieldReadResult {
                 tab,
                 id,
@@ -615,6 +621,16 @@ mod tests {
                     tab: 4,
                     req: 7,
                     text: "hello\nwörld".into(),
+                    fallback: false,
+                },
+            ),
+            (
+                r#"{"event":"selection","tab":4,"req":8,"text":"","fallback":true}"#,
+                Event::Selection {
+                    tab: 4,
+                    req: 8,
+                    text: String::new(),
+                    fallback: true,
                 },
             ),
             (
