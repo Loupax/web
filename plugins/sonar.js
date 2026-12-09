@@ -340,7 +340,7 @@ export function openSonar(initialSource = "all", { searchMode = "literal" } = {}
         activate(false);
         return true;
       }
-      if (key === "<C-t>") {
+      if (key === "<S-CR>" || key === "<C-t>") {
         activate(true);
         return true;
       }
@@ -394,7 +394,7 @@ export function openSonar(initialSource = "all", { searchMode = "literal" } = {}
     height: 0.08,
     focusable: true,
     enter: true,
-    title: "Tab: source | C-n/p: move | Enter/C-t: open | A-p: fit",
+    title: "Tab: source | C-n/p: move | Enter/S-Enter: open/new | A-p: fit",
     onClose: closeAll,
   });
 

@@ -55,4 +55,5 @@ mod history_tests;
 mod keys_tests;
 mod p_forget_shell_tests;
 mod search_tests;
+mod sonar_tests;
 mod statusbar_tests;

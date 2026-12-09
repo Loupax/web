@@ -134,6 +134,8 @@ fn floatwin_t207_key_notation() {
     assert_eq!(n(KeyInput::ch('<')), Some("<lt>".into()));
     assert_eq!(n(KeyInput::sym(Keysym::space)), Some("<Space>".into()));
     assert_eq!(n(KeyInput::sym(Keysym::Return)), Some("<CR>".into()));
+    assert_eq!(n(KeyInput::sym(Keysym::Return).shift()), Some("<S-CR>".into()));
+    assert_eq!(n(KeyInput::sym(Keysym::KP_Enter).shift()), Some("<S-CR>".into()));
     assert_eq!(n(KeyInput::sym(Keysym::Escape)), Some("<Esc>".into()));
     assert_eq!(n(KeyInput::sym(Keysym::Tab)), Some("<Tab>".into()));
     assert_eq!(n(KeyInput::sym(Keysym::ISO_Left_Tab).shift()), Some("<S-Tab>".into()));
