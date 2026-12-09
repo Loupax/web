@@ -60,6 +60,7 @@ wrap_task! {
         fn execute(&self) {
             log!("control socket closed by the shell: quitting");
             crate::filedialog::cancel_all();
+            crate::ctxmenu::cancel_all();
             crate::page::quit();
         }
     }
