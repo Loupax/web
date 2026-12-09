@@ -760,6 +760,33 @@ stop early on a hard failure.
       `:yank link`, `:yank image` (copy to the system clipboard, needs C6). Host: hit-test at the pointer
       position (element kind, href, src) and download by URL; shell: commands, completion of their arguments,
       status-bar messages. Done when each works on a test page in the headless nest.
+- [ ] C-CTXMENU [M] (user, 2026-12-09; complements C-NOMENU / parked C-CMDS) `:contextMenu`
+      command that triggers the engine's context menu on the current selection (or caret /
+      focused element) and shows all items the engine provides in the shell's picker—no native
+      Chrome popup.
+      - Trigger: `:contextMenu` asks the host to open the context menu on the current selection
+        (try Chromium's native Menu/Shift+F10 key path first; if CEF 156 misses non-focused
+        selections, fall back to a synthetic right-click at the selection/caret rect from the
+        renderer). Regular mouse right-clicks stay suppressed as in C-NOMENU (pages with their
+        own `contextmenu` handlers keep working).
+      - Host (`host-cef`): when armed by the command, `on_before_context_menu` keeps `model`
+        intact; `run_context_menu` walks `model` (recursing into submenus via `type_at`,
+        flattening labels as e.g. `"Submenu > Item"`, skipping separators/disabled items or
+        marking them), stores `RunContextMenuCallback` under `(tab, req)` (cancelling any stale
+        pending callback on a new request, navigation, or tab close), returns `1`, and emits
+        `context-menu` with all items `(id, label)` as CEF provides them (no allow/deny filtering
+        yet). `context-menu-pick` calls `callback.cont(id, 0)`; `context-menu-cancel` calls
+        `callback.cancel()`.
+      - Protocol (`PROTOCOL.md`): shell->host `context-menu`, `context-menu-pick <tab> <req> <id>`,
+        `context-menu-cancel <tab> <req>`; host->shell `context-menu <tab> <req> <items>`
+        (empty list -> bar message `web: no context menu`).
+      - Shell: `:contextMenu` opens a picker over the returned items; Enter picks and closes,
+        Esc/blur/mode-leave cancels.
+      - Follow-ups (out of scope here): filtering/curating Chrome-only items, and enabling a
+        local `.bdic` spellcheck dictionary without Google traffic (C-BGNET `--disable-sync`).
+      Done when: unit tests cover protocol + picker pick/cancel + stale-callback cleanup, and a
+      live headless check triggers `:contextMenu` on selected text, a link, and an editable
+      field, sees CEF's items in the picker (with no Chrome popup), and runs one (e.g. Copy).
 - [-] C-NOTAB-ALLOW (REPLACED by C-NOMENU, user 2026-11-23) (from #672; #673's live run: Print…, Cast…, Create QR Code still remain and open Chrome UI) Context menu by allow-list
       instead of deny-list, so a new Chrome item that opens a tab can't slip in.
 - [x] C-KEYMAP [S] (DONE 2026-11-23, 79478fd, #698: desktop keymap + layout groups to the seat on Wayland and X11;

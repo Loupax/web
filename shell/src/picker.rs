@@ -50,6 +50,8 @@ pub enum PickAction {
     FileHere(String),
     /// C-BARCOPY (`:messages`): copy this status-bar message, in full, to the clipboard.
     Message(String),
+    /// C-CTXMENU (`:contextMenu`): run item `item` of the open context menu `id`.
+    ContextMenu { id: u64, item: i32, label: String },
 }
 
 /// One row of a source: what is drawn (the label, then the dimmed detail), what the filter is
@@ -555,12 +557,27 @@ impl Keys {
             self.pick_yank();
         } else if s == K::Escape {
             // T64.
+            let return_mode = self.ctxmenu.map(|m| m.return_mode);
             self.close_line();
+            if return_mode == Some(crate::keys::KeyMode::Input) {
+                self.set_key_mode(crate::keys::KeyMode::Input);
+            }
         } else if s == K::Return || s == K::KP_Enter {
             // T62/T63.
             if let Some(action) = self.picker.as_ref().and_then(|p| p.selected_row()).map(|r| r.action.clone()) {
+                // C-CTXMENU: take the open handle before `close_line()` so it does not cancel the
+                // menu right before `run_pick_action` picks the item.
+                let ctx_return = if matches!(action, PickAction::ContextMenu { .. }) {
+                    self.ctxmenu.take().map(|m| m.return_mode)
+                } else {
+                    None
+                };
                 self.close_line();
-                self.run_pick_action(action);
+                if let PickAction::ContextMenu { id, item, .. } = action {
+                    self.context_menu_pick(id, item, ctx_return);
+                } else {
+                    self.run_pick_action(action);
+                }
             }
         } else if (plain && (s == K::Down || s == K::KP_Down)) || (key.ctrl && key.ch == Some('n')) {
             // T60.
@@ -706,6 +723,8 @@ impl Keys {
             PickAction::Message(m) => self.copy_text(&m),
             // A file chooser's rows are run by `file_key` before this is reached.
             PickAction::FileEntry { .. } | PickAction::FileHere(_) => {}
+            // C-CTXMENU: handled directly in `pick_key_inner` with `return_mode`.
+            PickAction::ContextMenu { id, item, .. } => self.context_menu_pick(id, item, None),
         }
     }
 
@@ -731,6 +750,7 @@ impl Keys {
                 PickAction::Notice(id) => format!("notice {id}"),
                 PickAction::Message(m) => format!("message ({} chars)", m.chars().count()),
                 PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => path.clone(),
+                PickAction::ContextMenu { item, label, .. } => format!("item {item} {label}"),
             })
             .unwrap_or_default();
         let at = if p.match_count() == 0 { 0 } else { p.selected + 1 };
