@@ -1,0 +1,21 @@
+PROTOCOL.md
+  s_b0e450c8a3bbba::t_5ecd00d669cef4 138-140,145,167,291-314
+host-cef/src/ctxmenu.rs
+  s_b0e450c8a3bbba::t_ce9d52175719e8 1-587
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.21",
+  "base_commit_sha": "be7575d15a6317952f01a636003eab8b11164554",
+  "prompts": {},
+  "sessions": {
+    "s_b0e450c8a3bbba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "842739ca-11d4-41c1-b3fc-8aa7a129d8f1",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Konstantinos Loupasakis <konstantinos.loupasakis@deliveryhero.com>"
+    }
+  }
+}
