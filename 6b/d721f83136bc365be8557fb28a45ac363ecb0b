@@ -1,0 +1,21 @@
+shell/test/c_ctxmenu_live.py
+  s_b0e450c8a3bbba::t_7e9cfe5beb6161 1-192
+shell/test/pages/ctxmenu.html
+  s_b0e450c8a3bbba::t_e094017cbdc835 1-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.21",
+  "base_commit_sha": "6bd721f83136bc365be8557fb28a45ac363ecb0b",
+  "prompts": {},
+  "sessions": {
+    "s_b0e450c8a3bbba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "842739ca-11d4-41c1-b3fc-8aa7a129d8f1",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Konstantinos Loupasakis <konstantinos.loupasakis@deliveryhero.com>"
+    }
+  }
+}
