@@ -210,3 +210,11 @@
          `host.set_focus(1)`) when becoming active while visible, and in `show_tab` when already active.
       Docs: `host-cef/README.md`, `shell/README.md`. Unit tests in `shell/src/tests/c_focuskeys_tests.rs` and
       `host-cef/src/page.rs`; live check step in `shell/test/c4_live.py`.
+
+=== from TODO.txt: --- (no header)
+- [x] C-SONAR-SHIFT-ENTER DONE 0f67297 #11 [XS] (bypassed TODO.txt; user, 2026-12-09: "regarding the sonar plugin, let's update it so when we select a history or bookmark item while holding shift down, it opens in a new buffer")
+      Handle `<S-CR>` (Shift+Return and Shift+KP_Enter, already formatted by `float::key_notation`) alongside `<C-t>`
+      in `plugins/sonar.js`'s prompt `onKey` callback to call `activate(true)`, opening history and bookmark items via
+      `:new <url>` while buffer and buffer-contents items continue switching with `:b <number>`. Updated the prompt
+      window title to `Tab: source | C-n/p: move | Enter/S-Enter: open/new | A-p: fit`. Unit/end-to-end tests in
+      `shell/src/tests/c_floatwin_tests.rs` and `shell/src/tests/sonar_tests.rs`.
