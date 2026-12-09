@@ -1,0 +1,23 @@
+shell/src/help.html
+  s_b0e450c8a3bbba::t_757c39bc0b76e9 148
+shell/src/state.rs
+  s_b0e450c8a3bbba::t_ce8ea571e0cc3e 624-625,630-633,711-716
+shell/src/tests/mod.rs
+  s_b0e450c8a3bbba::t_aa988c765114fd 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.21",
+  "base_commit_sha": "b5b339b32fa899b05e29e89680fcadb45b19c437",
+  "prompts": {},
+  "sessions": {
+    "s_b0e450c8a3bbba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "842739ca-11d4-41c1-b3fc-8aa7a129d8f1",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Konstantinos Loupasakis <konstantinos.loupasakis@deliveryhero.com>"
+    }
+  }
+}
