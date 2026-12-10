@@ -123,6 +123,11 @@ wrap_render_process_handler! {
             if let Some(f) = &frame {
                 crate::bufsearch::install(f, context);
             }
+            // 9. C-CTXMENU: ctxmenu.js (no listener; ctxmenu.rs keeps the function `context-menu`
+            //    uses to decide whether to trigger via Menu key or right-click at selection rect).
+            if let Some(f) = &frame {
+                crate::ctxmenu::install(f, context);
+            }
         }
 
         fn on_context_released(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
@@ -131,6 +136,7 @@ wrap_render_process_handler! {
                 crate::selection::released(context);
                 crate::field_edit::released(context);
                 crate::bufsearch::released(context);
+                crate::ctxmenu::released(context);
             }
         }
 
@@ -145,7 +151,8 @@ wrap_render_process_handler! {
             (crate::field::renderer_message(frame.as_deref_mut(), m)
                 || crate::selection::renderer_message(frame.as_deref_mut(), m)
                 || crate::field_edit::renderer_message(frame.as_deref_mut(), m)
-                || crate::bufsearch::renderer_message(frame, m)) as i32
+                || crate::bufsearch::renderer_message(frame.as_deref_mut(), m)
+                || crate::ctxmenu::renderer_message(frame.as_deref_mut(), m)) as i32
         }
 
         fn on_focused_node_changed(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, node: Option<&mut Domnode>) {

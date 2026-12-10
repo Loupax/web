@@ -143,7 +143,12 @@ The verdict logic is unit-tested in `test/test_cookies.py`.
   model cleared, Chrome style still opens a popup (checked live, notab.py fails). The
   right-click still reaches the page as an ordinary `mousedown`/`contextmenu` event, so
   pages with their own right-click menus work; the host log prints
-  `context menu: suppressed (N items cleared)`. Chrome keyboard commands (Ctrl+T, Ctrl+N, Ctrl+Shift+N, ...) stay blocked by
+  `context menu: suppressed (N items cleared)`. `C-CTXMENU` (`src/ctxmenu.rs`, `src/ctxmenu.js`)
+  adds `:contextMenu`, which arms one-shot capture for a tab, triggers CEF's menu on the current
+  selection (synthetic right-click at a non-collapsed DOM selection rect, else Chromium's Menu key
+  `VKEY_APPS` for editable carets/focused elements), walks `MenuModel` (checking `type_at` for
+  submenus) without showing a Chrome popup, holds `RunContextMenuCallback`, and answers
+  `context-menu-pick` / `context-menu-cancel` (regular mouse right-clicks stay suppressed). Chrome keyboard commands (Ctrl+T, Ctrl+N, Ctrl+Shift+N, ...) stay blocked by
   the `CommandHandler`. Other paths: dropping a dragged link on the page navigates the
   page itself (no new tab); the PDF viewer's buttons and the DevTools shortcuts
   (F12, Ctrl+Shift+I) go through Chrome commands, which the `CommandHandler` blocks

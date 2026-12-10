@@ -118,6 +118,15 @@ pub enum Event {
         req: u64,
         text: String,
     },
+    /// C-CTXMENU: the answer to `context-menu` `req`: open handle `id` (0 when empty) and the
+    /// engine's actionable menu items. Never logged as is (`log_text`).
+    ContextMenu {
+        tab: u64,
+        req: u64,
+        id: u64,
+        #[serde(default)]
+        items: Vec<ContextMenuItem>,
+    },
     /// C-FIELDEDIT: the answer to `field-read` `id`: the field's `kind` and `text`, or why not
     /// (`reason`). Never logged as is (`log_text`).
     FieldReadResult {
@@ -215,6 +224,13 @@ impl Event {
             _ => None,
         }
     }
+}
+
+/// C-CTXMENU: one item of a `context-menu` event.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ContextMenuItem {
+    pub id: i32,
+    pub label: String,
 }
 
 /// C-BUFSEARCH: one matching snippet of a page's text (`search-result`).
@@ -359,6 +375,20 @@ pub enum Command {
         id: u64,
         paths: Vec<String>,
     },
+    /// C-CTXMENU: trigger the context menu on the current selection / caret / focused element;
+    /// answered by a `context-menu` event with the same `req`.
+    ContextMenu {
+        req: u64,
+    },
+    /// C-CTXMENU: run item `item` of the open context menu `id`.
+    ContextMenuPick {
+        id: u64,
+        item: i32,
+    },
+    /// C-CTXMENU: cancel the open context menu `id` without running an item.
+    ContextMenuCancel {
+        id: u64,
+    },
 }
 
 /// Which field `focus-field` focuses (C-AUTOFOCUS).
@@ -427,6 +457,7 @@ impl Event {
     pub fn log_text(&self) -> Option<String> {
         match self {
             Event::Selection { tab, req, text } => Some(format!("selection {tab} {req} {} chars", text.chars().count())),
+            Event::ContextMenu { tab, req, id, items } => Some(format!("context-menu {tab} {req} id={id} {} items", items.len())),
             Event::FieldReadResult {
                 tab,
                 id,
