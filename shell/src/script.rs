@@ -420,11 +420,10 @@ struct Mapping {
     timeout: Option<Timeout>,
 }
 
-/// C-PICKDEL: whether Ctrl-d in each picker asks before deleting (default: yes).
+/// C-PICKDEL: whether Ctrl-d in the history/bookmarks picker asks before deleting (default: yes).
 struct DeleteConfirm {
     history: bool,
     bookmarks: bool,
-    buffers: bool,
 }
 
 impl Default for DeleteConfirm {
@@ -432,7 +431,6 @@ impl Default for DeleteConfirm {
         DeleteConfirm {
             history: true,
             bookmarks: true,
-            buffers: true,
         }
     }
 }
@@ -448,7 +446,7 @@ impl Registry {
 /// What the scripts registered (shared with the `web` functions; borrowed only for a push or a lookup).
 #[derive(Default)]
 struct Registry {
-    /// C-PICKDEL: `web.history/bookmarks/buffers.deleteConfirmation`.
+    /// C-PICKDEL: `web.history/bookmarks.deleteConfirmation`.
     confirm: DeleteConfirm,
     /// C-FOCUSEXISTING: `web.buffers.focusExisting` (default false).
     focus_existing: bool,
@@ -689,14 +687,14 @@ impl Scripts {
         self.call(&label, move |ctx| f.restore(ctx)?.call::<_, Value>((args,)).map(|_| ()))
     }
 
-    /// C-PICKDEL: whether Ctrl-d in picker `source` asks first (anything but history, bookmarks,
-    /// buffers: true).
+    /// C-PICKDEL: whether Ctrl-d in picker `source` asks first (history and bookmarks; buffers
+    /// never ask).
     pub fn delete_confirmation(&self, source: &str) -> bool {
         let c = &self.reg.borrow().confirm;
         match source {
             "history" => c.history,
             "bookmarks" => c.bookmarks,
-            "buffers" => c.buffers,
+            "buffers" => false,
             _ => true,
         }
     }
@@ -1213,41 +1211,41 @@ fn install_web<'js>(
             Ok(())
         })?,
     )?;
-    // C-PICKDEL: `web.history`, `web.bookmarks`, `web.buffers`, each with the accessor `deleteConfirmation`.
+    // C-PICKDEL: `web.history` and `web.bookmarks` have the accessor `deleteConfirmation` (`web.buffers` never asks).
     let define: Function = ctx.globals().get::<_, Object>("Object")?.get("defineProperty")?;
     let freeze: Function = ctx.globals().get::<_, Object>("Object")?.get("freeze")?;
     for name in ["history", "bookmarks", "buffers"] {
         let obj = Object::new(ctx.clone())?;
-        let r = reg.clone();
-        let get = Function::new(ctx.clone(), move || {
-            let c = &r.borrow().confirm;
-            match name {
-                "history" => c.history,
-                "bookmarks" => c.bookmarks,
-                _ => c.buffers,
-            }
-        })?;
-        let r = reg.clone();
-        let set = Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Value<'js>| {
-            let Some(b) = v.as_bool() else {
-                return Err(Exception::throw_type(
-                    &ctx,
-                    &format!("web.{name}.deleteConfirmation must be true or false"),
-                ));
-            };
-            let c = &mut r.borrow_mut().confirm;
-            match name {
-                "history" => c.history = b,
-                "bookmarks" => c.bookmarks = b,
-                _ => c.buffers = b,
-            }
-            Ok(())
-        })?;
-        let desc = Object::new(ctx.clone())?;
-        desc.set("get", get)?;
-        desc.set("set", set)?;
-        desc.set("enumerable", true)?;
-        define.call::<_, Value>((obj.clone(), "deleteConfirmation", desc))?;
+        if matches!(name, "history" | "bookmarks") {
+            let r = reg.clone();
+            let get = Function::new(ctx.clone(), move || {
+                let c = &r.borrow().confirm;
+                match name {
+                    "history" => c.history,
+                    _ => c.bookmarks,
+                }
+            })?;
+            let r = reg.clone();
+            let set = Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Value<'js>| {
+                let Some(b) = v.as_bool() else {
+                    return Err(Exception::throw_type(
+                        &ctx,
+                        &format!("web.{name}.deleteConfirmation must be true or false"),
+                    ));
+                };
+                let c = &mut r.borrow_mut().confirm;
+                match name {
+                    "history" => c.history = b,
+                    _ => c.bookmarks = b,
+                }
+                Ok(())
+            })?;
+            let desc = Object::new(ctx.clone())?;
+            desc.set("get", get)?;
+            desc.set("set", set)?;
+            desc.set("enumerable", true)?;
+            define.call::<_, Value>((obj.clone(), "deleteConfirmation", desc))?;
+        }
         if name == "buffers" {
             // C-FOCUSEXISTING: `web.buffers.focusExisting`, a boolean accessor like deleteConfirmation.
             let r = reg.clone();

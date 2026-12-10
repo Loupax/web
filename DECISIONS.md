@@ -2,6 +2,16 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-10 No confirmation prompt when deleting buffers from `:ls`
+
+User (2026-12-10): "I find the confirmation prompt when deleting buffers from the ls output annoying,
+let's remove it" — remove buffer delete confirmation completely, including `web.buffers.deleteConfirmation`.
+
+- **`Ctrl-d` in `:ls` (`:bufferList`)**: kills the selected buffer immediately with no `(y/n)` prompt
+  (matching `:bd`).
+- **Scripting API**: `web.buffers.deleteConfirmation` is removed (`web.history.deleteConfirmation` and
+  `web.bookmarks.deleteConfirmation` stay, still defaulting to `true`).
+
 ## 2026-12-10 Field-entered INPUT returns to NORMAL on blur; re-clicking a focused field enters INPUT (C-INPUT-BLUR)
 
 User (2026-12-10): clicking an input switched to INPUT and staying stuck there after clicking away

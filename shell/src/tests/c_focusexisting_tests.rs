@@ -71,7 +71,7 @@ fn t170_setting_off_a_blank_link_opens_a_new_buffer() {
     assert_new_buffer(&k, "https://a.test/one");
     assert_eq!(k.key_mode, KeyMode::Normal);
     // A script that leaves the setting alone: off too.
-    let mut k = two_buffers("web.buffers.deleteConfirmation = false;");
+    let mut k = two_buffers("web.history.deleteConfirmation = false;");
     assert!(k.link_click(2, "https://a.test/one", true));
     assert_new_buffer(&k, "https://a.test/one");
 }

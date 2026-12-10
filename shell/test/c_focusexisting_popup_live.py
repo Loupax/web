@@ -68,7 +68,7 @@ def main():
     results = []
     try:
         session(a, out, "on", "web.buffers.focusExisting = true;\n", wl, nest_env, urls, results, steps_on)
-        session(a, out, "off", "web.buffers.deleteConfirmation = true;\n", wl, nest_env, urls, results, steps_off)
+        session(a, out, "off", "web.history.deleteConfirmation = true;\n", wl, nest_env, urls, results, steps_off)
     finally:
         srv.shutdown()
     failed = [r for r in results if not r[1]]

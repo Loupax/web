@@ -339,7 +339,7 @@ web.map("p", "<C-x>", row => {
 });
 ```
 
-### `web.history`, `web.bookmarks`, `web.buffers` (2026-11-25, user; C-PICKDEL)
+### `web.history`, `web.bookmarks` (2026-11-25, user; C-PICKDEL)
 
 Each has a setting, `deleteConfirmation`, `true` by default: whether the picker's Ctrl-d asks
 `... ? (y/n)` before deleting a row of that source (KEYS.md T158-T166). Set it to `false` to delete at once:
@@ -348,11 +348,12 @@ Each has a setting, `deleteConfirmation`, `true` by default: whether the picker'
 web.bookmarks.deleteConfirmation = false;
 ```
 
-Only `true` or `false`; any other value is a script error and the setting keeps its value. `:source` puts all
-three back to `true` before it runs the files again. The setting covers the picker's built-in Ctrl-d only: the
+Only `true` or `false`; any other value is a script error and the setting keeps its value. `:source` puts both
+back to `true` before it runs the files again. The setting covers the picker's built-in Ctrl-d only: the
 commands (`:historyDelete`, `:bookmarkDelete`, `:bufferKill`) never ask, typed or through `web.cmd`, and a
-`"p"` mapping does what its function does. These objects are where later settings of a source go, never `web`
-itself (user, 2026-11-25).
+`"p"` mapping does what its function does. Buffers (`:ls`) never ask for confirmation on Ctrl-d and
+`web.buffers` has no `deleteConfirmation` property (2026-12-10). These objects are where later settings of a
+source go, never `web` itself (user, 2026-11-25).
 
 ### `web.buffers.focusExisting` (2026-11-26, user; C-FOCUSEXISTING)
 

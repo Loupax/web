@@ -662,7 +662,7 @@ impl Keys {
             self.fail(format!("web: nothing to delete in {name}"));
             return;
         }
-        if self.scripts.as_ref().is_none_or(|s| s.delete_confirmation(&name)) {
+        if name != "buffers" && self.scripts.as_ref().is_none_or(|s| s.delete_confirmation(&name)) {
             if let Some(p) = &mut self.picker {
                 p.confirm = Some(row);
             }
