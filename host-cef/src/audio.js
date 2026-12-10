@@ -4,12 +4,11 @@
 // `report` is a native V8 function passed in a closure, so pages can neither call nor replace it.
 (function (report) {
   var last = false;
-  var activeMedia = new Set();     // currently playing HTMLMediaElements (even if muted, so unmute works)
-  var watched = new WeakSet();     // elements with direct listeners attached
-  var byteWatched = new WeakSet(); // <video> elements waiting for webkitAudioDecodedByteCount > 0
-  var waitTimers = new WeakMap();  // element -> pending timeout for waiting/stalled debounce
-  var contexts = new Set();        // AudioContexts that have/had a connection to ctx.destination
-  var ctxMap = new WeakMap();      // AudioContext -> state
+  var activeMedia = new Set();    // currently playing HTMLMediaElements (even if muted, so unmute works)
+  var watched = new WeakSet();    // elements with direct listeners attached
+  var waitTimers = new WeakMap(); // element -> pending timeout for waiting debounce
+  var contexts = new Set();       // AudioContexts that have/had a connection to ctx.destination
+  var ctxMap = new WeakMap();     // AudioContext -> state
   var WAIT_DEBOUNCE_MS = 500;
   var SILENCE_HOLDOFF_MS = 1500;
   var POLL_MS = 300;
@@ -22,10 +21,16 @@
     try { report(audible); } catch (e) {}
   }
 
-  function hasLiveStreamAudio(el) {
+  function tagNameUpper(el) {
+    return el && typeof el.tagName === "string" ? el.tagName.toUpperCase() : "";
+  }
+
+  function isMediaStream(s) {
+    return !!s && typeof s.getAudioTracks === "function";
+  }
+
+  function hasLiveStreamAudio(s) {
     try {
-      var s = el.srcObject;
-      if (!s || typeof s.getAudioTracks !== "function") return false;
       var tracks = s.getAudioTracks();
       for (var i = 0; i < tracks.length; i++) {
         if (tracks[i].enabled && tracks[i].readyState === "live") return true;
@@ -35,8 +40,10 @@
   }
 
   function mediaHasAudio(el) {
-    if (el.tagName === "AUDIO") return true;
-    if (el.srcObject) return hasLiveStreamAudio(el);
+    if (tagNameUpper(el) === "AUDIO") return true;
+    // srcObject may be a MediaStream (WebRTC / captureStream) or a MediaSourceHandle
+    // (MSE-in-Workers) / MediaSource / Blob; only MediaStream exposes getAudioTracks().
+    if (isMediaStream(el.srcObject)) return hasLiveStreamAudio(el.srcObject);
     if (typeof el.webkitAudioDecodedByteCount === "number") {
       return el.webkitAudioDecodedByteCount > 0;
     }
@@ -66,37 +73,16 @@
     emit(audible);
   }
 
-  function onTimeUpdate(e) {
-    var el = e.target;
-    if (!activeMedia.has(el)) {
-      byteWatched.delete(el);
-      try { el.removeEventListener("timeupdate", onTimeUpdate); } catch (err) {}
-      return;
-    }
-    if (mediaHasAudio(el)) {
-      byteWatched.delete(el);
-      try { el.removeEventListener("timeupdate", onTimeUpdate); } catch (err) {}
-      recompute();
-    }
-  }
-
-  function watchBytesIfNeeded(el) {
-    if (!el || el.tagName !== "VIDEO" || el.srcObject) return;
-    if (typeof el.webkitAudioDecodedByteCount !== "number") return;
-    if (el.webkitAudioDecodedByteCount > 0) return;
-    if (byteWatched.has(el)) return;
-    byteWatched.add(el);
-    try { el.addEventListener("timeupdate", onTimeUpdate); } catch (e) {}
-  }
-
-  function unwatchBytes(el) {
-    if (!byteWatched.has(el)) return;
-    byteWatched.delete(el);
-    try { el.removeEventListener("timeupdate", onTimeUpdate); } catch (e) {}
-  }
-
   function isMedia(el) {
-    return el && typeof HTMLMediaElement === "function" && (el instanceof HTMLMediaElement);
+    if (!el || typeof el !== "object") return false;
+    if (typeof HTMLMediaElement === "function" && (el instanceof HTMLMediaElement)) return true;
+    var tag = tagNameUpper(el);
+    return (
+      (tag === "AUDIO" || tag === "VIDEO") &&
+      typeof el.play === "function" &&
+      typeof el.paused === "boolean" &&
+      typeof el.addEventListener === "function"
+    );
   }
 
   function clearWaitTimer(el) {
@@ -110,9 +96,9 @@
   function onPlaying(e) {
     var el = e.target;
     if (!isMedia(el)) return;
+    watchElement(el);
     clearWaitTimer(el);
     activeMedia.add(el);
-    watchBytesIfNeeded(el);
     recompute();
   }
 
@@ -121,20 +107,23 @@
     if (!isMedia(el)) return;
     clearWaitTimer(el);
     activeMedia.delete(el);
-    unwatchBytes(el);
     recompute();
   }
 
-  // Loop seeks and micro-buffers fire `waiting` for ~1ms before `playing`: debounce so looping
-  // media never flickers `audible` to false, while a real stall (>500ms) still clears it.
+  // Loop seeks and micro-buffers fire `waiting` briefly before playback resumes: debounce so
+  // looping/adaptive media does not flicker `audible` to false, and re-check playback state when
+  // the timer fires so we never evict an element that is already playing again. (`stalled` is a
+  // network fetch event, not a playback stop, so we do not treat it as silent.)
   function onWaiting(e) {
     var el = e.target;
     if (!isMedia(el) || !activeMedia.has(el)) return;
     if (waitTimers.has(el)) return;
     var t = setTimeout(function () {
       waitTimers.delete(el);
+      try {
+        if (!el.paused && !el.ended && el.readyState >= 3) return;
+      } catch (err) {}
       activeMedia.delete(el);
-      unwatchBytes(el);
       recompute();
     }, WAIT_DEBOUNCE_MS);
     waitTimers.set(el, t);
@@ -143,11 +132,38 @@
   function onVolume(e) {
     var el = e.target;
     if (!isMedia(el)) return;
+    watchElement(el);
     if (!el.paused && !el.ended && el.readyState >= 2) {
       activeMedia.add(el);
-      watchBytesIfNeeded(el);
     }
     recompute();
+  }
+
+  // Self-heal & decode-byte pickup: `timeupdate` fires ~4/s while playing and stops when paused
+  // or starved. It catches (1) <video> whose webkitAudioDecodedByteCount was 0 at `playing` (MSE
+  // startup / unmute), (2) recovery after a `waiting` eviction or missed `playing`, and (3) live
+  // MediaStream audio track additions/removals.
+  function onTimeUpdate(e) {
+    var el = e.target;
+    if (!isMedia(el)) return;
+    if (el.paused || el.ended) return;
+    watchElement(el);
+    if (el.readyState >= 3) {
+      var hadTimer = waitTimers.has(el);
+      if (hadTimer) clearWaitTimer(el);
+      var added = !activeMedia.has(el);
+      if (added) activeMedia.add(el);
+      if (added || hadTimer) {
+        recompute();
+        return;
+      }
+    }
+    if (!activeMedia.has(el)) return;
+    if (!last) {
+      if (isMediaAudible(el)) recompute();
+    } else if (isMediaStream(el.srcObject) && !isMediaAudible(el)) {
+      recompute();
+    }
   }
 
   function watchElement(el) {
@@ -158,10 +174,10 @@
       el.addEventListener("pause", onStop);
       el.addEventListener("ended", onStop);
       el.addEventListener("waiting", onWaiting);
-      el.addEventListener("stalled", onWaiting);
       el.addEventListener("emptied", onStop);
       el.addEventListener("abort", onStop);
       el.addEventListener("volumechange", onVolume);
+      el.addEventListener("timeupdate", onTimeUpdate);
     } catch (e) {}
   }
 
@@ -171,10 +187,10 @@
       root.addEventListener("pause", onStop, true);
       root.addEventListener("ended", onStop, true);
       root.addEventListener("waiting", onWaiting, true);
-      root.addEventListener("stalled", onWaiting, true);
       root.addEventListener("emptied", onStop, true);
       root.addEventListener("abort", onStop, true);
       root.addEventListener("volumechange", onVolume, true);
+      root.addEventListener("timeupdate", onTimeUpdate, true);
     } catch (e) {}
   }
 

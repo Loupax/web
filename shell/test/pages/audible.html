@@ -121,6 +121,115 @@ if (mode === "audio") {
   v.srcObject = c.captureStream(10);
   document.body.appendChild(v);
   v.play().catch(() => {});
+} else if (mode === "mse-video") {
+  const btn = document.createElement("button");
+  btn.id = "btn";
+  btn.textContent = "mse-video step 0";
+  document.body.appendChild(btn);
+  const v = document.createElement("video");
+  v.loop = true;
+  v.playsInline = true;
+  v.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;pointer-events:none;";
+  document.body.appendChild(v);
+
+  function recordClip() {
+    return new Promise((resolve, reject) => {
+      const candidates = ["video/webm;codecs=vp8,opus", "video/webm;codecs=vp9,opus"];
+      const mime = candidates.find(m => MediaRecorder.isTypeSupported(m) && MediaSource.isTypeSupported(m));
+      if (!mime) return reject(new Error("no supported WebM MSE+MediaRecorder codec"));
+      const c = document.createElement("canvas");
+      c.width = 64; c.height = 64;
+      const g = c.getContext("2d");
+      let f = 0;
+      const draw = () => { g.fillStyle = (f++ % 2) ? "#246" : "#468"; g.fillRect(0, 0, 64, 64); };
+      draw();
+      const iv = setInterval(draw, 50);
+      // Connect oscillator only to MediaStreamDestination (never ctx.destination) so Web Audio
+      // tracking stays false and only the <video> element can make the page audible.
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const dest = ctx.createMediaStreamDestination();
+      gain.gain.value = 0.002;
+      osc.frequency.value = 440;
+      osc.connect(gain);
+      gain.connect(dest);
+      osc.start();
+      const stream = new MediaStream([
+        ...c.captureStream(20).getVideoTracks(),
+        ...dest.stream.getAudioTracks(),
+      ]);
+      const chunks = [];
+      const mr = new MediaRecorder(stream, { mimeType: mime });
+      mr.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+      mr.onstop = () => {
+        clearInterval(iv);
+        osc.stop();
+        stream.getTracks().forEach(t => t.stop());
+        ctx.close().catch(() => {});
+        new Blob(chunks, { type: mime }).arrayBuffer().then(data => resolve({ mime, data }), reject);
+      };
+      mr.onerror = (e) => reject(e.error || new Error("MediaRecorder error"));
+      mr.start(100);
+      setTimeout(() => { if (mr.state !== "inactive") mr.stop(); }, 500);
+    });
+  }
+
+  let step = 0;
+  let worker = null;
+  btn.addEventListener("click", () => {
+    step++;
+    if (step === 1) {
+      btn.textContent = "mse-video recording";
+      recordClip().then(({ mime, data }) => {
+        if (typeof MediaSource === "function" && MediaSource.canConstructInDedicatedWorker) {
+          const workerSrc = `
+            self.onmessage = (e) => {
+              const { mime, data } = e.data;
+              const ms = new MediaSource();
+              ms.addEventListener("sourceopen", () => {
+                const sb = ms.addSourceBuffer(mime);
+                sb.addEventListener("updateend", () => {
+                  if (ms.readyState === "open") ms.endOfStream();
+                }, { once: true });
+                sb.appendBuffer(data);
+              }, { once: true });
+              const handle = ms.handle;
+              self.postMessage({ handle }, [handle]);
+            };
+          `;
+          worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" })));
+          worker.onmessage = (e) => {
+            v.srcObject = e.data.handle;
+            v.play().catch(err => { document.title = "mse-play-err:" + err; });
+            btn.textContent = "mse-video playing (worker)";
+          };
+          worker.postMessage({ mime, data }, [data]);
+        } else {
+          const ms = new MediaSource();
+          v.src = URL.createObjectURL(ms);
+          ms.addEventListener("sourceopen", () => {
+            const sb = ms.addSourceBuffer(mime);
+            sb.addEventListener("updateend", () => {
+              if (ms.readyState === "open") ms.endOfStream();
+            }, { once: true });
+            sb.appendBuffer(data);
+          }, { once: true });
+          v.play().catch(err => { document.title = "mse-play-err:" + err; });
+          btn.textContent = "mse-video playing (main)";
+        }
+      }).catch(err => {
+        document.title = "mse-err:" + err;
+      });
+    } else if (step === 2) {
+      v.dispatchEvent(new Event("stalled"));
+      btn.textContent = "mse-video stalled-fired";
+    } else {
+      v.pause();
+      if (worker) { worker.terminate(); worker = null; }
+      btn.textContent = "mse-video paused";
+    }
+  });
 } else if (mode === "iframe") {
   const fr = document.createElement("iframe");
   fr.id = "top";

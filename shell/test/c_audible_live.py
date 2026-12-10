@@ -235,6 +235,29 @@ def main():
 
         step("Iframe audio + iframe removal cleanup + ga to remaining audible buffer", iframe_audio)
 
+        def mse_video():
+            open_mode("mse-video", 6)
+            # Click 1: synthesize WebM + play via MSE-in-Workers (MediaSourceHandle on video.srcObject).
+            k2 = log.mark()
+            click(cx, cy)
+            log.wait(r'"event":"audible","tab":6,"audible":true', k2, 15)
+
+            # Click 2: dispatch network `stalled` while playing -> must stay audible past 500ms.
+            k3 = log.mark()
+            click(cx, cy)
+            time.sleep(0.8)
+            drops = [l for l in list(log.lines)[k3:] if '"event":"audible","tab":6,"audible":false' in l]
+            if drops:
+                raise Fail(f"network stalled cleared audible on playing MSE video: {drops}")
+
+            # Click 3: pause -> audible false.
+            k4 = log.mark()
+            click(cx, cy)
+            log.wait(r'"event":"audible","tab":6,"audible":false', k4, 10)
+            return "MSE-in-Workers <video> (MediaSourceHandle srcObject) detected, survived stalled, cleared on pause"
+
+        step("Audible MSE-in-Workers <video> + stalled immunity", mse_video)
+
     finally:
         subprocess.run(["systemctl", "--user", "stop", f"{unit}.scope"], capture_output=True)
         try:

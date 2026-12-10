@@ -20,7 +20,8 @@ and the current focused buffer in our hands."
   therefore tracks playback per frame via an injected renderer script (`src/audio.js` /
   `src/audio.rs`, installed in `on_context_created` like `notify.rs`): `<audio>`/`<video>`
   (light DOM, detached `new Audio()`, shadow DOM; ignoring muted/zero-volume elements and
-  audio-less videos, with a 500 ms `waiting`/`stalled` debounce so looping media does not flicker)
+  audio-less videos, handling both `MediaStream` and `MediaSourceHandle` `srcObject`, with a
+  500 ms `waiting` debounce and `timeupdate` self-healing so looping/adaptive media does not drop)
   and Web Audio (`AudioContext` nodes connected to `ctx.destination`, passively tapped through an
   `AnalyserNode` -> zero-gain sink with a 1.5 s silence holdoff). The browser process aggregates
   frames per tab and clears on iframe removal (`on_context_released`), cross-document load, crash,

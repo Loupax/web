@@ -132,7 +132,8 @@ The verdict logic is unit-tested in `test/test_cookies.py`.
   Alloy-only and intercepts/mutes output. `audio.js` is installed in every context at
   `on_context_created` with a private native report callback: it tracks playing `<audio>`/`<video>`
   (light DOM, detached `new Audio()`, shadow DOM; excluding muted/zero-volume elements and
-  audio-less videos, with a 500 ms `waiting`/`stalled` debounce for looping media) and Web Audio
+  audio-less videos, handling both `MediaStream` and `MediaSourceHandle` `srcObject`, with a
+  500 ms `waiting` debounce and `timeupdate` self-healing) and Web Audio
   (`AudioContext` nodes connected to `ctx.destination` tapped passively into `AnalyserNode` ->
   zero-gain sink with a 1.5 s silence holdoff). The browser process (`audio.rs`) aggregates frames
   per tab, emits edge-triggered `audible` events (`PROTOCOL.md`), and clears state on
