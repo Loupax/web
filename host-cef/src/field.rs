@@ -33,9 +33,40 @@ fn frame_id(frame: &Frame) -> String {
     CefString::from(&frame.identifier()).to_string()
 }
 
+// C-INPUT-BLUR: called by field.js's trusted mousedown listener when the user left-clicks an
+// editable element that already has focus (Blink's `on_focused_node_changed` only fires on a
+// focus change, so clicking the same field after Esc Esc would otherwise emit nothing).
+wrap_v8_handler! {
+    struct EditableClickHandler {}
+
+    impl V8Handler {
+        fn execute(
+            &self,
+            _name: Option<&CefString>,
+            _object: Option<&mut V8Value>,
+            _arguments: Option<&[Option<V8Value>]>,
+            _retval: Option<&mut Option<V8Value>>,
+            _exception: Option<&mut CefString>,
+        ) -> i32 {
+            let frame = v8_context_get_current_context().and_then(|c| c.frame());
+            let (Some(frame), Some(mut msg)) = (frame, process_message_create(Some(&CefString::from(crate::renderer::EDITABLE_MSG)))) else {
+                return 1;
+            };
+            if let Some(args) = msg.argument_list() {
+                args.set_bool(0, 1);
+            }
+            frame.send_process_message(ProcessId::BROWSER, Some(&mut msg));
+            1
+        }
+    }
+}
+
 /// Renderer, OnContextCreated: field.js in this context; its function replaces the frame's old one.
 pub fn install(frame: &Frame, context: &mut V8Context) {
-    let Some(f) = crate::renderer::call_with(context, "field", FIELD_JS, &[]).filter(|f| f.is_function() != 0) else {
+    let mut handler = EditableClickHandler::new();
+    let name = CefString::from("notifyEditable");
+    let notify = v8_value_create_function(Some(&name), Some(&mut handler));
+    let Some(f) = crate::renderer::call_with(context, "field", FIELD_JS, &[notify]).filter(|f| f.is_function() != 0) else {
         return;
     };
     let id = frame_id(frame);

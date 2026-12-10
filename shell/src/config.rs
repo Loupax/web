@@ -202,6 +202,14 @@ pub const START_MODE: KeyMode = KeyMode::Normal;
 /// after a mouse button press; later it was the page's own script and changes nothing.
 pub const CLICK_FOCUS_MS: u64 = 1000;
 
+/// C-INPUT-BLUR: how long (ms) a non-click, non-Tab `editable-focused false` waits before returning
+/// field-entered INPUT to NORMAL, absorbing SPA unmount/remount or iframe refocus flickers.
+pub const BLUR_RETURN_MS: u64 = 50;
+
+/// C-INPUT-BLUR: how long (ms) after Tab / Shift-Tab in INPUT an `editable-focused false` keeps
+/// INPUT (`InputState::FormTab`) while focus passes over non-editable form controls or iframes.
+pub const TAB_FOCUS_MS: u64 = 250;
+
 /// T18: Enter in NORMAL with a find open ends the find (Chromium then focuses the match's link
 /// or control) and gives the page the Enter this many ms later, so it lands on that focus.
 pub const ENTER_AFTER_FIND_CLEAR_MS: u64 = 50;

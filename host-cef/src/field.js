@@ -2,7 +2,7 @@
 // page script (renderer.rs step 4, field.rs). It remembers the document's last focused text field and
 // returns the function the host calls with "blur", "last" or "first"; only the renderer holds that
 // function, so pages cannot call it. It returns whether a field was blurred / has the focus now.
-(function () {
+(function (notify) {
   var last = null;
   var types = /^(text|search|url|tel|email|password|number)$/i;
   // A text field `gi` may focus: not disabled or read-only.
@@ -42,6 +42,21 @@
   addEventListener("focusin", function (e) {
     var t = e.composedPath ? e.composedPath()[0] : e.target;
     if (textField(t)) last = t;
+  }, true);
+  // C-INPUT-BLUR: Blink's on_focused_node_changed only fires when focus moves to another node, so
+  // clicking an already-focused field (e.g. after Esc Esc) emits nothing. Report trusted left-clicks
+  // landing on (or inside, or on the <label> of) the currently focused text field.
+  addEventListener("mousedown", function (e) {
+    try {
+      if (!e.isTrusted || e.button !== 0 || !notify) return;
+      var a = active();
+      if (!textField(a)) return;
+      var t = e.composedPath ? e.composedPath()[0] : e.target;
+      if (t === a || (a.contains && a.contains(t)) || (t && t.control === a)) {
+        last = a;
+        notify();
+      }
+    } catch (err) {}
   }, true);
   return function (op) {
     try {
