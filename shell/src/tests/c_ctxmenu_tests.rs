@@ -6,7 +6,7 @@ use std::time::Instant;
 use smithay::input::keyboard::Keysym;
 
 use crate::keys::{Effect, KeyInput, KeyMode, Keys, VimMode, COMMAND_NAMES};
-use crate::protocol::{Command, ContextMenuItem, Event};
+use crate::protocol::{Command, ContextMenuItem, ContextMenuItemKind, Event};
 
 fn keys_with_tab(tab: u64) -> Keys {
     let mut k = Keys::new(None, "file:///help.html".into(), None);
@@ -36,20 +36,20 @@ fn sent(k: &mut Keys) -> Vec<(Option<u64>, Command)> {
         .collect()
 }
 
+fn cmd_item(id: i32, label: &str) -> ContextMenuItem {
+    ContextMenuItem {
+        id,
+        label: label.into(),
+        kind: ContextMenuItemKind::Command,
+        checked: false,
+    }
+}
+
 fn sample_items() -> Vec<ContextMenuItem> {
     vec![
-        ContextMenuItem {
-            id: 113,
-            label: "Copy".into(),
-        },
-        ContextMenuItem {
-            id: 50191,
-            label: "Search Google for \"hunter2\"".into(),
-        },
-        ContextMenuItem {
-            id: 117,
-            label: "Select all".into(),
-        },
+        cmd_item(113, "Copy"),
+        cmd_item(50191, "Search Google for \"hunter2\""),
+        cmd_item(117, "Select all"),
     ]
 }
 
@@ -219,8 +219,89 @@ fn navigation_and_tab_close_close_picker_without_sending_cancel() {
 }
 
 #[test]
+fn check_and_radio_items_show_indicators_without_polluting_filter_or_yank() {
+    let items = vec![
+        cmd_item(113, "Copy"),
+        ContextMenuItem {
+            id: 50200,
+            label: "Spellcheck > Check spelling".into(),
+            kind: ContextMenuItemKind::Check,
+            checked: true,
+        },
+        ContextMenuItem {
+            id: 50201,
+            label: "Writing direction > Right to left".into(),
+            kind: ContextMenuItemKind::Check,
+            checked: false,
+        },
+        ContextMenuItem {
+            id: 50202,
+            label: "Spellcheck > English".into(),
+            kind: ContextMenuItemKind::Radio,
+            checked: true,
+        },
+        ContextMenuItem {
+            id: 50203,
+            label: "Spellcheck > Greek".into(),
+            kind: ContextMenuItemKind::Radio,
+            checked: false,
+        },
+        // Plain command never gets an indicator even if checked is true.
+        ContextMenuItem {
+            id: 50204,
+            label: "Inspect".into(),
+            kind: ContextMenuItemKind::Command,
+            checked: true,
+        },
+    ];
+
+    let mut k = keys_with_tab(1);
+    type_line(&mut k, "contextMenu");
+    sent(&mut k);
+    k.context_menu_result(1, 1, 12, items);
+
+    let view = k.picker.as_ref().unwrap().view(12);
+    let labels: Vec<&str> = view.rows.iter().map(|(l, _)| l.as_str()).collect();
+    assert_eq!(
+        labels,
+        vec![
+            "Copy",
+            "[x] Spellcheck > Check spelling",
+            "[ ] Writing direction > Right to left",
+            "(*) Spellcheck > English",
+            "( ) Spellcheck > Greek",
+            "Inspect",
+        ]
+    );
+
+    // Move to the checked checkbox: pick_log includes indicator, Ctrl-y yanks clean label.
+    press(&mut k, KeyInput::sym(Keysym::Down));
+    assert!(
+        k.pick_log().contains("item 50200 [x] Spellcheck > Check spelling"),
+        "{}",
+        k.pick_log()
+    );
+    let selected = k.picker.as_ref().unwrap().selected_row().unwrap().clone();
+    assert_eq!(k.pick_row_text(&selected), "Spellcheck > Check spelling");
+
+    // Filter on "x": must NOT match "[x] Spellcheck > Check spelling" because indicator is not in fields.
+    press(&mut k, KeyInput::ch('x'));
+    assert_eq!(k.picker.as_ref().unwrap().match_count(), 0);
+}
+
+#[test]
 fn protocol_parses_event_serializes_commands_and_hides_labels_from_logs() {
-    let line = r#"{"event":"context-menu","tab":2,"req":5,"id":9,"items":[{"id":113,"label":"Copy"},{"id":50191,"label":"Search Google for \"hunter2\""}]}"#;
+    let line = concat!(
+        r#"{"event":"context-menu","tab":2,"req":5,"id":9,"items":["#,
+        r#"{"id":113,"label":"Copy"},"#,
+        r#"{"id":50191,"label":"Search Google for \"hunter2\""},"#,
+        r#"{"id":50200,"label":"Check spelling","kind":"check","checked":true},"#,
+        r#"{"id":50201,"label":"Right to left","kind":"check"},"#,
+        r#"{"id":50202,"label":"English","kind":"radio","checked":true},"#,
+        r#"{"id":50203,"label":"Greek","kind":"radio"},"#,
+        r#"{"id":50204,"label":"Future","kind":"future-kind"}"#,
+        r#"]}"#
+    );
     let ev = Event::parse(line).unwrap();
     assert_eq!(
         ev,
@@ -229,19 +310,38 @@ fn protocol_parses_event_serializes_commands_and_hides_labels_from_logs() {
             req: 5,
             id: 9,
             items: vec![
+                cmd_item(113, "Copy"),
+                cmd_item(50191, "Search Google for \"hunter2\""),
                 ContextMenuItem {
-                    id: 113,
-                    label: "Copy".into(),
+                    id: 50200,
+                    label: "Check spelling".into(),
+                    kind: ContextMenuItemKind::Check,
+                    checked: true,
                 },
                 ContextMenuItem {
-                    id: 50191,
-                    label: "Search Google for \"hunter2\"".into(),
+                    id: 50201,
+                    label: "Right to left".into(),
+                    kind: ContextMenuItemKind::Check,
+                    checked: false,
                 },
+                ContextMenuItem {
+                    id: 50202,
+                    label: "English".into(),
+                    kind: ContextMenuItemKind::Radio,
+                    checked: true,
+                },
+                ContextMenuItem {
+                    id: 50203,
+                    label: "Greek".into(),
+                    kind: ContextMenuItemKind::Radio,
+                    checked: false,
+                },
+                cmd_item(50204, "Future"),
             ],
         }
     );
     let logged = ev.log_text().unwrap();
-    assert_eq!(logged, "context-menu 2 5 id=9 2 items");
+    assert_eq!(logged, "context-menu 2 5 id=9 7 items");
     assert!(!logged.contains("hunter2"));
     assert_eq!(
         Command::ContextMenu { req: 5 }.line_for(2),

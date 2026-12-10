@@ -750,7 +750,7 @@ impl Keys {
                 PickAction::Notice(id) => format!("notice {id}"),
                 PickAction::Message(m) => format!("message ({} chars)", m.chars().count()),
                 PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => path.clone(),
-                PickAction::ContextMenu { item, label, .. } => format!("item {item} {label}"),
+                PickAction::ContextMenu { item, .. } => format!("item {item} {}", r.label),
             })
             .unwrap_or_default();
         let at = if p.match_count() == 0 { 0 } else { p.selected + 1 };

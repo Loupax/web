@@ -269,11 +269,31 @@ pub fn accept_list(filters: &[String], extensions: &[String], descriptions: &[St
         .collect()
 }
 
+/// C-CTXMENU: whether a context menu item is a plain action, a checkbox, or a radio option.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContextMenuItemKind {
+    #[default]
+    Command,
+    Check,
+    Radio,
+}
+
+impl ContextMenuItemKind {
+    pub fn is_command(&self) -> bool {
+        *self == ContextMenuItemKind::Command
+    }
+}
+
 /// C-CTXMENU: one actionable item of a `context-menu` event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextMenuItem {
     pub id: i32,
     pub label: String,
+    #[serde(default, skip_serializing_if = "ContextMenuItemKind::is_command")]
+    pub kind: ContextMenuItemKind,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub checked: bool,
 }
 
 /// `focus-field`'s field (C-AUTOFOCUS).
@@ -2120,21 +2140,58 @@ mod tests {
                 ContextMenuItem {
                     id: 113,
                     label: "Copy".into(),
+                    kind: ContextMenuItemKind::Command,
+                    checked: false,
                 },
                 ContextMenuItem {
                     id: 50191,
                     label: "Search Google for \"hunter2\"".into(),
+                    kind: ContextMenuItemKind::Command,
+                    checked: false,
+                },
+                ContextMenuItem {
+                    id: 50200,
+                    label: "Spellcheck > Check spelling".into(),
+                    kind: ContextMenuItemKind::Check,
+                    checked: true,
+                },
+                ContextMenuItem {
+                    id: 50201,
+                    label: "Writing direction > Left to right".into(),
+                    kind: ContextMenuItemKind::Check,
+                    checked: false,
+                },
+                ContextMenuItem {
+                    id: 50202,
+                    label: "Spellcheck > English".into(),
+                    kind: ContextMenuItemKind::Radio,
+                    checked: true,
+                },
+                ContextMenuItem {
+                    id: 50203,
+                    label: "Spellcheck > French".into(),
+                    kind: ContextMenuItemKind::Radio,
+                    checked: false,
                 },
             ],
         };
         assert_eq!(
             encode_event(&ev),
-            r#"{"event":"context-menu","tab":2,"req":5,"id":9,"items":[{"id":113,"label":"Copy"},{"id":50191,"label":"Search Google for \"hunter2\""}]}"#
+            concat!(
+                r#"{"event":"context-menu","tab":2,"req":5,"id":9,"items":["#,
+                r#"{"id":113,"label":"Copy"},"#,
+                r#"{"id":50191,"label":"Search Google for \"hunter2\""},"#,
+                r#"{"id":50200,"label":"Spellcheck > Check spelling","kind":"check","checked":true},"#,
+                r#"{"id":50201,"label":"Writing direction > Left to right","kind":"check"},"#,
+                r#"{"id":50202,"label":"Spellcheck > English","kind":"radio","checked":true},"#,
+                r#"{"id":50203,"label":"Spellcheck > French","kind":"radio"}"#,
+                r#"]}"#
+            )
         );
         let back: Event = serde_json::from_str(&encode_event(&ev)).unwrap();
         assert_eq!(back, ev);
         let logged = event_text(&ev);
-        assert_eq!(logged, "context-menu 2 5 id=9 2 items");
+        assert_eq!(logged, "context-menu 2 5 id=9 6 items");
         assert!(!logged.contains("hunter2"));
     }
 }

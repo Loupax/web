@@ -7,7 +7,7 @@
 
 use crate::keys::{Effect, KeyMode, Keys, VimMode};
 use crate::picker::{PickAction, Row};
-use crate::protocol::{Command, ContextMenuItem};
+use crate::protocol::{Command, ContextMenuItem, ContextMenuItemKind};
 
 /// The open context menu (`Keys::ctxmenu`), while its picker is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,12 +31,33 @@ pub(crate) struct CtxMenuWait {
 
 pub const EMPTY_MSG: &str = "web: no context menu";
 
+/// Plain-text prefix showing checkbox (`[x]` / `[ ]`) and radio (`(*)` / `( )`) state.
+pub fn indicator(kind: ContextMenuItemKind, checked: bool) -> &'static str {
+    match (kind, checked) {
+        (ContextMenuItemKind::Command, _) => "",
+        (ContextMenuItemKind::Check, true) => "[x] ",
+        (ContextMenuItemKind::Check, false) => "[ ] ",
+        (ContextMenuItemKind::Radio, true) => "(*) ",
+        (ContextMenuItemKind::Radio, false) => "( ) ",
+    }
+}
+
+/// Formats a menu item's display label with its check/radio indicator (if any).
+pub fn display_label(item: &ContextMenuItem) -> String {
+    let prefix = indicator(item.kind, item.checked);
+    if prefix.is_empty() {
+        item.label.clone()
+    } else {
+        format!("{prefix}{}", item.label)
+    }
+}
+
 /// Converts the host's `context-menu` items into picker rows, preserving the engine's order.
 pub fn rows(id: u64, items: Vec<ContextMenuItem>) -> Vec<Row> {
     items
         .into_iter()
         .map(|it| Row {
-            label: it.label.clone(),
+            label: display_label(&it),
             detail: String::new(),
             fields: vec![it.label.clone()],
             action: PickAction::ContextMenu {

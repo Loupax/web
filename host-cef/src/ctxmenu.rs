@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use cef::*;
 
 use crate::control::{connected, emit};
-use crate::protocol::{ContextMenuItem, Event, TabId};
+use crate::protocol::{ContextMenuItem, ContextMenuItemKind, Event, TabId};
 
 /// Browser -> renderer: argument 0 is the request number (an int).
 pub const TARGET_MSG: &str = "web-host.ctxmenu-target";
@@ -392,6 +392,17 @@ pub fn cancel_all() {
     }
 }
 
+/// Maps a CEF `MenuItemType` to the protocol's `ContextMenuItemKind`.
+pub fn item_kind(kind: MenuItemType) -> ContextMenuItemKind {
+    if kind == MenuItemType::CHECK {
+        ContextMenuItemKind::Check
+    } else if kind == MenuItemType::RADIO {
+        ContextMenuItemKind::Radio
+    } else {
+        ContextMenuItemKind::Command
+    }
+}
+
 fn collect_items(model: &MenuModel, prefix: &str, depth: usize, out: &mut Vec<ContextMenuItem>) {
     if depth > MAX_SUBMENU_DEPTH {
         return;
@@ -421,9 +432,13 @@ fn collect_items(model: &MenuModel, prefix: &str, depth: usize, out: &mut Vec<Co
         if label.is_empty() {
             continue;
         }
+        let kind = item_kind(kind);
+        let checked = kind != ContextMenuItemKind::Command && model.is_checked_at(i) != 0;
         out.push(ContextMenuItem {
             id: model.command_id_at(i),
             label: flatten_label(prefix, &label),
+            kind,
+            checked,
         });
     }
 }
@@ -576,6 +591,14 @@ mod tests {
         for req in [0u64, 1, 7, i32::MAX as u64, i32::MAX as u64 + 1, u32::MAX as u64] {
             assert_eq!(req_from_int(req_to_int(req)), req);
         }
+    }
+
+    #[test]
+    fn item_kind_maps_cef_menu_item_types() {
+        assert_eq!(item_kind(MenuItemType::COMMAND), ContextMenuItemKind::Command);
+        assert_eq!(item_kind(MenuItemType::CHECK), ContextMenuItemKind::Check);
+        assert_eq!(item_kind(MenuItemType::RADIO), ContextMenuItemKind::Radio);
+        assert_eq!(item_kind(MenuItemType::NONE), ContextMenuItemKind::Command);
     }
 
     #[test]

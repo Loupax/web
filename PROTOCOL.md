@@ -164,7 +164,7 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 | `editable-focused <id> true\|false` | `{"event":"editable-focused","tab":1,"focused":true}` |
 | `field-result <id> <op> <ok>` | `{"event":"field-result","tab":1,"op":"last","ok":true}` |
 | `selection <tab> <req> <n> chars [fallback]` | `{"event":"selection","tab":4,"req":7,"text":"..."}`, optional `"fallback":true` when empty and the host triggered a native copy (the text form never holds the text, "Selection (C-YANK)") |
-| `context-menu <tab> <req> id=<id> <n> items` | `{"event":"context-menu","tab":1,"req":1,"id":1,"items":[{"id":113,"label":"Copy"}]}` (`id` 0 when empty; the text form never holds labels, "Context menu (C-CTXMENU)") |
+| `context-menu <tab> <req> id=<id> <n> items` | `{"event":"context-menu","tab":1,"req":1,"id":1,"items":[{"id":113,"label":"Copy"},{"id":50200,"label":"Spellcheck > Check spelling","kind":"check","checked":true}]}` (`id` 0 when empty; optional `"kind":"check"\|"radio"` and `"checked":true`, omitted for plain commands / unchecked; the text form never holds labels, "Context menu (C-CTXMENU)") |
 | `field-read-result <tab> <id> ok <kind> <n> chars`, `field-read-result <tab> <id> failed <reason>` | `{"event":"field-read-result","tab":1,"id":1,"ok":true,"kind":"textarea","text":"..."}`, `{"event":"field-read-result","tab":1,"id":1,"ok":false,"reason":"password"}` (the text form never holds the text, "Field edit") |
 | `field-write-result <tab> <id> ok`, `field-write-result <tab> <id> failed <reason>` | `{"event":"field-write-result","tab":1,"id":1,"ok":true}`, `{"event":"field-write-result","tab":1,"id":1,"ok":false,"reason":"disconnected"}` |
 | `search-result <tab> <req> <n> matches`, `search-result <tab> <req> skipped <reason>` | `{"event":"search-result","tab":4,"req":7,"matches":[{"snippet":"...","score":42}],"total":3}`, `{"event":"search-result","tab":5,"req":7,"matches":[],"total":0,"skipped":"crashed"}` (the text form never holds a snippet, "Searching page text") |
@@ -313,8 +313,10 @@ with their own `contextmenu` handlers keep working.
   `context-menu` with `id: 0, items: []`.
 - **Items:** when armed, `on_before_context_menu` keeps CEF's `MenuModel` intact and
   `run_context_menu` walks it recursively (checking `type_at` for submenus, flattening labels as
-  `"Submenu > Item"`, stripping `&` mnemonics, skipping separators and invisible/disabled items),
-  holds `RunContextMenuCallback` under `id`, returns handled (`1`), and emits `context-menu`.
+  `"Submenu > Item"`, stripping `&` mnemonics, skipping separators and invisible/disabled items,
+  and recording `"kind": "check"` / `"radio"` plus `"checked": true` from `is_checked_at` for
+  checkbox and radio items), holds `RunContextMenuCallback` under `id`, returns handled (`1`), and
+  emits `context-menu`.
 - **Pick / cancel:** `context-menu-pick` runs `callback.cont(item, 0)` and ends `id`;
   `context-menu-cancel` runs `callback.cancel()` and ends `id`. Navigation, crash, tab close, or
   host quit cancel any open menu for that tab automatically.
