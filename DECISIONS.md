@@ -24,6 +24,26 @@ autoselect the first match on search, and have `:yank` (`y`) copy the selected m
 - **PDFs**: Chromium's PDFium viewer exposes no DOM text; on `application/pdf` pages, literal `/`
   falls back to native `CefBrowserHost::Find`, while `:regex` returns a clear status-bar error.
 
+## 2026-12-10 `web.map` key notation: distinguish `<C-S-x>` from `<C-x>`, Alt/Meta, and named keys
+
+User (2026-12-10): approved distinguishing shifted modifier chords (such as `<C-S-v>`) from unshifted
+ones (`<C-v>`) and extending `web.map` key notation to Alt/Meta (`<A-...>` / `<M-...>`) and named keys
+(`<Insert>`, `<S-Insert>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, `<Space>`, `<C-Space>`, `<S-Space>`,
+`<Up>`/`<Down>`/`<Left>`/`<Right>`, `<Home>`/`<End>`, `<PageUp>`/`<PageDown>`, `<F1>`..`<F12>`,
+`<CR>`/`<Enter>`/`<Return>`).
+
+- **Shift on Ctrl/Alt letters**: `<C-v>` (`<c-v>`, `<C-V>`) matches only unshifted Ctrl+v, while
+  `<C-S-v>` (`<S-C-v>`, `<C-S-V>`) matches only Ctrl+Shift+v (explicit `S-` required, matching
+  Vim/Neovim). Thus mapping `<C-v>` in `"i"` no longer swallows `Ctrl-Shift-v` paste.
+- **Non-ASCII-letter characters under Ctrl/Alt**: Shift is already encoded in the character (e.g.
+  `<C-^>` on US vs layouts where `^` is unshifted), so `shift` is ignored when matching `<C-^>` and `S-`
+  is refused on non-letter punctuation.
+- **Canonicalization & picker**: `C-`, `A-`/`M-`, `S-` are accepted in any order without duplicates and
+  canonicalized to `C-`, `A-`, `S-` (`M-` -> `A-`, matching `float.rs`). Picker (`"p"`) mappings accept
+  any single `ctrl || alt` chord.
+- **Invariants kept**: `<Esc>`/`<Escape>` (with or without modifiers) and Super/Logo remain strictly
+  unmappable so `Esc Esc` can never be overridden.
+
 ## 2026-12-09 `:yank` automatic fallback to native copy for canvas/custom-selection pages
 
 User (2026-12-09): copying from Google Docs did not work because Docs renders on `<canvas>` with a
@@ -39,6 +59,31 @@ chose automatic fallback with no opt-in.
   `YANK_FALLBACK_TIMEOUT_MS` (200 ms) for the page's Wayland clipboard write (`read_page_copies`);
   if the page writes to `+`, the bar shows `Copied to clipboard` (and keeps all MIME types the page
   offered), otherwise `web: nothing selected`.
+
+## 2026-12-08 Audible state on buffers for scripting (C-AUDIBLE)
+
+User (2026-12-08): wants a keystroke in `init.js` that brings a buffer playing sound into focus
+and cycles through multiple audible buffers. "If we have more than one audible buffers we must be
+able to cycle around them. I think it should be straight forward once we have an array of buffers
+and the current focused buffer in our hands."
+
+- **Scripting API only**: expose `audible` (`boolean`) on each buffer object returned by
+  `web.buffers.list()` and `web.buffers.search()` (no built-in keybinding and no unsolicited status
+  bar or `:ls` indicator). With `b.audible` and `b.current` on the `:ls`-ordered buffer list,
+  cycling across multiple audible buffers is a few lines in `init.js` (`SCRIPTING.md`).
+- **Protocol**: a per-tab edge-triggered `audible` event (`{"event":"audible","tab":N,"audible":true|false}`,
+  `PROTOCOL.md`), cleared on cross-document `load start` and `crashed`.
+- **Host (`host-cef`)**: CEF 156 has no `CefDisplayHandler::OnAudioStateChange` yet (upstream PR
+  #4335 is open) and `CefAudioHandler` is Alloy-only and intercepts/mutes output. `host-cef`
+  therefore tracks playback per frame via an injected renderer script (`src/audio.js` /
+  `src/audio.rs`, installed in `on_context_created` like `notify.rs`): `<audio>`/`<video>`
+  (light DOM, detached `new Audio()`, shadow DOM; ignoring muted/zero-volume elements and
+  audio-less videos, handling both `MediaStream` and `MediaSourceHandle` `srcObject`, with a
+  500 ms `waiting` debounce and `timeupdate` self-healing so looping/adaptive media does not drop)
+  and Web Audio (`AudioContext` nodes connected to `ctx.destination`, passively tapped through an
+  `AnalyserNode` -> zero-gain sink with a 1.5 s silence holdoff). The browser process aggregates
+  frames per tab and clears on iframe removal (`on_context_released`), cross-document load, crash,
+  or close. When CEF adopts `OnAudioStateChange`, only the host-side producer needs to swap.
 
 ## 2026-12-08 Desktop attention when a new buffer starts unfocused
 

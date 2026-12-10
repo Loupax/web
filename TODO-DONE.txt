@@ -212,6 +212,27 @@
       `host-cef/src/page.rs`; live check step in `shell/test/c4_live.py`.
 
 === from TODO.txt: --- (no header)
+- [x] C-AUDIBLE DONE #10 [S] (bypassed TODO.txt; user, 2026-12-08: "I want a keystroke that brings the buffer that plays sound into focus"; "Yes, try and see if we can expose it. If we have more than one audible buffers we must be able to cycle around them.")
+      Expose `audible` (`boolean`) on each buffer object in `web.buffers.list()` and `web.buffers.search()` so user
+      scripts in `init.js` can focus and cycle through buffers currently playing sound.
+      1. Host (`host-cef/src/audio.js`, `audio.rs`, `renderer.rs`, `page.rs`, `protocol.rs`): CEF 156 has no
+         `CefDisplayHandler::OnAudioStateChange` yet (upstream PR #4335 open) and `CefAudioHandler` is Alloy-only and
+         mutes output. Track per-frame playback in `on_context_created` across `HTMLMediaElement` (`<audio>`/`<video>`
+         in light DOM, detached `new Audio()`, shadow DOM; excluding muted/zero-volume elements and audio-less videos
+         via `webkitAudioDecodedByteCount` / `MediaStream` audio tracks while supporting `MediaSourceHandle`
+         `srcObject`; 500 ms `waiting` debounce and `timeupdate` self-healing so looping/adaptive media does not drop)
+         and Web Audio (`AudioContext` nodes connected to `ctx.destination` tapped passively into `AnalyserNode` ->
+         zero-gain sink with 1.5 s silence holdoff). Browser process aggregates per tab and emits edge-triggered
+         `{"event":"audible","tab":N,"audible":true|false}`, clearing on iframe removal (`on_context_released`),
+         cross-document `load start`, crash, or tab close.
+      2. Shell (`shell/src/protocol.rs`, `buffers.rs`, `script.rs`, `script_search.rs`, `help.html`): handle
+         `Event::Audible` per buffer (cleared on cross-document `load start` and `crashed`) and expose `audible` on
+         `web.buffers.list()` and `web.buffers.search()`.
+      Docs: `DECISIONS.md`, `PROTOCOL.md`, `SCRIPTING.md`, `host-cef/README.md`, `shell/README.md`, `shell/src/help.html`.
+      Unit tests in `host-cef/src/audio.rs`, `host-cef/src/protocol.rs`, `shell/src/protocol.rs`,
+      `shell/src/tests/c_script_tests.rs`, `shell/src/tests/c_search_api_tests.rs`; live check in
+      `shell/test/c_audible_live.py` (`shell/test/pages/audible.html`).
+
 - [x] C-YANK-FALLBACK DONE #12 [S] (bypassed TODO.txt; user, 2026-12-09: "Looks like we can't copy/paste content from things like google docs right now"; "No opt-in for now")
       Canvas/custom-selection web apps (Google Docs, Sheets, Figma, ...) leave `window.getSelection()` empty and
       rely on Chromium's trusted `copy` event (`CefFrame::Copy`) to populate the clipboard (including rich MIME

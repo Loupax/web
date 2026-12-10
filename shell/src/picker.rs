@@ -543,16 +543,16 @@ impl Keys {
             // T167/T168: a script's "p" mapping, before every built-in key.
             return;
         }
-        // C-FIELDEDIT: a built-in Ctrl key switched off by `web.map("p", keys, null)` does nothing.
-        let off = key.ctrl
+        // C-FIELDEDIT: a built-in Ctrl/Alt key switched off by `web.map("p", keys, null)` does nothing.
+        let off = (key.ctrl || key.alt)
             && crate::keys::MapKey::from_input(key).is_some_and(|k| self.scripts.as_ref().is_some_and(|sc| sc.is_disabled('p', &[k])));
         if off {
             return;
         }
-        if key.ctrl && !key.alt && !key.logo && key.ch == Some('d') {
+        if key.ctrl && !key.alt && !key.logo && !key.shift && key.ch == Some('d') {
             // T158, T159, T162.
             self.pick_ctrl_d();
-        } else if key.ctrl && !key.alt && !key.logo && key.ch == Some('y') {
+        } else if key.ctrl && !key.alt && !key.logo && !key.shift && key.ch == Some('y') {
             // C-BARCOPY T237: the selected row's value to `+`; the picker stays.
             self.pick_yank();
         } else if s == K::Escape {
@@ -579,13 +579,13 @@ impl Keys {
                     self.run_pick_action(action);
                 }
             }
-        } else if (plain && (s == K::Down || s == K::KP_Down)) || (key.ctrl && key.ch == Some('n')) {
+        } else if (plain && (s == K::Down || s == K::KP_Down)) || (key.ctrl && !key.alt && !key.logo && !key.shift && key.ch == Some('n')) {
             // T60.
             self.pick_msg.clear();
             if let Some(p) = &mut self.picker {
                 p.move_by(1);
             }
-        } else if (plain && (s == K::Up || s == K::KP_Up)) || (key.ctrl && key.ch == Some('p')) {
+        } else if (plain && (s == K::Up || s == K::KP_Up)) || (key.ctrl && !key.alt && !key.logo && !key.shift && key.ch == Some('p')) {
             // T61.
             self.pick_msg.clear();
             if let Some(p) = &mut self.picker {

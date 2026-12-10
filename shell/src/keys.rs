@@ -208,41 +208,282 @@ pub fn resolve_sequence(pending: Option<char>, key: &KeyInput) -> (Option<Action
 
 // ---------- user mappings (C-SCRIPT-MAP, SCRIPTING.md "web.map") ----------
 
-/// One key of a `web.map` mapping: the character it types (Shift and the layout applied, as
-/// `KeyInput::ch`) and whether Ctrl is held. A letter under Ctrl is kept in lower case, so
-/// `<C-x>` is also Ctrl-Shift-x (vim cannot tell them apart either).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A named (non-character, plus Space) key that `web.map` can bind.
+/// Escape is intentionally omitted: Esc can never be mapped so `Esc Esc` stays inviolable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NamedKey {
+    Space,
+    CR,
+    Tab,
+    BS,
+    Del,
+    Insert,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    F(u8),
+}
+
+/// Which key a `MapKey` targets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MapTarget {
+    /// A printable, non-space character (stored lowercase for ASCII letters when `ctrl || alt`).
+    Char(char),
+    /// A named key (`<Space>`, `<CR>`, `<Tab>`, `<Insert>`, arrows, `<F1>`..`<F12>`, ...).
+    Named(NamedKey),
+}
+
+/// One key of a `web.map` mapping: its target key and modifier flags.
+///
+/// Normalization rules:
+/// - Space is always `MapTarget::Named(NamedKey::Space)` (never `MapTarget::Char(' ')`), so `" "`
+///   and `"<Space>"` match the same unshifted key while `<S-Space>`, `<C-Space>`, `<A-Space>` stay distinct.
+/// - For unmodified characters (`!ctrl && !alt`), Shift is encoded in the character (`'G'` vs `'g'`,
+///   `':'` vs `';'`), so `shift` is always `false`.
+/// - For ASCII letters under `ctrl || alt`, the letter is stored lowercase and `shift` distinguishes
+///   shifted chords: `<C-v>` (`shift: false`) is distinct from `<C-S-v>` (`shift: true`); `<C-V>` without
+///   `S-` normalizes to `<C-v>` (as in Vim/Neovim).
+/// - For non-ASCII-letter characters under `ctrl || alt` (e.g. `<C-^>`, `<C-6>`, `<C-lt>`), Shift is
+///   already encoded in the character and varies by keyboard layout, so `shift` is always `false`.
+/// - For named keys, `ctrl`, `alt`, and `shift` all apply independently (`<S-Insert>`, `<S-Tab>`, etc.).
+/// - Super/Logo and Escape are never representable (`MapKey::from_input` returns `None`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MapKey {
-    pub ch: char,
+    pub target: MapTarget,
     pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
 }
 
 impl MapKey {
-    fn new(ch: char, ctrl: bool) -> MapKey {
-        let ch = if ctrl { ch.to_ascii_lowercase() } else { ch };
-        MapKey { ch, ctrl }
+    /// An unmodified printable character (space becomes `NamedKey::Space`).
+    pub fn plain_char(ch: char) -> MapKey {
+        if ch == ' ' {
+            MapKey::named(NamedKey::Space, false, false, false)
+        } else {
+            MapKey {
+                target: MapTarget::Char(ch),
+                ctrl: false,
+                alt: false,
+                shift: false,
+            }
+        }
     }
 
-    /// The mapping key a press is, if any: one with a character and no Alt/Super. Escape, arrows,
-    /// Enter, ... are none, so they never match (and Esc can never be mapped).
+    /// A character key with the given modifiers, applying `MapKey`'s normalization invariants.
+    pub fn char_with(ch: char, ctrl: bool, alt: bool, shift: bool) -> MapKey {
+        if ch == ' ' {
+            return MapKey::named(NamedKey::Space, ctrl, alt, shift);
+        }
+        if ctrl || alt {
+            if ch.is_ascii_alphabetic() {
+                MapKey {
+                    target: MapTarget::Char(ch.to_ascii_lowercase()),
+                    ctrl,
+                    alt,
+                    shift,
+                }
+            } else {
+                MapKey {
+                    target: MapTarget::Char(ch),
+                    ctrl,
+                    alt,
+                    shift: false,
+                }
+            }
+        } else {
+            let ch = if shift && ch.is_ascii_alphabetic() {
+                ch.to_ascii_uppercase()
+            } else {
+                ch
+            };
+            MapKey {
+                target: MapTarget::Char(ch),
+                ctrl: false,
+                alt: false,
+                shift: false,
+            }
+        }
+    }
+
+    /// A named key with the given modifiers.
+    pub fn named(key: NamedKey, ctrl: bool, alt: bool, shift: bool) -> MapKey {
+        MapKey {
+            target: MapTarget::Named(key),
+            ctrl,
+            alt,
+            shift,
+        }
+    }
+
+    /// The mapping key a press is, if any. Modifier-only keys, Super/Logo chords, Escape (with or
+    /// without modifiers), and unknown non-character keys return `None` so Esc can never be mapped.
     pub fn from_input(key: &KeyInput) -> Option<MapKey> {
-        if key.alt || key.logo {
+        if is_modifier_sym(key.sym) || key.logo || key.sym == Keysym::Escape {
             return None;
         }
-        key.ch.map(|c| MapKey::new(c, key.ctrl))
+        if let Some(named) = named_from_sym(key.sym) {
+            let shift = key.shift || key.sym == Keysym::ISO_Left_Tab;
+            return Some(MapKey::named(named, key.ctrl, key.alt, shift));
+        }
+        let c = key.ch?;
+        let shift = if (key.ctrl || key.alt) && c.is_ascii_alphabetic() {
+            key.shift || c.is_ascii_uppercase()
+        } else {
+            false
+        };
+        Some(MapKey::char_with(c, key.ctrl, key.alt, shift))
+    }
+
+    /// The key as `web.map` writes it in canonical form (modifier order `C-`, `A-`, `S-`; `M-`
+    /// canonicalized to `A-`; `<lt>`, `<Space>`, `<S-Insert>`, `<C-S-v>`, else the character):
+    /// used for the bar's pending keys and `web.settings.leader`.
+    pub fn notation(&self) -> String {
+        let mut mods = String::new();
+        if self.ctrl {
+            mods.push_str("C-");
+        }
+        if self.alt {
+            mods.push_str("A-");
+        }
+        if self.shift {
+            mods.push_str("S-");
+        }
+        match self.target {
+            MapTarget::Named(named) => {
+                let fbuf;
+                let name = match named {
+                    NamedKey::Space => "Space",
+                    NamedKey::CR => "CR",
+                    NamedKey::Tab => "Tab",
+                    NamedKey::BS => "BS",
+                    NamedKey::Del => "Del",
+                    NamedKey::Insert => "Insert",
+                    NamedKey::Up => "Up",
+                    NamedKey::Down => "Down",
+                    NamedKey::Left => "Left",
+                    NamedKey::Right => "Right",
+                    NamedKey::Home => "Home",
+                    NamedKey::End => "End",
+                    NamedKey::PageUp => "PageUp",
+                    NamedKey::PageDown => "PageDown",
+                    NamedKey::F(n) => {
+                        fbuf = format!("F{n}");
+                        fbuf.as_str()
+                    }
+                };
+                format!("<{mods}{name}>")
+            }
+            MapTarget::Char(c) => {
+                if mods.is_empty() {
+                    if c == '<' {
+                        "<lt>".to_string()
+                    } else {
+                        c.to_string()
+                    }
+                } else if c == '<' {
+                    format!("<{mods}lt>")
+                } else {
+                    format!("<{mods}{c}>")
+                }
+            }
+        }
     }
 }
 
-impl MapKey {
-    /// The key as `web.map` writes it (`<C-x>`, `<lt>`, else the character): the bar's pending keys.
-    pub fn notation(&self) -> String {
-        match (self.ctrl, self.ch) {
-            (true, c) => format!("<C-{c}>"),
-            (false, '<') => "<lt>".to_string(),
-            (false, ' ') => "<Space>".to_string(),
-            (false, c) => c.to_string(),
+/// Normalizes an XKB keysym (including keypad variants and `ISO_Left_Tab`) to a `NamedKey`.
+fn named_from_sym(s: Keysym) -> Option<NamedKey> {
+    use Keysym as K;
+    match s {
+        K::space | K::KP_Space => Some(NamedKey::Space),
+        K::Return | K::KP_Enter => Some(NamedKey::CR),
+        K::Tab | K::ISO_Left_Tab | K::KP_Tab => Some(NamedKey::Tab),
+        K::BackSpace => Some(NamedKey::BS),
+        K::Delete | K::KP_Delete => Some(NamedKey::Del),
+        K::Insert | K::KP_Insert => Some(NamedKey::Insert),
+        K::Up | K::KP_Up => Some(NamedKey::Up),
+        K::Down | K::KP_Down => Some(NamedKey::Down),
+        K::Left | K::KP_Left => Some(NamedKey::Left),
+        K::Right | K::KP_Right => Some(NamedKey::Right),
+        K::Home | K::KP_Home => Some(NamedKey::Home),
+        K::End | K::KP_End => Some(NamedKey::End),
+        K::Page_Up | K::KP_Page_Up => Some(NamedKey::PageUp),
+        K::Page_Down | K::KP_Page_Down => Some(NamedKey::PageDown),
+        K::F1 => Some(NamedKey::F(1)),
+        K::F2 => Some(NamedKey::F(2)),
+        K::F3 => Some(NamedKey::F(3)),
+        K::F4 => Some(NamedKey::F(4)),
+        K::F5 => Some(NamedKey::F(5)),
+        K::F6 => Some(NamedKey::F(6)),
+        K::F7 => Some(NamedKey::F(7)),
+        K::F8 => Some(NamedKey::F(8)),
+        K::F9 => Some(NamedKey::F(9)),
+        K::F10 => Some(NamedKey::F(10)),
+        K::F11 => Some(NamedKey::F(11)),
+        K::F12 => Some(NamedKey::F(12)),
+        _ => None,
+    }
+}
+
+/// Parses a case-insensitive named key inside `<...>` (after modifier prefixes have been stripped).
+fn parse_named_key(s: &str) -> Option<NamedKey> {
+    if s.eq_ignore_ascii_case("space") {
+        return Some(NamedKey::Space);
+    }
+    if s.eq_ignore_ascii_case("cr") || s.eq_ignore_ascii_case("enter") || s.eq_ignore_ascii_case("return") {
+        return Some(NamedKey::CR);
+    }
+    if s.eq_ignore_ascii_case("tab") {
+        return Some(NamedKey::Tab);
+    }
+    if s.eq_ignore_ascii_case("bs") || s.eq_ignore_ascii_case("backspace") {
+        return Some(NamedKey::BS);
+    }
+    if s.eq_ignore_ascii_case("del") || s.eq_ignore_ascii_case("delete") {
+        return Some(NamedKey::Del);
+    }
+    if s.eq_ignore_ascii_case("insert") || s.eq_ignore_ascii_case("ins") {
+        return Some(NamedKey::Insert);
+    }
+    if s.eq_ignore_ascii_case("up") {
+        return Some(NamedKey::Up);
+    }
+    if s.eq_ignore_ascii_case("down") {
+        return Some(NamedKey::Down);
+    }
+    if s.eq_ignore_ascii_case("left") {
+        return Some(NamedKey::Left);
+    }
+    if s.eq_ignore_ascii_case("right") {
+        return Some(NamedKey::Right);
+    }
+    if s.eq_ignore_ascii_case("home") {
+        return Some(NamedKey::Home);
+    }
+    if s.eq_ignore_ascii_case("end") {
+        return Some(NamedKey::End);
+    }
+    if s.eq_ignore_ascii_case("pageup") || s.eq_ignore_ascii_case("page_up") {
+        return Some(NamedKey::PageUp);
+    }
+    if s.eq_ignore_ascii_case("pagedown") || s.eq_ignore_ascii_case("page_down") {
+        return Some(NamedKey::PageDown);
+    }
+    if let Some(rest) = s.strip_prefix('F').or_else(|| s.strip_prefix('f')) {
+        if !rest.is_empty() && !rest.starts_with('0') && rest.bytes().all(|b| b.is_ascii_digit()) {
+            if let Ok(n) = rest.parse::<u8>() {
+                if (1..=12).contains(&n) {
+                    return Some(NamedKey::F(n));
+                }
+            }
         }
     }
+    None
 }
 
 /// A modifier key's own press (Shift_L, Control_R, ISO_Level3_Shift, ...): it never takes part in
@@ -252,21 +493,23 @@ pub fn is_modifier_sym(sym: Keysym) -> bool {
     (0xffe1..=0xffee).contains(&raw) || (0xfe01..=0xfe13).contains(&raw)
 }
 
-/// `web.map`'s `keys` (vim's notation): a character stands for itself, `<C-x>` is Ctrl with `x`,
-/// `<lt>` is `<`, `<Space>` a space, `<Leader>` the leader key (names are case-insensitive). Anything else in `<...>`, a `<` with no `>`, or no
-/// key at all is an error.
+/// `web.map`'s `keys` (vim's notation): a character stands for itself; `<...>` accepts modifier
+/// prefixes `C-`, `A-`/`M-`, `S-` (case-insensitive, any order, no duplicates) on letters,
+/// punctuation (without `S-`), and named keys (`<Space>`, `<CR>`/`<Enter>`/`<Return>`, `<Tab>`,
+/// `<BS>`, `<Del>`, `<Insert>`, `<Up>`/`<Down>`/`<Left>`/`<Right>`, `<Home>`/`<End>`,
+/// `<PageUp>`/`<PageDown>`, `<F1>`..`<F12>`), plus `<lt>` and `<Leader>`. `<Esc>` is always refused.
 #[cfg(test)]
 pub fn parse_map_keys(keys: &str) -> Result<Vec<MapKey>, String> {
-    parse_map_keys_with(keys, Some(MapKey::new(DEFAULT_LEADER, false)))
+    parse_map_keys_with(keys, Some(MapKey::plain_char(DEFAULT_LEADER)))
 }
 
 /// C-LEADER: the default of `web.settings.leader` (Neovim's `mapleader`).
 pub const DEFAULT_LEADER: char = '\\';
 
 /// `parse_map_keys` with `<Leader>` (case-insensitive) expanding to `leader`; None refuses it (the value
-/// of `web.settings.leader` itself). `<Space>` is a space.
+/// of `web.settings.leader` itself). `<Space>` and `" "` both map to unshifted `NamedKey::Space`.
 pub fn parse_map_keys_with(keys: &str, leader: Option<MapKey>) -> Result<Vec<MapKey>, String> {
-    const KNOWN: &str = "characters, <C-x>, <lt>, <Space>, <Leader>";
+    const KNOWN: &str = "characters, <C-...>, <A-...>/<M-...>, <S-...>, <lt>, <Space>, <Leader>, <CR>, <Tab>, <BS>, <Del>, <Insert>, <Up>/<Down>/<Left>/<Right>, <Home>/<End>, <PageUp>/<PageDown>, <F1>..<F12>";
     let mut out = Vec::new();
     let mut rest = keys;
     while let Some(c) = rest.chars().next() {
@@ -275,23 +518,88 @@ pub fn parse_map_keys_with(keys: &str, leader: Option<MapKey>) -> Result<Vec<Map
                 return Err(format!("web.map: a lone '<' in {keys:?} (write <lt> for '<')"));
             };
             let name = &rest[1..end];
-            let mut chars = name.chars();
-            match (chars.next(), chars.next(), chars.next(), chars.next()) {
-                _ if name.eq_ignore_ascii_case("lt") => out.push(MapKey::new('<', false)),
-                _ if name.eq_ignore_ascii_case("space") => out.push(MapKey::new(' ', false)),
-                _ if name.eq_ignore_ascii_case("leader") => match leader {
+            if name.contains('<') {
+                return Err(format!("web.map: a lone '<' in {keys:?} (write <lt> for '<')"));
+            }
+            let mut ctrl = false;
+            let mut alt = false;
+            let mut shift = false;
+            let mut body = name;
+            loop {
+                let mut chars = body.chars();
+                let (Some(m), Some('-')) = (chars.next(), chars.next()) else {
+                    break;
+                };
+                let after = chars.as_str();
+                match m.to_ascii_lowercase() {
+                    'c' => {
+                        if ctrl {
+                            return Err(format!("web.map: duplicate modifier in <{name}> ({keys:?})"));
+                        }
+                        ctrl = true;
+                        body = after;
+                    }
+                    'a' | 'm' => {
+                        if alt {
+                            return Err(format!("web.map: duplicate modifier in <{name}> ({keys:?})"));
+                        }
+                        alt = true;
+                        body = after;
+                    }
+                    's' => {
+                        if shift {
+                            return Err(format!("web.map: duplicate modifier in <{name}> ({keys:?})"));
+                        }
+                        shift = true;
+                        body = after;
+                    }
+                    _ => break,
+                }
+            }
+            if body.eq_ignore_ascii_case("esc") || body.eq_ignore_ascii_case("escape") {
+                return Err(format!("web.map: <{name}> cannot be mapped (Esc is reserved) in {keys:?}"));
+            } else if body.eq_ignore_ascii_case("leader") {
+                if ctrl || alt || shift {
+                    return Err(format!(
+                        "web.map: modifiers cannot be combined with <Leader> in <{name}> ({keys:?})"
+                    ));
+                }
+                match leader {
                     Some(l) => out.push(l),
                     None => return Err(format!("web.map: <Leader> in {keys:?} is not allowed here")),
-                },
-                (Some('c' | 'C'), Some('-'), Some(x), None) if !x.is_control() => out.push(MapKey::new(x, true)),
-                _ => return Err(format!("web.map: unknown key <{name}> in {keys:?} (known: {KNOWN})")),
+                }
+            } else if body.eq_ignore_ascii_case("lt") {
+                if shift {
+                    return Err(format!("web.map: S- in <{name}> is only for letters and named keys ({keys:?})"));
+                }
+                out.push(MapKey::char_with('<', ctrl, alt, false));
+            } else if let Some(named) = parse_named_key(body) {
+                out.push(MapKey::named(named, ctrl, alt, shift));
+            } else {
+                let mut chars = body.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(x), None) if !x.is_control() && (ctrl || alt || shift) => {
+                        if x == ' ' {
+                            out.push(MapKey::named(NamedKey::Space, ctrl, alt, shift));
+                        } else if shift && !x.is_ascii_alphabetic() {
+                            return Err(format!(
+                                "web.map: S- in <{name}> is only for letters and named keys; write the shifted character directly (e.g. <C-^>) in {keys:?}"
+                            ));
+                        } else {
+                            out.push(MapKey::char_with(x, ctrl, alt, shift));
+                        }
+                    }
+                    _ => {
+                        return Err(format!("web.map: unknown key <{name}> in {keys:?} (known: {KNOWN})"));
+                    }
+                }
             }
             rest = &rest[end + 1..];
         } else {
             if c.is_control() {
                 return Err(format!("web.map: a control character in {keys:?} (known: {KNOWN})"));
             }
-            out.push(MapKey::new(c, false));
+            out.push(MapKey::plain_char(c));
             rest = &rest[c.len_utf8()..];
         }
     }
@@ -1642,7 +1950,7 @@ impl Keys {
             return false;
         };
         match first {
-            Some(f) => s.is_disabled('n', &[MapKey { ch: f, ctrl: false }, k]),
+            Some(f) => s.is_disabled('n', &[MapKey::plain_char(f), k]),
             None => s.is_disabled('n', &[k]),
         }
     }

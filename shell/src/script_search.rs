@@ -492,6 +492,7 @@ pub fn batch_object<'js>(ctx: &Ctx<'js>, items: Vec<Item>, last: bool) -> rquick
                 o.set("alternate", b.alternate)?;
                 o.set("loading", b.loading)?;
                 o.set("crashed", b.crashed)?;
+                o.set("audible", b.audible)?;
                 o.set("unread", b.unread as u32)?;
             }
             Item::Bookmark { score, url, title } => {

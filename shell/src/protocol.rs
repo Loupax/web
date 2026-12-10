@@ -62,6 +62,11 @@ pub enum Event {
         tab: u64,
         focused: bool,
     },
+    /// C-AUDIBLE: whether page `tab` is currently playing audible sound.
+    Audible {
+        tab: u64,
+        audible: bool,
+    },
     FindResult {
         tab: u64,
         /// The `find` request this answers (0: a host that does not echo ids).
@@ -222,6 +227,7 @@ impl Event {
             | Event::Load { tab, .. }
             | Event::LoadError { tab, .. }
             | Event::EditableFocused { tab, .. }
+            | Event::Audible { tab, .. }
             | Event::FindResult { tab, .. }
             | Event::Crashed { tab, .. }
             | Event::PopupBlocked { tab, .. }
@@ -700,6 +706,10 @@ mod tests {
             (
                 r#"{"event":"editable-focused","tab":1,"focused":true}"#,
                 Event::EditableFocused { tab: 1, focused: true },
+            ),
+            (
+                r#"{"event":"audible","tab":1,"audible":true}"#,
+                Event::Audible { tab: 1, audible: true },
             ),
             (
                 r#"{"event":"find-result","tab":1,"id":7,"index":2,"count":5}"#,

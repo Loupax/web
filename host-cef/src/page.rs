@@ -584,6 +584,7 @@ wrap_client! {
                 || crate::field_edit::result_message(page_of(&browser), msg)
                 || crate::bufsearch::result_message(page_of(&browser), msg)
                 || crate::ctxmenu::result_message(page_of(&browser), browser.as_deref(), msg)
+                || crate::audio::handle_message(page_of(&browser), msg)
                 || crate::find::result_message(page_of(&browser), browser.as_deref(), msg)
             {
                 return 1;
@@ -974,6 +975,7 @@ wrap_life_span_handler! {
             crate::ctxmenu::clear_tab(id, "closed");
             crate::field_edit::forget_tab(id);
             crate::bufsearch::forget_tab(id);
+            crate::audio::forget_tab(id);
             crate::find::forget(id);
             emit(Event::TabClosed { tab: id });
             // The last page gone ends the host only on `quit` (or standalone, when its window was
@@ -1061,10 +1063,11 @@ wrap_load_handler! {
                 p.editable
             });
             load_event(id, LoadPhase::Start, 0, kind, None);
-            // The new document starts with nothing focused.
+            // The new document starts with nothing focused and nothing playing.
             if was_editable == Some(true) {
                 set_editable(id, false, None);
             }
+            crate::audio::clear_tab(id);
         }
 
         fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, http_status_code: i32) {
@@ -1200,6 +1203,7 @@ wrap_request_handler! {
             });
             crate::bufsearch::set_crashed(id, true);
             crate::ctxmenu::clear_tab(id, "crashed");
+            crate::audio::clear_tab(id);
             crate::find::forget(id);
             emit(Event::Crashed { tab: id, reason });
         }

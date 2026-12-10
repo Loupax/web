@@ -157,8 +157,11 @@ host-cef it is in CI (it needs only libxkbcommon to link).
   `<`/`:bp`, `<C-^>`) or WM focus switch do not stay stuck on the page. When a new listed buffer
   starts while the shell window is unfocused, the shell calls `winit`'s `request_user_attention`
   (`State::request_attention` / `clear_attention`: X11 `XUrgencyHint`, Wayland `xdg_activation_v1`),
-  cleared on regaining focus. Tests `src/tests/c4_tests.rs`, `state::tests`, `c_focuskeys_tests`,
-  live check `test/c4_live.py`.
+  cleared on regaining focus. The host's `audible` event (C-AUDIBLE, PROTOCOL.md) updates each
+  buffer's `audible` flag (cleared on cross-document `load start` and `crashed`), exposed on
+  `web.buffers.list()` and `web.buffers.search()` (SCRIPTING.md). Tests `src/tests/c4_tests.rs`,
+  `src/tests/c_script_tests.rs`, `state::tests`, `c_focuskeys_tests`, live checks `test/c4_live.py`
+  and `test/c_audible_live.py`.
 - **HiDPI and fractional scale** (C6b): the inner output takes the shell window's scale factor
   (winit's, from the desktop; its `Resized` events carry changes, e.g. the window moved to
   another monitor). The output's mode is the window's framebuffer in pixels and its scale the

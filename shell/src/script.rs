@@ -1060,10 +1060,7 @@ fn web_map<'js>(
             &format!("web.map: unknown mode {mode:?} (known: \"n\", \"i\", \"p\")"),
         ));
     }
-    let leader = reg.borrow().leader.unwrap_or(MapKey {
-        ch: DEFAULT_LEADER,
-        ctrl: false,
-    });
+    let leader = reg.borrow().leader.unwrap_or(MapKey::plain_char(DEFAULT_LEADER));
     let parsed = parse_map_keys_with(&keys, Some(leader)).map_err(|m| Exception::throw_type(ctx, &m))?;
     // C-FIELDEDIT: an unmapping has no wait to set.
     if rhs.is_null() && opts.as_ref().is_some_and(|o| !o.is_undefined()) {
@@ -1075,7 +1072,7 @@ fn web_map<'js>(
         if low.contains("<leader>") || low.contains("<space>") {
             return Err(Exception::throw_type(
                 ctx,
-                "web.map: a \"p\" mapping is one <C-x> key (<Space> and <Leader> are for \"n\" and \"i\")",
+                "web.map: a \"p\" mapping is one Ctrl/Alt key (<Space> and <Leader> are for \"n\" and \"i\")",
             ));
         }
         if timeout.is_some() {
@@ -1084,10 +1081,10 @@ fn web_map<'js>(
                 "web.map: a \"p\" mapping has no timeout (it is one key)",
             ));
         }
-        if parsed.len() != 1 || !parsed[0].ctrl {
+        if parsed.len() != 1 || !(parsed[0].ctrl || parsed[0].alt) {
             return Err(Exception::throw_type(
                 ctx,
-                "web.map: a \"p\" mapping is one <C-x> key (letters type the filter)",
+                "web.map: a \"p\" mapping is one Ctrl/Alt key (letters type the filter)",
             ));
         }
         // C-FIELDEDIT: strictly `null` unmaps (`undefined`, `false`, ... are refused).
@@ -1277,6 +1274,7 @@ fn install_web<'js>(
                     o.set("alternate", b.alternate)?;
                     o.set("loading", b.loading)?;
                     o.set("crashed", b.crashed)?;
+                    o.set("audible", b.audible)?;
                     o.set("unread", b.unread as u32)?;
                     freeze.call::<_, Value>((o.clone(),))?;
                     arr.set(i, o)?;

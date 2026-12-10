@@ -673,9 +673,10 @@ fn t167_the_same_key_replaces_in_place_and_other_keys_still_type() {
 
 #[test]
 fn t167_bad_p_mappings_are_refused() {
-    let one_key = r#"a "p" mapping is one <C-x> key (letters type the filter)"#;
+    let one_key = r#"a "p" mapping is one Ctrl/Alt key (letters type the filter)"#;
     let cases = [
         (r#"web.map("p", "x", () => {})"#, one_key),
+        (r#"web.map("p", "<S-Insert>", () => {})"#, one_key),
         (r#"web.map("p", "<C-a><C-b>", () => {})"#, one_key),
         (
             r#"web.map("p", "<C-d>", ":bd<CR>")"#,
@@ -692,7 +693,7 @@ fn t167_bad_p_mappings_are_refused() {
             assert!(
                 k.scripts
                     .as_ref()
-                    .is_none_or(|s| s.pick_map(&MapKey { ch: c, ctrl: true }).is_none()),
+                    .is_none_or(|s| s.pick_map(&MapKey::char_with(c, true, false, false)).is_none()),
                 "{src}"
             );
         }
@@ -754,4 +755,40 @@ fn c_histreal_ctrl_d_y_on_every_row_deletes_something() {
     }
     assert_eq!(d.read("history"), "");
     assert_eq!(k.vim_mode, VimMode::Normal);
+}
+
+#[test]
+fn t167_picker_supports_ctrl_shift_and_alt_and_separates_ctrl_shift_d() {
+    let d = Dir::new("t167-mods");
+    d.file("history", HISTORY);
+    let mut k = keys_in(&d);
+    with_script(
+        &mut k,
+        r#"
+        web.map("p", "<C-S-x>", row => web.cmd("echo csx " + row.label));
+        web.map("p", "<M-x>", row => web.cmd("echo ax " + row.label));
+        web.map("p", "<C-Space>", row => web.cmd("echo csp " + row.label));
+        "#,
+    );
+    run(&mut k, "historySearch");
+
+    // Ctrl-Shift-d must NOT trigger built-in Ctrl-d delete confirmation.
+    press(&mut k, KeyInput::ch('D').ctrl());
+    assert!(k.picker.as_ref().unwrap().confirm.is_none());
+    press(&mut k, KeyInput::ch('d').ctrl().shift());
+    assert!(k.picker.as_ref().unwrap().confirm.is_none());
+
+    // <C-S-x> fires on Ctrl-Shift-x, not unshifted Ctrl-x.
+    press(&mut k, KeyInput::ch('x').ctrl());
+    assert_eq!(pick_bar(&k).0, "");
+    press(&mut k, KeyInput::ch('X').ctrl());
+    assert_eq!(pick_bar(&k).0, "csx Site B");
+
+    // <M-x> fires on Alt-x.
+    press(&mut k, KeyInput::ch('x').alt());
+    assert_eq!(pick_bar(&k).0, "ax Site B");
+
+    // <C-Space> fires on Ctrl-Space.
+    press(&mut k, KeyInput::sym(Keysym::space).ctrl());
+    assert_eq!(pick_bar(&k).0, "csp Site B");
 }
