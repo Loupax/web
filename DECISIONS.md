@@ -12,6 +12,33 @@ let's remove it" — remove buffer delete confirmation completely, including `we
 - **Scripting API**: `web.buffers.deleteConfirmation` is removed (`web.history.deleteConfirmation` and
   `web.bookmarks.deleteConfirmation` stay, still defaulting to `true`).
 
+## 2026-12-10 Field-entered INPUT returns to NORMAL on blur; re-clicking a focused field enters INPUT (C-INPUT-BLUR)
+
+User (2026-12-10): clicking an input switched to INPUT and staying stuck there after clicking away
+or submitting felt clunky. Amends "No auto-return on blur" (2026-11-23/24):
+
+- **Field-entered vs explicit `INPUT`** (both show `INPUT` in the status bar):
+  - **Field-entered (`InputState::Field`)**: entered by clicking an editable (including re-clicking
+    one that is already focused after `Esc Esc`), `gi`, `Enter` in `NORMAL` focusing an editable, or
+    `i` when the current buffer has a parked autofocus field or an already-focused editable.
+  - **Explicit sticky (`InputState::Sticky`)**: entered by `i` when no field is parked or focused.
+    Stays sticky across blurs, clicks, and navigations until `Esc Esc`.
+- **Auto-return on blur / navigation**:
+  - From `InputState::Field`, `editable-focused false` after a mouse click in `INPUT` returns to
+    `NORMAL` immediately; without a click or `Tab`, it debounces for `BLUR_RETURN_MS` (50 ms,
+    `InputState::BlurWait`) so SPA unmount/remount flickers stay in `INPUT` while form submits and
+    modal closes return to `NORMAL`.
+  - A cross-document `load start` returns `Field`, `BlurWait`, and `FormTab` to `NORMAL` immediately
+    (leaving `Sticky` untouched).
+- **`Tab` / `Shift-Tab` across forms (`InputState::FormTab`)**:
+  - Moving focus off an editable within `TAB_FOCUS_MS` (250 ms) of plain `Tab` / `Shift-Tab` stays in
+    `INPUT` so tabbing over checkboxes, radios, `<select>`, buttons, or cross-origin iframes works.
+  - A later `editable-focused true` returns to `Field`; a mouse press on the page returns `FormTab`
+    to `NORMAL` (and T29 re-enters `Field` or `Popup` if the click landed on an editable or select).
+- **`Esc Esc` stays non-blurring**: returns to `NORMAL` while leaving the field focused; `host-cef`'s
+  `field.js` reports trusted left-clicks on an already-focused editable (`mousedown` capture ->
+  `editable-focused true`) so re-clicking that field enters `INPUT` again.
+
 ## 2026-12-10 Live search preview while typing `/` and `:regex` (C-INCSEARCH)
 
 User (2026-12-10): preview matches live while typing `/` and `:regex`, scrolling while typing,

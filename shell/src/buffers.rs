@@ -53,6 +53,9 @@ pub struct Buffer {
     /// C-AUTOFOCUS: the page focused a field itself and the shell had it blurred: `i` focuses it again.
     /// Ends at a cross-document load and at any later editable focus.
     pub parked: bool,
+    /// C-INPUT-BLUR: an editable element currently has focus in this buffer (updated from the host's
+    /// `editable-focused` events and cleared on cross-document load or crash).
+    pub editable: bool,
     /// C-AUTOFOCUS: the last `blur-field` sent (the refocus guard: at most one per `CLICK_FOCUS_MS`).
     pub blurred_at: Option<std::time::Instant>,
     /// C-PICK-MIGRATE: not listed (Neovim's `nobuflisted`; `:help`'s page): not in `:ls`,
@@ -362,6 +365,7 @@ impl Keys {
                     b.blocked.clear();
                     // C-AUTOFOCUS: and its parked field.
                     b.parked = false;
+                    b.editable = false;
                     b.blurred_at = None;
                     if !current {
                         b.title.clear();
@@ -383,6 +387,8 @@ impl Keys {
                 b.crashed = true;
                 b.loading = false;
                 b.audible = false;
+                b.parked = false;
+                b.editable = false;
                 if !current {
                     let n = b.num;
                     self.message = format!("web: the page of buffer {n} crashed (the other buffers are fine)");

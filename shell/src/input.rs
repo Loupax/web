@@ -197,7 +197,13 @@ impl State {
                 }
                 if state == ButtonState::Pressed && self.surface_under(pointer.current_location()).is_some() {
                     // T29: a focus change reported soon after this is the user's click.
-                    self.last_click = Some(Instant::now());
+                    let now = Instant::now();
+                    self.last_click = Some(now);
+                    // C-INPUT-BLUR: clicking the page records an INPUT click (for instant blur return)
+                    // and exits FormTab back to NORMAL (T29 re-enters if the click targets a field/select).
+                    if self.keys.page_clicked(now) {
+                        self.redraw();
+                    }
                     // C6: a middle click pastes the primary selection: offer the desktop's (X11).
                     if event.button_code() == BTN_MIDDLE {
                         self.sync_from_desktop(crate::clipboard::Which::Primary);

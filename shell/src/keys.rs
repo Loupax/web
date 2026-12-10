@@ -14,8 +14,8 @@ use smithay::input::keyboard::{Keysym, ModifiersState};
 
 use crate::completion::{compute_ghost, CompleteCache, ExtResult, ExtSink, Ghost};
 use crate::config::{
-    ScrollInput, BINDINGS, CLICK_FOCUS_MS, KEY_REPEAT_DELAY_MS, KEY_REPEAT_RATE, KEY_SEQUENCES, MAP_TIMEOUT_MS, SCROLL_INPUTS, START_MODE,
-    YANK_FALLBACK_TIMEOUT_MS,
+    ScrollInput, BINDINGS, BLUR_RETURN_MS, CLICK_FOCUS_MS, KEY_REPEAT_DELAY_MS, KEY_REPEAT_RATE, KEY_SEQUENCES, MAP_TIMEOUT_MS,
+    SCROLL_INPUTS, START_MODE, TAB_FOCUS_MS, YANK_FALLBACK_TIMEOUT_MS,
 };
 use crate::protocol::{Command, FieldWhich, FindDir};
 
@@ -946,6 +946,40 @@ pub enum FocusOutcome {
     Ignored,
 }
 
+/// C-INPUT-BLUR: internal sub-state while `key_mode == KeyMode::Input` (the status bar shows
+/// `INPUT` for all of them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputState {
+    /// Explicit `i` (no parked/focused editable): sticky passthrough until Esc Esc.
+    Sticky,
+    /// Entered via user-caused editable focus (click, Enter, `gi`, or `i` on a parked/focused field).
+    Field,
+    /// Transient debounce (`BLUR_RETURN_MS`) after a non-click, non-Tab `editable-focused false`
+    /// in `Field`: returns to NORMAL at `deadline` unless `editable-focused true` arrives first.
+    BlurWait(Instant),
+    /// Tab / Shift-Tab moved focus from an editable to a non-editable control (checkbox, select,
+    /// button) or across a cross-origin iframe. Stays in INPUT until an editable focuses (`Field`),
+    /// the user clicks the page (`NORMAL`, where T29 re-enters if editable/popup), navigates, or Esc Esc.
+    FormTab,
+    /// Entered via a click opening an xdg_popup (`popup_return` holds the mode to restore, T57).
+    Popup,
+}
+
+/// C-INPUT-BLUR: what an `editable-focused false` did (`Keys::editable_blurred`; the compositor logs it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlurOutcome {
+    /// Field-entered INPUT returned to NORMAL immediately (after click).
+    Normal,
+    /// Entered `InputState::BlurWait` (`BLUR_RETURN_MS` debounce).
+    BlurWait,
+    /// Stayed in INPUT (`InputState::FormTab`) after Tab / Shift-Tab.
+    FormTab,
+    /// Mode unchanged (already NORMAL, sticky INPUT, popup INPUT, or background buffer).
+    Unchanged,
+    /// No buffer has that page.
+    Ignored,
+}
+
 /// The status bar's answer to a `gi` that found no text field.
 pub const GI_NO_FIELD: &str = "gi: no text field on this page";
 
@@ -1195,10 +1229,15 @@ impl SearchState {
     }
 }
 
+/// Whether an event at `at` was within `ms` milliseconds of `now`.
+fn recent(at: Option<Instant>, now: Instant, ms: u64) -> bool {
+    at.is_some_and(|t| now.saturating_duration_since(t) <= Duration::from_millis(ms))
+}
+
 /// Whether a mouse press at `click` was recent enough at `now` for a focus change to count
 /// as the user's click: a popup after it is the click's (T29, T57), later ones are the page's own.
 pub fn click_recent(click: Option<Instant>, now: Instant) -> bool {
-    click.is_some_and(|t| now.saturating_duration_since(t) <= Duration::from_millis(CLICK_FOCUS_MS))
+    recent(click, now, CLICK_FOCUS_MS)
 }
 
 /// `:go`'s argument as a URL (scratchy QCOMP6, decided with the user): a word without a
@@ -1322,6 +1361,12 @@ pub struct Keys {
     /// T57: the mode the user's click left behind when its popup switched to INPUT; restored when the
     /// popup session ends, unless the click focused a field (`user_focused_control`). Per buffer (C4).
     pub(crate) popup_return: Option<KeyMode>,
+    /// C-INPUT-BLUR: sub-state of INPUT (only meaningful while `key_mode == KeyMode::Input`).
+    pub(crate) input_state: InputState,
+    /// C-INPUT-BLUR: when plain Tab or Shift-Tab was last pressed in INPUT.
+    tab_at: Option<Instant>,
+    /// C-INPUT-BLUR: when the user last clicked the page while in `InputState::Field`/`BlurWait`.
+    input_click_at: Option<Instant>,
     /// The desktop's clipboard (register `+`, paste; C6). None: there is none.
     pub clipboard: Option<Box<dyn crate::clipboard::SystemClipboard>>,
     /// `:set caret` (C-CARETCMD): Chromium's caret browsing, as last asked of the host. Off at
@@ -1404,6 +1449,9 @@ impl Keys {
             repeated: false,
             open_popups: 0,
             popup_return: None,
+            input_state: InputState::Sticky,
+            tab_at: None,
+            input_click_at: None,
             caret: false,
             host_focus_existing: false,
             picker: None,
@@ -1596,7 +1644,31 @@ impl Keys {
         self.down.is_empty()
     }
 
+    /// C-INPUT-BLUR: if `InputState::BlurWait` has reached its deadline, return to NORMAL now.
+    fn flush_blur_if_due(&mut self, now: Instant) {
+        if self.key_mode == KeyMode::Input {
+            if let InputState::BlurWait(deadline) = self.input_state {
+                if now >= deadline {
+                    self.set_key_mode(KeyMode::Normal);
+                }
+            }
+        }
+    }
+
+    /// C-INPUT-BLUR: records a plain Tab / Shift-Tab in INPUT (so a focus move onto a non-editable
+    /// form control stays in INPUT as `FormTab`), and clears `input_click_at` on any non-modifier key.
+    fn note_input_key(&mut self, key: &KeyInput, now: Instant) {
+        let is_tab = (key.sym == Keysym::Tab || key.sym == Keysym::ISO_Left_Tab) && !key.ctrl && !key.alt && !key.logo;
+        if is_tab {
+            self.tab_at = Some(now);
+            self.input_click_at = None;
+        } else if !is_modifier_sym(key.sym) {
+            self.input_click_at = None;
+        }
+    }
+
     fn press(&mut self, code: u32, key: &KeyInput, repeat: bool, now: Instant) -> bool {
+        self.flush_blur_if_due(now);
         // C-FLOATWIN (T200): a focused floating window takes every key; the page gets none. A line or the
         // picker opened from it takes the keys until it closes.
         if self.vim_mode == VimMode::Normal && self.float_focused() {
@@ -1647,6 +1719,7 @@ impl Keys {
             // T4: the held Esc first, then this key, in that order. Effects run after smithay has
             // forwarded what this returns true for, so this key goes as an effect too, and its release
             // is sent through `held`.
+            self.note_input_key(key, now);
             self.send_held_esc();
             let k = code.saturating_sub(8);
             self.effects.push(Effect::KeyDown(k));
@@ -1669,6 +1742,9 @@ impl Keys {
                 released: false,
             };
             return false;
+        }
+        if !repeat {
+            self.note_input_key(key, now);
         }
         // C-INPUTMAP T187: with no "i" mapping (and nothing left waiting) the matcher is not consulted.
         // C-FIELDEDIT: the built-in `<C-e>` is one, unless switched off (`web.map("i", "<C-e>", null)`).
@@ -1976,13 +2052,17 @@ impl Keys {
         }
     }
 
-    /// Whether keys wait for a mapping, and for how long (the compositor's timer).
+    /// Whether keys wait for a mapping, held Esc, or blur debounce, and for how long (the compositor's timer).
     pub fn map_wait(&self, now: Instant) -> Option<Duration> {
         let esc = match self.esc {
             EscState::Esc1 { deadline, .. } => Some(deadline),
             EscState::Idle => None,
         };
-        [self.map_deadline, esc]
+        let blur = match (self.key_mode, self.input_state) {
+            (KeyMode::Input, InputState::BlurWait(deadline)) => Some(deadline),
+            _ => None,
+        };
+        [self.map_deadline, esc, blur]
             .into_iter()
             .flatten()
             .min()
@@ -1990,8 +2070,8 @@ impl Keys {
     }
 
     /// The compositor's mapping timer: when the wait has run out, the pending keys are handled as
-    /// without the longer mapping, and a held Esc goes to the page (T3). Returns the wait left, None
-    /// when nothing waits any more.
+    /// without the longer mapping, a held Esc goes to the page (T3), and an expired blur debounce
+    /// returns field-entered INPUT to NORMAL. Returns the wait left, None when nothing waits any more.
     pub fn map_tick(&mut self, now: Instant) -> Option<Duration> {
         self.flush_esc_if_due(now);
         if self.map_deadline.is_some_and(|d| now >= d) {
@@ -2002,6 +2082,7 @@ impl Keys {
                 self.flush_map_pending(now);
             }
         }
+        self.flush_blur_if_due(now);
         self.map_wait(now)
     }
 
@@ -2168,6 +2249,11 @@ impl Keys {
         self.key_mode = mode;
         self.esc = EscState::Idle;
         self.pending_seq = None;
+        if mode == KeyMode::Normal || !was_input {
+            self.input_state = InputState::Sticky;
+            self.tab_at = None;
+            self.input_click_at = None;
+        }
         if mode == KeyMode::Input || was_input {
             self.drop_map_pending();
         }
@@ -2176,12 +2262,16 @@ impl Keys {
         }
     }
 
-    /// T29: the user clicked into a text field or select: INPUT (an open line is cancelled).
+    /// T29: the user focused a text field (click, Enter, `gi`): field-entered INPUT (`InputState::Field`;
+    /// an open line is cancelled). Explicit sticky INPUT (`InputState::Sticky`) stays sticky.
     pub fn user_focused_control(&mut self) {
         // The click focused a field: the popup (a context menu on it) no longer returns the mode.
         self.popup_return = None;
         if self.key_mode != KeyMode::Input {
             self.set_key_mode(KeyMode::Input);
+            self.input_state = InputState::Field;
+        } else if self.input_state != InputState::Sticky {
+            self.input_state = InputState::Field;
         }
     }
 
@@ -2191,15 +2281,10 @@ impl Keys {
     pub fn popup_opened(&mut self, after_click: bool) {
         if self.open_popups == 0 && after_click && self.key_mode != KeyMode::Input {
             self.popup_return = Some(self.key_mode);
-            self.user_focused_control_keep_return();
+            self.set_key_mode(KeyMode::Input);
+            self.input_state = InputState::Popup;
         }
         self.open_popups += 1;
-    }
-
-    fn user_focused_control_keep_return(&mut self) {
-        let keep = self.popup_return;
-        self.user_focused_control();
-        self.popup_return = keep;
     }
 
     /// An xdg_popup closed (picked, Esc, click outside). T57: the last one of a session returns to the
@@ -2217,11 +2302,12 @@ impl Keys {
 
     /// C-AUTOFOCUS (KEYS.md T29, T32): the host's `editable-focused true` for page `tab`, `after_click`
     /// = a mouse press within `CLICK_FOCUS_MS`. The user caused it (that click, a key NORMAL gave the
-    /// page, `gi`, each within `CLICK_FOCUS_MS`): INPUT, as T29. Otherwise the page focused the field
-    /// itself (`autofocus`, a late `el.focus()`), or the page is a background buffer's: the mode stays
-    /// (an open line or the picker too) and the host blurs the field, which the page remembers as its
-    /// last field ("parked": `i` focuses it again). At most one blur per buffer per `CLICK_FOCUS_MS`: a
-    /// page that refocuses on blur keeps its focus after that. Any editable focus ends an older park.
+    /// page, `gi`, each within `CLICK_FOCUS_MS`): INPUT (`InputState::Field`), as T29. Otherwise the
+    /// page focused the field itself (`autofocus`, a late `el.focus()`), or the page is a background
+    /// buffer's: the mode stays (an open line or the picker too) and the host blurs the field, which
+    /// the page remembers as its last field ("parked": `i` focuses it again). At most one blur per
+    /// buffer per `CLICK_FOCUS_MS`: a page that refocuses on blur keeps its focus after that. Any
+    /// editable focus ends an older park.
     pub fn editable_focused(&mut self, tab: u64, after_click: bool, now: Instant) -> FocusOutcome {
         let current = self.buffers.current_tab() == Some(tab);
         let user = current && (after_click || click_recent(self.page_key_at, now) || click_recent(self.gi_at, now));
@@ -2230,11 +2316,16 @@ impl Keys {
             return FocusOutcome::Ignored;
         };
         b.parked = false;
+        b.editable = true;
         if user {
             self.user_focused_control();
             return if input { FocusOutcome::AlreadyInput } else { FocusOutcome::Input };
         }
         if current && input {
+            if self.input_state != InputState::Sticky {
+                self.input_state = InputState::Field;
+                self.popup_return = None;
+            }
             return FocusOutcome::AlreadyInput;
         }
         if click_recent(b.blurred_at, now) {
@@ -2242,17 +2333,85 @@ impl Keys {
         }
         b.blurred_at = Some(now);
         b.parked = true;
+        b.editable = false;
         self.effects.push(Effect::SendTo(tab, Command::BlurField));
         FocusOutcome::Parked
     }
 
-    /// `i` (T6): INPUT; C-AUTOFOCUS: if the page focused a field that was parked, it gets the focus
-    /// back, so typing lands in the field the page picked.
+    /// C-INPUT-BLUR: the host's `editable-focused false` for page `tab`. Clears the buffer's
+    /// `editable` flag; when the current page is in field-entered INPUT (`InputState::Field`):
+    /// - within `TAB_FOCUS_MS` of Tab / Shift-Tab -> `InputState::FormTab` (stays in INPUT across
+    ///   non-editable form controls and cross-origin iframes);
+    /// - after a mouse click in INPUT -> NORMAL immediately;
+    /// - otherwise (SPA submit, JS blur, lone Esc blur) -> `InputState::BlurWait` (`BLUR_RETURN_MS`
+    ///   debounce so brief refocus flickers stay in INPUT).
+    ///
+    /// Explicit sticky INPUT (`InputState::Sticky`) and popup INPUT (`InputState::Popup`) stay unchanged.
+    pub fn editable_blurred(&mut self, tab: u64, now: Instant) -> BlurOutcome {
+        let current = self.buffers.current_tab() == Some(tab);
+        let Some(b) = self.buffers.by_tab_mut(tab) else {
+            return BlurOutcome::Ignored;
+        };
+        b.editable = false;
+        if !current || self.key_mode != KeyMode::Input {
+            return BlurOutcome::Unchanged;
+        }
+        match self.input_state {
+            InputState::Field => {
+                if recent(self.tab_at, now, TAB_FOCUS_MS) {
+                    self.input_state = InputState::FormTab;
+                    BlurOutcome::FormTab
+                } else if click_recent(self.input_click_at, now) {
+                    self.set_key_mode(KeyMode::Normal);
+                    BlurOutcome::Normal
+                } else {
+                    self.input_state = InputState::BlurWait(now + Duration::from_millis(BLUR_RETURN_MS));
+                    BlurOutcome::BlurWait
+                }
+            }
+            InputState::BlurWait(_) => BlurOutcome::BlurWait,
+            InputState::FormTab => BlurOutcome::FormTab,
+            InputState::Sticky | InputState::Popup => BlurOutcome::Unchanged,
+        }
+    }
+
+    /// C-INPUT-BLUR: a mouse button press landed on the page surface at `now`. Returns true when
+    /// it returned `InputState::FormTab` to NORMAL (if the click targeted an editable or `<select>`,
+    /// T29 immediately re-enters INPUT when the host reports it).
+    pub fn page_clicked(&mut self, now: Instant) -> bool {
+        if self.key_mode != KeyMode::Input {
+            return false;
+        }
+        self.tab_at = None;
+        match self.input_state {
+            InputState::FormTab => {
+                self.set_key_mode(KeyMode::Normal);
+                true
+            }
+            InputState::Field | InputState::BlurWait(_) => {
+                self.input_click_at = Some(now);
+                false
+            }
+            InputState::Sticky | InputState::Popup => false,
+        }
+    }
+
+    /// `i` (T6): INPUT. C-AUTOFOCUS / C-INPUT-BLUR: if the buffer has a parked field, focuses it
+    /// again and enters field-entered INPUT (`InputState::Field`); if a field is already focused
+    /// (left with Esc Esc), enters `InputState::Field`; otherwise enters sticky passthrough
+    /// (`InputState::Sticky`).
     fn enter_input_restoring(&mut self) {
-        self.set_key_mode(KeyMode::Input);
         let b = self.buffers.current_mut();
-        if std::mem::take(&mut b.parked) {
+        let parked = std::mem::take(&mut b.parked);
+        let editable = b.editable;
+        self.set_key_mode(KeyMode::Input);
+        if parked {
+            self.input_state = InputState::Field;
             self.effects.push(Effect::Send(Command::FocusField { which: FieldWhich::Last }));
+        } else if editable {
+            self.input_state = InputState::Field;
+        } else {
+            self.input_state = InputState::Sticky;
         }
     }
 
@@ -2275,6 +2434,9 @@ impl Keys {
         match (op, ok) {
             (_, true) => {
                 self.gi_waiting = false;
+                let b = self.buffers.current_mut();
+                b.editable = true;
+                b.parked = false;
                 self.user_focused_control();
             }
             ("last", false) => self.effects.push(Effect::Send(Command::FocusField { which: FieldWhich::First })),
@@ -2599,6 +2761,15 @@ impl Keys {
         self.page_key_at = None;
         self.gi_at = None;
         self.gi_waiting = false;
+        // C-INPUT-BLUR: the old document's field is gone; field-entered INPUT returns to NORMAL
+        // immediately, while explicit sticky INPUT (`i`) stays INPUT across navigations.
+        self.buffers.current_mut().editable = false;
+        self.tab_at = None;
+        self.input_click_at = None;
+        if self.key_mode == KeyMode::Input && matches!(self.input_state, InputState::Field | InputState::BlurWait(_) | InputState::FormTab)
+        {
+            self.set_key_mode(KeyMode::Normal);
+        }
         // C-YANK: the old document's selection is not what the user sees any more.
         self.yank_waiting = None;
         // C-CTXMENU: a navigation cancels the menu at the host.
