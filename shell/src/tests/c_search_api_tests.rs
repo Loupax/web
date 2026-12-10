@@ -249,10 +249,12 @@ fn c_search_api_buffers() {
     assert_eq!(all[0]["alternate"], true);
     assert_eq!(all[1]["current"], true);
     assert_eq!(all[0]["score"], 0);
-    for key in ["loading", "crashed", "audible", "unread"] {
+    for key in ["loading", "crashed", "audible", "unread", "createdAt", "lastActiveAt"] {
         assert!(all[0].get(key).is_some(), "{key}");
     }
-    assert_eq!(all[0].as_object().unwrap().len(), 12);
+    assert!(all[0]["createdAt"].as_f64().unwrap() > 0.0);
+    assert!(all[0]["lastActiveAt"].as_f64().unwrap() > 0.0);
+    assert_eq!(all[0].as_object().unwrap().len(), 14);
     // Matched on the hostname, the title and the description.
     let hits = go(&mut k2, "O {\"query\":\"two\"}");
     assert_eq!(hits.len(), 1);

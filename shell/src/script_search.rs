@@ -494,6 +494,8 @@ pub fn batch_object<'js>(ctx: &Ctx<'js>, items: Vec<Item>, last: bool) -> rquick
                 o.set("crashed", b.crashed)?;
                 o.set("audible", b.audible)?;
                 o.set("unread", b.unread as u32)?;
+                o.set("createdAt", b.created_at as f64)?;
+                o.set("lastActiveAt", b.last_active_at as f64)?;
             }
             Item::Bookmark { score, url, title } => {
                 o.set("source", "bookmarks")?;

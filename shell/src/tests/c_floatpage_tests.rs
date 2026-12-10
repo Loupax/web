@@ -101,6 +101,8 @@ fn info(num: u32) -> BufferInfo {
         crashed: false,
         audible: false,
         unread: 0,
+        created_at: 0,
+        last_active_at: 0,
         tab: None,
     }
 }
