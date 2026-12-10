@@ -39,7 +39,7 @@ fn unmapped_space_and_shift_space_do_nothing_in_normal() {
 
 #[test]
 fn space_notation_parses_case_insensitively() {
-    let sp = MapKey { ch: ' ', ctrl: false };
+    let sp = MapKey::named(NamedKey::Space, false, false, false);
     for s in ["<Space>", "<space>", "<SPACE>", " "] {
         assert_eq!(parse_map_keys(s), Ok(vec![sp]), "{s:?}");
     }
@@ -162,7 +162,7 @@ fn space_and_leader_are_refused_in_p_mappings() {
     for keys in ["<Space>", "<Leader>", "<space>", "<LEADER>"] {
         let k = shell(&format!(r#"web.map("p", "{keys}", () => 1);"#));
         assert!(
-            k.message.contains("web.map: a \"p\" mapping is one <C-x> key"),
+            k.message.contains("web.map: a \"p\" mapping is one Ctrl/Alt key"),
             "{keys}: {:?}",
             k.message
         );
@@ -170,6 +170,23 @@ fn space_and_leader_are_refused_in_p_mappings() {
     // A leader that is a Ctrl key still cannot be written as <Leader> there.
     let k = shell(r#"web.settings.leader = "<C-a>"; web.map("p", "<Leader>", () => 1);"#);
     assert!(k.message.contains("web.map: a \"p\" mapping"), "{:?}", k.message);
-    let k = shell(r#"web.map("p", "<C-x>", () => 1);"#);
-    assert_eq!(k.message, "");
+    for ok in ["<C-x>", "<C-S-x>", "<A-x>", "<M-x>", "<C-Space>"] {
+        let k = shell(&format!(r#"web.map("p", "{ok}", () => 1);"#));
+        assert_eq!(k.message, "", "{ok}");
+    }
+}
+
+#[test]
+fn leader_supports_modifiers_and_named_keys_but_refuses_esc() {
+    let mut k = shell(
+        r#"
+        web.settings.leader = "<M-a>"; const a = web.settings.leader;
+        web.settings.leader = "<S-C-v>"; const b = web.settings.leader;
+        web.settings.leader = "<F2>"; const c = web.settings.leader;
+        let escErr = false;
+        try { web.settings.leader = "<Esc>"; } catch (e) { escErr = e instanceof TypeError; }
+        web.command("V", () => web.cmd("echo " + [a, b, c, escErr].join("|")));
+        "#,
+    );
+    assert_eq!(run(&mut k, "V"), "<A-a>|<C-S-v>|<F2>|true");
 }

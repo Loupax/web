@@ -2,6 +2,26 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-10 `web.map` key notation: distinguish `<C-S-x>` from `<C-x>`, Alt/Meta, and named keys
+
+User (2026-12-10): approved distinguishing shifted modifier chords (such as `<C-S-v>`) from unshifted
+ones (`<C-v>`) and extending `web.map` key notation to Alt/Meta (`<A-...>` / `<M-...>`) and named keys
+(`<Insert>`, `<S-Insert>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, `<Space>`, `<C-Space>`, `<S-Space>`,
+`<Up>`/`<Down>`/`<Left>`/`<Right>`, `<Home>`/`<End>`, `<PageUp>`/`<PageDown>`, `<F1>`..`<F12>`,
+`<CR>`/`<Enter>`/`<Return>`).
+
+- **Shift on Ctrl/Alt letters**: `<C-v>` (`<c-v>`, `<C-V>`) matches only unshifted Ctrl+v, while
+  `<C-S-v>` (`<S-C-v>`, `<C-S-V>`) matches only Ctrl+Shift+v (explicit `S-` required, matching
+  Vim/Neovim). Thus mapping `<C-v>` in `"i"` no longer swallows `Ctrl-Shift-v` paste.
+- **Non-ASCII-letter characters under Ctrl/Alt**: Shift is already encoded in the character (e.g.
+  `<C-^>` on US vs layouts where `^` is unshifted), so `shift` is ignored when matching `<C-^>` and `S-`
+  is refused on non-letter punctuation.
+- **Canonicalization & picker**: `C-`, `A-`/`M-`, `S-` are accepted in any order without duplicates and
+  canonicalized to `C-`, `A-`, `S-` (`M-` -> `A-`, matching `float.rs`). Picker (`"p"`) mappings accept
+  any single `ctrl || alt` chord.
+- **Invariants kept**: `<Esc>`/`<Escape>` (with or without modifiers) and Super/Logo remain strictly
+  unmappable so `Esc Esc` can never be overridden.
+
 ## 2026-12-09 `:yank` automatic fallback to native copy for canvas/custom-selection pages
 
 User (2026-12-09): copying from Google Docs did not work because Docs renders on `<canvas>` with a

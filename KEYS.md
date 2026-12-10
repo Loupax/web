@@ -686,9 +686,16 @@ User, 2026-11-24 (DECISIONS.md "User scripts", SCRIPTING.md): `init.js` defines 
 
 ## Key mappings (C-SCRIPT-MAP)
 
-User, 2026-11-24 (SCRIPTING.md "web.map"; DECISIONS.md "A mapping's `:` line runs with `<CR>`"):
-`init.js` maps NORMAL keys with `web.map("n", keys, rhs)`. `keys`: characters, `<C-x>`, `<lt>`
-(names in any case; a letter under Ctrl is one key, so `<C-x>` is also Ctrl-Shift-x), any length.
+User, 2026-11-24 (SCRIPTING.md "web.map"; DECISIONS.md "A mapping's `:` line runs with `<CR>`"; extended 2026-12-10):
+`init.js` maps NORMAL keys with `web.map("n", keys, rhs)`. `keys`: characters, `<lt>`, `<Space>`, `<Leader>`,
+named keys (`<CR>`/`<Enter>`/`<Return>`, `<Tab>`, `<BS>`/`<BackSpace>`, `<Del>`/`<Delete>`, `<Insert>`/`<Ins>`,
+`<Up>`/`<Down>`/`<Left>`/`<Right>`, `<Home>`/`<End>`, `<PageUp>`/`<PageDown>`, `<F1>`..`<F12>`), and modifier
+chords combining `C-`, `A-`/`M-`, and `S-` (case-insensitive, any order, no duplicates; e.g. `<C-v>`,
+`<C-S-v>`, `<A-v>`, `<M-v>`, `<S-Insert>`, `<C-Space>`, `<S-Space>`), any length. Under Ctrl/Alt, ASCII
+letters distinguish Shift: `<C-v>` (`<c-v>`, `<C-V>`) matches only unshifted Ctrl+v, while `<C-S-v>`
+(`<S-C-v>`, `<C-S-V>`) matches only Ctrl+Shift+v; non-ASCII-letter characters (`<C-^>`, `<C-lt>`) encode
+Shift in the character itself so `<C-^>` matches regardless of keyboard layout. `<Esc>`/`<Escape>` and Super/Logo
+are never mappable.
 `rhs`: one `:` line, or a function. Without any mapping, NORMAL is exactly T6-T21 (the matcher is not
 consulted at all); with mappings, keys that start none of them are handled at once, as before.
 
@@ -700,7 +707,7 @@ consulted at all); with mappings, keys that start none of them are handled at on
 | T121 | NORMAL | a mapping whose rhs is a `:` line ending in `<CR>` (`<Enter>`, `<Return>`; any case) | - | as the line's command | the line runs as `web.cmd` runs it (T115 for a user command); its error shows in the bar as the command's would |
 | T122 | NORMAL | a mapping whose rhs is a `:` line without `<CR>` | - | COMMAND | the `:` line opens with that text typed, cursor at the end (`":go "`), with its ghost (T45); the URL fill-in of `:go ` (C-EDITURL) applies there once built |
 | T123 | NORMAL | a mapping whose rhs is a function | - | as the function's lines | calls it with no arguments, under `SCRIPT_BUDGET_MS`; the lines it hands to `web.cmd` run after it returns (T115); an exception: `init.js:LINE: message` |
-| T124 | - | start | `web.map` with a bad argument | - | refused when the mapping is made, nothing is mapped: `init.js:LINE: web.map: ...` (the script stops there, T117). Bad: a mode other than `"n"`, `"i"` (C-INPUTMAP) or `"p"` (C-PICKDEL-MAP); no keys; `<...>` in `keys` other than `<C-x>`/`<lt>`/`<Space>`/`<Leader>` (C-LEADER), a lone `<`; `<Space>` or `<Leader>` in a `"p"` mapping; an rhs neither a function nor a string starting with `:`; in the rhs any `<...>` but `<lt>` and a final `<CR>`, a `<CR>` before the end, a lone `<`; C-MAPTIMEOUT-EACH, the fourth argument: not a plain object (`web.map: options must be an object`), a key other than `timeout` (`unknown option "x" (known: "timeout")`), a `timeout` that is not an integer 1..10000 or `Infinity` (`timeout must be an integer from 1 to 10000 (milliseconds) or Infinity`), any `timeout` on a `"p"` mapping (`a "p" mapping has no timeout (it is one key)`); `undefined` is the same as none. Mapping the same keys again replaces the mapping, its timeout included. C-FIELDEDIT: an rhs `null` unmaps (T217); a fourth argument beside `null` throws (`web.map: unmapping (rhs null) takes no options`) |
+| T124 | - | start | `web.map` with a bad argument | - | refused when the mapping is made, nothing is mapped: `init.js:LINE: web.map: ...` (the script stops there, T117). Bad: a mode other than `"n"`, `"i"` (C-INPUTMAP) or `"p"` (C-PICKDEL-MAP); no keys; unknown `<...>` in `keys`, `<Esc>`/`<Escape>` (with or without modifiers), duplicate modifiers (`<C-C-v>`, `<A-M-v>`), `S-` on non-letter punctuation (`<C-S-^>`, `<S-1>`), modifiers on `<Leader>`, a lone `<`; in `"p"`, anything other than a single Ctrl/Alt chord (or `<Space>`/`<Leader>`); an rhs neither a function nor a string starting with `:`; in the rhs any `<...>` but `<lt>` and a final `<CR>`, a `<CR>` before the end, a lone `<`; C-MAPTIMEOUT-EACH, the fourth argument: not a plain object (`web.map: options must be an object`), a key other than `timeout` (`unknown option "x" (known: "timeout")`), a `timeout` that is not an integer 1..10000 or `Infinity` (`timeout must be an integer from 1 to 10000 (milliseconds) or Infinity`), any `timeout` on a `"p"` mapping (`a "p" mapping has no timeout (it is one key)`); `undefined` is the same as none. Mapping the same keys again replaces the mapping, its timeout included. C-FIELDEDIT: an rhs `null` unmaps (T217); a fourth argument beside `null` throws (`web.map: unmapping (rhs null) takes no options`) |
 | T125 | COMMAND | Up / Down (KP too) | - | COMMAND | C-CMDHIST: Up recalls the newest older `:` line that Enter ran and that starts with what was typed when browsing began (nothing typed: every line); Down the next newer one; past the newest the typed text comes back. The cursor goes to the end. A repeat of a line moves it to the end of the list. Held keys repeat (C-BARREPEAT) |
 | T126 | COMMAND | Up / Down | no line matches, or Down while not browsing | COMMAND | nothing changes |
 | T127 | COMMAND | any other key | browsing | COMMAND | browsing ends, the recalled text stays as typed (the next Up filters by it). A recalled line shows no ghost, so Enter runs exactly it |
@@ -739,8 +746,8 @@ the errors are the same, and mapping the same keys again replaces the mapping. T
 a table of their own: an `"n"` mapping does nothing in INPUT, an `"i"` one nothing in NORMAL. Any key
 `"n"` can map can be mapped, plain letters too (`jk`): such a mapping delays that letter in every text
 field by up to `web.settings.mapTimeout`. That is the user's choice; the shell neither warns nor
-refuses. Esc cannot be mapped (the notation has no `<Esc>`), so Esc Esc always leaves INPUT; Alt/Super
-chords, arrows, Enter and Tab cannot be mapped either. Out of scope: while a desktop input method
+refuses. Esc cannot be mapped (`<Esc>`/`<Escape>` are refused), so Esc Esc always leaves INPUT; Super/Logo
+chords cannot be mapped either. Out of scope: while a desktop input method
 composes (fcitx5, IBus; C6e) the keys go to it, not to the shell, so mappings do not see them.
 
 Ordering: a key that goes to the page at once is forwarded as usual. A key held back and then sent

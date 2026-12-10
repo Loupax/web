@@ -225,15 +225,35 @@ web.map("p", "<C-d>", null);              // the picker's Ctrl-d deletes nothing
 - `"n"`: a built-in key (`y`, `h`) or sequence (`gg`, `gi`) given as `keys` does nothing; a first key (`g`)
   given alone no longer starts its sequences.
 - `"p"`: the picker's built-in Ctrl key (`<C-d>`, `<C-n>`, `<C-p>`, `<C-y>`) does nothing. The keys follow the `"p"`
-  rule (one Ctrl key).
+  rule (one Ctrl/Alt chord).
 
-`keys` notation (vim's): a character stands for itself (`"gh"`, `"G"`); `<C-x>` is Ctrl
-with `x`; `<lt>` is `<`; `<Space>` is the space key; `<Leader>` is the key `web.settings.leader` holds when `web.map`
-runs (C-LEADER, below; later changes do not touch mappings already made). Any length. While the keys typed so far are a prefix of a longer
-mapping, the shell waits up to `web.settings.mapTimeout` ms (default 250; vim's `timeoutlen`) for the
-next key; on a timeout or a key that matches nothing, the pending keys are handled as
-they would have been without the mapping. Other keys (`<A-...>`, arrows, ...)
-come when a mapping needs them.
+`keys` notation (vim's, extended 2026-12-10):
+
+- Plain characters stand for themselves (`"gh"`, `"G"`, `":"`), `<lt>` is `<`, `<Space>` (or `" "`) is unshifted
+  Space, and `<Leader>` is the key `web.settings.leader` holds when `web.map` runs (C-LEADER, below; later changes
+  do not touch mappings already made).
+- **Named keys**: `<Space>`, `<CR>` (`<Enter>`, `<Return>`), `<Tab>`, `<BS>` (`<BackSpace>`), `<Del>` (`<Delete>`),
+  `<Insert>` (`<Ins>`), `<Up>`, `<Down>`, `<Left>`, `<Right>`, `<Home>`, `<End>`, `<PageUp>` (`<Page_Up>`),
+  `<PageDown>` (`<Page_Down>`), `<F1>`..`<F12>` (case-insensitive; keypad variants like `KP_Insert`/`KP_Enter` and
+  `ISO_Left_Tab` normalize to their main key).
+- **Modifiers**: `C-` (Ctrl), `A-` / `M-` (Alt/Meta; canonicalized to `A-`), `S-` (Shift), case-insensitive, in
+  any order, with no duplicates (`<C-C-v>` and `<A-M-v>` are refused). Canonical notation order is `C-`, `A-`, `S-`
+  (e.g. `<C-A-S-v>`, `<C-S-v>`, `<S-Insert>`).
+- **Shift distinction**:
+  - For ASCII letters under `C-` or `A-`/`M-`, Shift is distinguished: `<C-v>` (`<c-v>`, `<C-V>`) matches only
+    unshifted Ctrl+v, while `<C-S-v>` (`<S-C-v>`, `<c-s-v>`, `<C-S-V>`) matches only Ctrl+Shift+v (explicit `S-`
+    required, matching Vim/Neovim). Plain `<S-a>` normalizes to `A`.
+  - For non-ASCII-letter characters under `C-` or `A-`/`M-` (e.g. `<C-^>`, `<C-6>`, `<C-lt>`), Shift is already
+    encoded in the character and varies by keyboard layout, so `<C-^>` matches whether or not Shift was needed to
+    type `^` and `S-` is refused on non-letter punctuation (`<C-S-^>`, `<S-1>`).
+  - For named keys, `C-`, `A-`/`M-`, and `S-` all apply independently (`<S-Insert>`, `<S-Tab>`, `<C-Space>`,
+    `<S-Space>`, `<A-Space>`, `<C-S-Up>`).
+- **Unmappable**: `<Esc>` / `<Escape>` (with or without modifiers) is strictly refused so `Esc Esc` can never be
+  overridden, and Super/Logo chords are not mappable.
+
+Any length. While the keys typed so far are a prefix of a longer mapping, the shell waits up to
+`web.settings.mapTimeout` ms (default 250; vim's `timeoutlen`) for the next key; on a timeout or a key that
+matches nothing, the pending keys are handled as they would have been without the mapping.
 
 **A timeout per mapping** (C-MAPTIMEOUT-EACH, user, 2026-12-03: "allow the user to set their own timeouts per mapping,
 with a default to the global setting"). The fourth argument, `{ timeout }`, is how long this mapping waits
@@ -259,7 +279,7 @@ web.map("n", "gh", ":go https://example.com<CR>");       // no option: web.setti
   memory between nvim and web"): `'q` with no `'q` mapping runs `'` (nothing, if unmapped alone), then `q` as
   without mappings. **Esc cancels an unbounded wait**: it continues no mapping, so the pending keys are
   replayed (a lone `'` does nothing) and the Esc does its own job (clears search highlights).
-- The bar shows the pending keys at its right end in NORMAL (`'`, `'a`, `<C-x>`; KEYS.md T197).
+- The bar shows the pending keys at its right end in NORMAL (`'`, `'a`, `<C-x>`, `<C-S-v>`; KEYS.md T197).
 - `opts` must be a plain object, else `TypeError: web.map: options must be an object`. Its only key is
   `timeout`; another key throws `TypeError: web.map: unknown option "<name>" (known: "timeout")` (a typo such as
   `timout` does not pass silently). A `timeout` that is not an integer from 1 to 10000 or `Infinity` throws
@@ -300,7 +320,8 @@ user's `"i"` mapping on `<C-e>` replaces it, `web.map("i", "<C-e>", null)` switc
 #### Mode `"p"`: keys in a picker (2026-11-25, user; C-PICKDEL-MAP)
 
 `web.map("p", "<C-x>", fn)` runs `fn(row)` on the picker's selected row (KEYS.md T167-T168). In a picker the
-letters type the filter, so a `"p"` mapping is exactly one Ctrl key, and its `rhs` is a function (a `:` line
+letters type the filter, so a `"p"` mapping is exactly one Ctrl or Alt chord (e.g. `<C-x>`, `<C-S-x>`, `<A-x>`,
+`<C-Space>`), and its `rhs` is a function (a `:` line
 could not name the row); anything else is an error when the mapping is made. It comes before the picker's
 built-in keys, so mapping `<C-d>` replaces the built-in delete and its question (below), and mapping `<C-y>`
 the built-in copy of the row (C-BARCOPY, KEYS.md T237). `row` is a plain object: `source` (`"history"`,
