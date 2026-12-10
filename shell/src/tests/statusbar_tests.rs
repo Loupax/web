@@ -47,7 +47,7 @@ fn view(mode: &str, line: Option<&str>, ghost: &str) -> BarView {
     BarView {
         mode: mode.into(),
         url: "https://example.com/".into(),
-        message: "a message".into(),
+        message: if line.is_some() { String::new() } else { "a message".into() },
         line: line.map(|l| (':', l.to_string(), l.len(), None)),
         ghost: ghost.into(),
         flash: false,

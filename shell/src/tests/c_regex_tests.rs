@@ -41,6 +41,7 @@ fn regex_find(query: &str, dir: FindDir, screen_top: bool, flags: &str) -> Effec
         screen_top,
         regex: true,
         flags: flags.into(),
+        preview: false,
     })
 }
 
@@ -208,6 +209,7 @@ fn literal_slash_after_regex_resets_regex_flag_and_uses_smartcase() {
                 screen_top: true,
                 regex: false,
                 flags: String::new(),
+                preview: false,
             }),
         ]
     );

@@ -2,6 +2,29 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-10 Live search preview while typing `/` and `:regex` (C-INCSEARCH)
+
+User (2026-12-10): preview matches live while typing `/` and `:regex`, scrolling while typing,
+triggering `:regex` preview immediately after the opening delimiter, behind a setting.
+
+- **Setting**: `web.settings.incsearch` (boolean, default `false`, reset on `:source`; non-boolean
+  throws `TypeError`). When `false`, typing `/` or `:regex` sends nothing until `Enter`.
+- **Scroll while typing & origin anchor**: the first preview keystroke snapshots the viewport and
+  any scrolled ancestor boxes; every subsequent keystroke evaluates `screen_top` from that starting
+  viewport so typing never drifts down the page. Selection and element focus are untouched during
+  preview.
+- **Immediate `:regex` preview**: starts as soon as `:regex <delim><first char>` is typed (before
+  the closing delimiter), applies flags live once the closing delimiter is typed, and shows live
+  `[i/N]` / `Pattern not found` / syntax or flag errors on the right side of the status bar.
+  Pressing `Enter` on an unclosed `:regex` still fails with the missing-delimiter error after
+  cancelling the preview.
+- **Commit vs cancel**: `Enter` promotes the previewed match directly (autoselecting it so `y`
+  copies it at once); `Esc`, backspacing to empty, switching away, or a click outside sends
+  `find-cancel`, restoring the saved scroll position and repainting any prior committed search's
+  highlights without focusing any link or control.
+- **Coalescing & PDFs**: `host-cef` coalesces rapid previews in flight (at most one running and one
+  latest queued) and skips native PDF fallback during preview (PDFs remain commit-on-`Enter`).
+
 ## 2026-12-10 `:regex` command and unified JS in-page finder (C-REGEX)
 
 User (2026-12-10): add regex search via a `:regex` command with arbitrary delimiters (e.g.

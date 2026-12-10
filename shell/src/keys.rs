@@ -1034,6 +1034,123 @@ pub fn parse_regex_command(raw: &str) -> Result<(String, String), String> {
     Ok((pattern, out_flags))
 }
 
+/// C-INCSEARCH: result of parsing an in-progress `:regex ...` argument for live preview.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegexPreview {
+    /// Not enough input yet (no delimiter, invalid delimiter, or empty pattern).
+    Empty,
+    /// A live pattern ready to preview (whether the closing delimiter has been typed or not).
+    Pattern { pattern: String, flags: String },
+    /// The closing delimiter was typed, followed by invalid, duplicate or conflicting flags.
+    BadFlags(String),
+}
+
+/// C-INCSEARCH: extracts the raw argument after `:regex ` when the command line is a `:regex`
+/// command (at least one whitespace char after `regex`).
+pub fn regex_line_arg(line: &str) -> Option<&str> {
+    let trimmed = line.trim_start();
+    let rest = trimmed.strip_prefix("regex")?;
+    if rest.starts_with(char::is_whitespace) {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+/// C-INCSEARCH: parses an in-progress `:regex <delim><pattern>[<delim>[flags]]` argument so
+/// preview starts immediately after the opening delimiter + first pattern character.
+pub fn parse_regex_preview(raw: &str) -> RegexPreview {
+    let s = raw.trim_start();
+    if s.is_empty() {
+        return RegexPreview::Empty;
+    }
+    let mut chars = s.chars();
+    let delim = chars.next().unwrap();
+    if delim.is_alphanumeric() || delim == '\\' {
+        return RegexPreview::Empty;
+    }
+    let mut pattern = String::new();
+    let mut closed = false;
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                if next == delim {
+                    pattern.push(delim);
+                } else {
+                    pattern.push('\\');
+                    pattern.push(next);
+                }
+            } else {
+                pattern.push('\\');
+            }
+        } else if c == delim {
+            closed = true;
+            break;
+        } else {
+            pattern.push(c);
+        }
+    }
+    if pattern.is_empty() {
+        return RegexPreview::Empty;
+    }
+    if !closed {
+        return RegexPreview::Pattern {
+            pattern,
+            flags: String::new(),
+        };
+    }
+    let raw_flags = chars.as_str().trim_end();
+    let mut seen = String::new();
+    let mut out_flags = String::new();
+    for f in raw_flags.chars() {
+        if !matches!(f, 'i' | 'm' | 's' | 'u' | 'v' | 'g') {
+            return RegexPreview::BadFlags(format!("web: :regex: invalid flag '{f}' (allowed: i, m, s, u, v)"));
+        }
+        if seen.contains(f) {
+            return RegexPreview::BadFlags(format!("web: :regex: duplicate flag '{f}'"));
+        }
+        seen.push(f);
+        if f != 'g' {
+            out_flags.push(f);
+        }
+    }
+    if out_flags.contains('u') && out_flags.contains('v') {
+        return RegexPreview::BadFlags("web: :regex: flags 'u' and 'v' cannot be combined".to_string());
+    }
+    RegexPreview::Pattern { pattern, flags: out_flags }
+}
+
+/// C-INCSEARCH: the query parameters currently being live-previewed in `/` or `:regex`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PreviewTarget {
+    query: String,
+    match_case: bool,
+    regex: bool,
+    flags: String,
+}
+
+/// C-INCSEARCH: live incremental search preview state, kept separate from `SearchState` so
+/// cancelling a preview leaves the committed search query, session and status message untouched.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PreviewState {
+    /// True once at least one preview `find` has been sent in the current prompt and neither
+    /// cancelled nor committed yet.
+    pub active: bool,
+    /// Last target sent to the host (avoids redundant finds on cursor motion or closing `/`).
+    last_target: Option<PreviewTarget>,
+    /// Request id of the latest in-flight preview `find`.
+    waiting_id: Option<u64>,
+    /// Right-aligned live count / error text shown beside `/` or `:regex`.
+    pub message: String,
+}
+
+impl PreviewState {
+    #[cfg(test)]
+    pub fn waiting_id(&self) -> Option<u64> {
+        self.waiting_id
+    }
+}
+
 /// The search the shell keeps (KEYS.md S1-S6, T7, T15-T17, T23-T25, T31, C-REGEX). The host's
 /// `find` does the searching and painting; the shell keeps the query, whether it is a `:regex`
 /// search (and its JS flags), which result it is waiting for and the last `find-result`, from
@@ -1177,6 +1294,8 @@ pub struct Keys {
     pub help_url: String,
     /// The kept query, the host's find session, the last result (T7, T15-T25).
     pub search: SearchState,
+    /// C-INCSEARCH: live incremental search preview while typing `/` or `:regex`.
+    pub preview: PreviewState,
     /// C-CMDHIST: the `:` lines Enter ran (`cmdhist.rs`).
     pub cmd_history: crate::cmdhist::CmdHistory,
     state_dir: Option<PathBuf>,
@@ -1327,6 +1446,7 @@ impl Keys {
             title: String::new(),
             help_url,
             search: SearchState::default(),
+            preview: PreviewState::default(),
             cmd_history: crate::cmdhist::CmdHistory::open(state_dir.clone()),
             state_dir,
             sink,
@@ -2279,17 +2399,96 @@ impl Keys {
         self.ghost = None;
     }
 
+    /// C-INCSEARCH: whether live incremental search preview is enabled (`web.settings.incsearch`).
+    fn incsearch(&self) -> bool {
+        self.scripts.as_ref().is_some_and(crate::script::Scripts::incsearch)
+    }
+
+    /// C-INCSEARCH: updates or cancels the live search preview for the current `/` or `:` line.
+    fn update_search_preview(&mut self) {
+        if !self.incsearch() {
+            return;
+        }
+        let desired: Result<Option<PreviewTarget>, String> = match self.vim_mode {
+            VimMode::Search => {
+                if self.line.text.is_empty() {
+                    Ok(None)
+                } else {
+                    let q = self.line.text.clone();
+                    let mc = smartcase_match_case(&q);
+                    Ok(Some(PreviewTarget {
+                        query: q,
+                        match_case: mc,
+                        regex: false,
+                        flags: String::new(),
+                    }))
+                }
+            }
+            VimMode::Command => match regex_line_arg(&self.line.text).map(parse_regex_preview) {
+                Some(RegexPreview::Pattern { pattern, flags }) => Ok(Some(PreviewTarget {
+                    query: pattern,
+                    match_case: false,
+                    regex: true,
+                    flags,
+                })),
+                Some(RegexPreview::BadFlags(err)) => Err(err),
+                Some(RegexPreview::Empty) | None => Ok(None),
+            },
+            _ => Ok(None),
+        };
+        match desired {
+            Ok(Some(target)) => {
+                if self.preview.last_target.as_ref() == Some(&target) {
+                    return;
+                }
+                if !self.preview.active {
+                    self.preview.message.clear();
+                }
+                self.preview.active = true;
+                self.preview.last_target = Some(target.clone());
+                self.search.last_id += 1;
+                let id = self.search.last_id;
+                self.preview.waiting_id = Some(id);
+                self.effects.push(Effect::Send(Command::Find {
+                    id,
+                    query: target.query,
+                    dir: FindDir::Next,
+                    match_case: target.match_case,
+                    screen_top: true,
+                    regex: target.regex,
+                    flags: target.flags,
+                    preview: true,
+                }));
+            }
+            Ok(None) => self.cancel_preview(),
+            Err(err) => {
+                self.cancel_preview();
+                self.preview.message = err;
+            }
+        }
+    }
+
+    /// C-INCSEARCH: cancels any active preview, restoring scroll and prior highlights at the host.
+    fn cancel_preview(&mut self) {
+        if self.preview.active {
+            self.effects.push(Effect::Send(Command::FindCancel));
+        }
+        self.preview = PreviewState::default();
+    }
+
     /// A key in the `/` line (T22-T25): the `:` line's editing keys, no completion.
     fn search_line_key(&mut self, key: &KeyInput) {
         let s = key.sym;
         if s == Keysym::Escape {
-            // T25: nothing was changed while typing, so cancelling restores nothing.
+            // T25 (and C-INCSEARCH: cancels live preview, restoring scroll and prior highlights).
             self.close_line();
         } else if s == Keysym::Return || s == Keysym::KP_Enter {
             let query = std::mem::take(&mut self.line.text);
-            self.close_line();
             // T24: an empty query is Esc.
-            if !query.is_empty() {
+            if query.is_empty() {
+                self.close_line();
+            } else {
+                self.close_line_keep_preview();
                 self.search_run(query);
             }
         } else if s == Keysym::Right || s == Keysym::End || s == Keysym::KP_Right || s == Keysym::KP_End {
@@ -2300,13 +2499,16 @@ impl Keys {
             }
         } else if s != Keysym::Tab && s != Keysym::ISO_Left_Tab && s != Keysym::Delete && s != Keysym::KP_Delete {
             self.line_edit_key(key);
+            self.update_search_preview();
         }
     }
 
     /// T23: the query becomes the kept one and runs from a fresh session.
     fn search_run(&mut self, query: String) {
+        let was_preview = self.preview.active;
+        self.preview = PreviewState::default();
         self.message.clear();
-        if self.search.session {
+        if self.search.session && !was_preview {
             self.effects.push(Effect::Send(Command::FindClear));
         }
         self.search.waiting.clear();
@@ -2330,8 +2532,10 @@ impl Keys {
     }
 
     fn regex_run(&mut self, pattern: String, flags: String, display: String) {
+        let was_preview = self.preview.active;
+        self.preview = PreviewState::default();
         self.message.clear();
-        if self.search.session {
+        if self.search.session && !was_preview {
             self.effects.push(Effect::Send(Command::FindClear));
         }
         self.search.waiting.clear();
@@ -2359,6 +2563,7 @@ impl Keys {
             screen_top,
             regex,
             flags: if regex { flags.to_string() } else { String::new() },
+            preview: false,
         }));
     }
 
@@ -2398,6 +2603,8 @@ impl Keys {
         self.yank_waiting = None;
         // C-CTXMENU: a navigation cancels the menu at the host.
         self.context_menu_navigated();
+        // C-INCSEARCH: the old document is gone, so any live preview state is dropped.
+        self.preview = PreviewState::default();
         if self.search.session {
             self.forget_session();
             self.message.clear();
@@ -2407,7 +2614,13 @@ impl Keys {
     /// T31, C5-FRAG: a same-document navigation. The host still has its session (no load
     /// callbacks): end it so its highlights go; the query stays.
     pub fn navigated_same_document(&mut self) {
-        self.clear_search();
+        let had_preview = self.preview.active;
+        self.preview = PreviewState::default();
+        if self.search.session {
+            self.clear_search();
+        } else if had_preview {
+            self.effects.push(Effect::Send(Command::FindClear));
+        }
     }
 
     fn forget_session(&mut self) {
@@ -2434,8 +2647,23 @@ impl Keys {
         self.find_result_full(id, index, count, wrapped, None);
     }
 
-    /// Full `find-result` handler including C-REGEX errors (invalid JS RegExp syntax or PDF regex).
+    /// Full `find-result` handler including C-REGEX errors (invalid JS RegExp syntax or PDF regex)
+    /// and C-INCSEARCH live preview results.
     pub fn find_result_full(&mut self, id: u64, index: u32, count: u32, wrapped: bool, error: Option<String>) {
+        // C-INCSEARCH: answer to the live preview prompt (never mutates committed `search`).
+        if self.preview.waiting_id == Some(id) {
+            self.preview.waiting_id = None;
+            if let Some(err) = error.filter(|e| !e.is_empty()) {
+                self.preview.message = err;
+            } else if count == 0 || index == 0 {
+                self.preview.message = "Pattern not found".to_string();
+            } else if wrapped {
+                self.preview.message = format!("[{index}/{count}] (wrapped)");
+            } else {
+                self.preview.message = format!("[{index}/{count}]");
+            }
+            return;
+        }
         if !self.search.waiting.iter().any(|w| w.0 == id) {
             return;
         }
@@ -2480,8 +2708,15 @@ impl Keys {
         };
     }
 
-    /// Closes the `:` or `/` line or the picker (T25, T28, T29, T64).
+    /// Closes the `:` or `/` line or the picker (T25, T28, T29, T64), cancelling any live preview.
     pub(crate) fn close_line(&mut self) {
+        self.cancel_preview();
+        self.close_line_keep_preview();
+    }
+
+    /// Closes the `:` or `/` line without cancelling an active search preview (used when `Enter`
+    /// is about to commit `/` or a valid `:regex` directly).
+    fn close_line_keep_preview(&mut self) {
         self.vim_mode = VimMode::Normal;
         self.line.clear();
         self.ghost = None;
@@ -2511,10 +2746,12 @@ impl Keys {
         let enter = s == Keysym::Return || s == Keysym::KP_Enter;
         if self.line.sel.is_some() && s != Keysym::Escape && !enter {
             self.selection_key(key);
+            self.update_search_preview();
             return;
         }
         if updown {
             self.history_key(matches!(s, Keysym::Up | Keysym::KP_Up));
+            self.update_search_preview();
         } else if s == Keysym::Escape {
             self.close_line();
         } else if s == Keysym::Return || s == Keysym::KP_Enter {
@@ -2522,7 +2759,12 @@ impl Keys {
             if let Some(g) = self.ghost.take() {
                 input = g.accepted(&input);
             }
-            self.close_line();
+            let committing_regex = self.preview.active && regex_line_arg(&input).is_some_and(|raw| parse_regex_command(raw).is_ok());
+            if committing_regex {
+                self.close_line_keep_preview();
+            } else {
+                self.close_line();
+            }
             self.cmd_history.record(&input);
             self.run_command_line(&input);
         } else if s == Keysym::Tab || s == Keysym::ISO_Left_Tab {
@@ -2541,6 +2783,7 @@ impl Keys {
                     }
                 }
             }
+            self.update_search_preview();
         } else if s == Keysym::Delete || s == Keysym::KP_Delete {
             self.ghost = None;
         } else if s == Keysym::Right || s == Keysym::End || s == Keysym::KP_Right || s == Keysym::KP_End {
@@ -2553,6 +2796,7 @@ impl Keys {
                 self.line.move_right();
             }
             self.recompute_ghost();
+            self.update_search_preview();
         } else {
             self.line_edit_key(key);
             self.recompute_ghost();
@@ -2561,6 +2805,7 @@ impl Keys {
                 let page = self.url.clone();
                 self.maybe_fill_url(&page);
             }
+            self.update_search_preview();
         }
     }
 
@@ -2761,6 +3006,7 @@ impl Keys {
         self.line.insert_str(text);
         self.recompute_ghost();
         self.maybe_fill_url(page);
+        self.update_search_preview();
     }
 
     /// `:openExternal`: checks the scheme and queues the hand-over (the message comes from it).
@@ -3003,6 +3249,8 @@ impl Keys {
                 Some(q) => q,
                 // C-PICKMSG: PICK draws the filter line, so the message beside it is the one set in PICK.
                 None if self.vim_mode == VimMode::Pick => self.pick_msg.clone(),
+                // C-INCSEARCH: live preview count/status beside the `/` or `:regex` line.
+                None if matches!(self.vim_mode, VimMode::Search | VimMode::Command) => self.preview.message.clone(),
                 None => self.message.clone(),
             },
             ghost: match (&self.ghost, &line) {

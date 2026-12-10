@@ -201,7 +201,12 @@ on `application/pdf` pages; the shell keeps the keys, the query and the status-b
 (standard JS defaults: case-sensitive unless `i` is given; flags `i`, `m`, `s`, `u`, `v`). Both
 autoselect the active match immediately (so `y` / `:yank` copies it at once) and share `n`/`N`,
 `Esc` and `Enter` (T18: the shell ends the find, focusing the match's link, button or field, and
-the page gets the Enter). S7 below is scratchy's and is not built.
+the page gets the Enter). With `web.settings.incsearch = true` (C-INCSEARCH, 2026-12-10; default
+`false`), both `/` and `:regex <delim><pattern>` preview matches live as you type (immediately
+after the opening delimiter for `:regex`, with flags once closed), highlighting matches, scrolling
+from the starting viewport, and showing `[i/N]` on the right of the bar; `Esc` cancels and restores
+scroll and any prior highlights without changing selection or focus. S7 below is scratchy's and is
+not built.
 
 - **What is searched:** the rendered text of the laid-out top-level document (the
   layout's text runs), not DOM text. Hidden text never matches; every match already has
@@ -223,8 +228,7 @@ the page gets the Enter). S7 below is scratchy's and is not built.
   the first matched character inside that link (handlers on inner spans run and the event
   bubbles to the link). L has two or more: T19. There is no "on screen" requirement
   (user 2026-11-20).
-- **Not now** (each only on request): `?` backward search, `*`/`#`, regex, highlighting
-  while typing, search in iframes or text fields.
+- **Not now** (each only on request): `?` backward search, `*`/`#`, search in iframes.
 
 ## Status bar
 

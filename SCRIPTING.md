@@ -386,7 +386,7 @@ web.buffers.focusExisting = true;
 
 `web.settings` is for settings that belong to no source (a source's own settings stay on its object:
 `web.history.deleteConfirmation`, `web.buffers.focusExisting`). It is frozen: no new keys.
-`Object.keys(web.settings)` is `["mapTimeout", "leader", "editor"]`.
+`Object.keys(web.settings)` is `["mapTimeout", "leader", "editor", "incsearch"]`.
 
 #### `web.settings.mapTimeout`
 
@@ -453,6 +453,24 @@ web.settings.editor = null;                          // unset (the default)
 - The editor gets the field's text in a file of mode 0600 in `$XDG_RUNTIME_DIR/web/edit/` (0700). Your
   editor may still keep its own copies (vim's swap and undo files, shada, an LSP); configure it if that
   matters for what you type in web.
+
+#### `web.settings.incsearch` (2026-12-10, user; C-INCSEARCH)
+
+Live incremental search preview while typing `/` or `:regex` (vim's `incsearch`). Default `false`.
+
+```js
+web.settings.incsearch = true;   // highlight & scroll to matches live while typing / or :regex
+web.settings.incsearch;          // true
+```
+
+- `true` or `false`; anything else throws `TypeError` `"web.settings.incsearch must be true or false"` and
+  the setting keeps its value.
+- When `true`, typing in `/` or `:regex <delim><pattern>` (immediately after the opening delimiter, and with
+  flags once the closing delimiter is typed) highlights matches, scrolls to the first match at or below the
+  starting viewport, and shows `[i/N]` (or `Pattern not found` / regex error) on the right side of the bar.
+- `Esc`, backspacing to empty, or clicking away restores the starting scroll position and any prior search
+  highlights without changing selection or focus. `Enter` commits and autoselects the previewed match.
+- `:source` puts it back to `false` before running `init.js` again.
 
 ### `web.buffers.list()` (2026-11-25, user; C-SCRIPT-BUFLIST)
 
