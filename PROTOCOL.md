@@ -135,11 +135,14 @@ C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4
 | `search-text <tab\|-> <req> <mode> max <n>` | `{"cmd":"search-text","req":7,"query":"deploy","mode":"literal","max_per_tab":1,"snippet_len":120}`, optional `"tab":4` | C-BUFSEARCH: search the visible text of page `tab`, without `tab` of **every** page (shown or hidden). Each page searched answers with one `search-result` with the same `req` ("Searching page text"). `mode` `literal` (default), `case`, `fuzzy`; `max_per_tab` default 1, at most 100; `snippet_len` default 120, kept within 16-1000. The text form (the host's log) never holds the query |
 | `popup-open <id> <n>` | `{"cmd":"popup-open","tab":1,"popup":7}` | open blocked popup `n` of page `id` ("Popups"); answered by a `tab-created` with `opener` (`cause` `popup-open` or `popup-fresh`); an unknown page or popup (already opened, or forgotten at a new document): `error` |
 | `file-dialog-result <id> <path>...` | `{"cmd":"file-dialog-result","id":3,"paths":["/home/u/a.png"]}` | C-FILEPICK: the answer to a `file-dialog` event; no `paths` (or an empty list) = cancelled. Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
+| `context-menu <req>` | `{"cmd":"context-menu","req":1}`, optional `"tab":4` | C-CTXMENU: trigger the engine's context menu on the current selection (or caret / focused element) and return its items without showing a native menu popup ("Context menu (C-CTXMENU)"). Answered by `context-menu` with the same `req` |
+| `context-menu-pick <id> <item>` | `{"cmd":"context-menu-pick","id":1,"item":113}` | C-CTXMENU: run item `item` of the open context menu `id` (ends that menu session). Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
+| `context-menu-cancel <id>` | `{"cmd":"context-menu-cancel","id":1}` | C-CTXMENU: cancel the open context menu `id` without running an item. Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
 | `close-all` | `{"cmd":"close-all"}` | C-CLOSE-POLITE: close **every** page politely: each runs its `beforeunload` (CEF `CloseBrowser(false)`), so a page may show its "Leave site?" dialog; a page whose user chooses to stay stays open and the host keeps running normally (`new-tab` etc. still work). `tab-closed` is sent for each page that closes; the host exits after the last one has closed. Sent again, it asks the remaining pages again |
 | `quit` | `{"cmd":"quit"}` | close **every** page, forced (CEF `CloseBrowser(true)`). CEF 156 still runs `beforeunload` then and would show the dialog: the host answers it "Leave" itself while quitting (`beforeunload answered Leave without a dialog`). If a page still has not closed 2 s later (a dialog that was already on screen), the host ends anyway (`quit: N page(s) did not close; ending anyway`, then it exits with status 0 without CEF's shutdown). **SIGTERM to the host is the same as `quit`** (it logs `SIGTERM: forced quit`) |
 
 **`tab` on page commands.** `open`, `back`, `forward`, `reload`, `stop`, `find`, `find-clear`,
-`blur-field`, `focus-field`, `selection`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
+`blur-field`, `focus-field`, `selection`, `context-menu`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
 hidden; without it on the shown page. An unknown `tab` is an `error`, except for the field commands
 ("Field edit"). `forget-site`, `caret` and `set-focus-existing` are host-wide. `search-text` without `tab` means every page,
 not the shown one; with an unknown `tab` it is answered `skipped: closed` ("Searching page text").
@@ -161,6 +164,7 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 | `editable-focused <id> true\|false` | `{"event":"editable-focused","tab":1,"focused":true}` |
 | `field-result <id> <op> <ok>` | `{"event":"field-result","tab":1,"op":"last","ok":true}` |
 | `selection <tab> <req> <n> chars [fallback]` | `{"event":"selection","tab":4,"req":7,"text":"..."}`, optional `"fallback":true` when empty and the host triggered a native copy (the text form never holds the text, "Selection (C-YANK)") |
+| `context-menu <tab> <req> id=<id> <n> items` | `{"event":"context-menu","tab":1,"req":1,"id":1,"items":[{"id":113,"label":"Copy"}]}` (`id` 0 when empty; the text form never holds labels, "Context menu (C-CTXMENU)") |
 | `field-read-result <tab> <id> ok <kind> <n> chars`, `field-read-result <tab> <id> failed <reason>` | `{"event":"field-read-result","tab":1,"id":1,"ok":true,"kind":"textarea","text":"..."}`, `{"event":"field-read-result","tab":1,"id":1,"ok":false,"reason":"password"}` (the text form never holds the text, "Field edit") |
 | `field-write-result <tab> <id> ok`, `field-write-result <tab> <id> failed <reason>` | `{"event":"field-write-result","tab":1,"id":1,"ok":true}`, `{"event":"field-write-result","tab":1,"id":1,"ok":false,"reason":"disconnected"}` |
 | `search-result <tab> <req> <n> matches`, `search-result <tab> <req> skipped <reason>` | `{"event":"search-result","tab":4,"req":7,"matches":[{"snippet":"...","score":42}],"total":3}`, `{"event":"search-result","tab":5,"req":7,"matches":[],"total":0,"skipped":"crashed"}` (the text form never holds a snippet, "Searching page text") |
@@ -292,6 +296,30 @@ with the same `req` answers it, once.
   <n> chars` (or `selection <tab> <req> 0 chars fallback` when `fallback` is `true`), with `n` the
   text's length in characters, never the text: a copied password or message must not land in a log.
   The shell logs the same form for the event it receives.
+
+## Context menu (C-CTXMENU)
+
+`:contextMenu [filter]` triggers the engine's context menu on the current selection (or caret /
+focused element) without showing a native menu popup, exposing every actionable item the engine
+provides to the shell's picker. Regular mouse right-clicks remain suppressed (C-NOMENU), so pages
+with their own `contextmenu` handlers keep working.
+
+- **Trigger (`web-host-cef`):** `context-menu <req>` arms capture for `tab` (cancelling any
+  previous armed request or open menu for that tab), queries the focused frame (else main frame)
+  via `ctxmenu.js`, and triggers the menu either with a synthetic right-click at the non-collapsed
+  DOM selection's viewport rect or with Chromium's native Menu key (`VKEY_APPS`) when an editable
+  field is focused or there is no non-collapsed text selection. If no menu opens within 500 ms
+  (e.g. the page's `contextmenu` handler called `preventDefault()`), the host disarms and emits
+  `context-menu` with `id: 0, items: []`.
+- **Items:** when armed, `on_before_context_menu` keeps CEF's `MenuModel` intact and
+  `run_context_menu` walks it recursively (checking `type_at` for submenus, flattening labels as
+  `"Submenu > Item"`, stripping `&` mnemonics, skipping separators and invisible/disabled items),
+  holds `RunContextMenuCallback` under `id`, returns handled (`1`), and emits `context-menu`.
+- **Pick / cancel:** `context-menu-pick` runs `callback.cont(item, 0)` and ends `id`;
+  `context-menu-cancel` runs `callback.cancel()` and ends `id`. Navigation, crash, tab close, or
+  host quit cancel any open menu for that tab automatically.
+- **Log:** both host and shell log `context-menu <tab> <req> id=<id> <n> items` only, never item
+  labels (Chromium embeds selected text in items such as `"Search Google for ..."`).
 
 ## Field edit (C-FIELDEDIT)
 

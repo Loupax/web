@@ -156,6 +156,23 @@ pub enum Command {
         #[serde(default)]
         paths: Vec<String>,
     },
+    /// C-CTXMENU: trigger the engine's context menu on the current selection (or caret / focused
+    /// element) of this page and return all items without showing a native menu popup. Answered by
+    /// a `context-menu` event with the same `req`.
+    ContextMenu {
+        req: u64,
+    },
+    /// C-CTXMENU: run item `item` of the open context menu `id` (ends that menu session). Unknown
+    /// or already-ended `id` is ignored.
+    ContextMenuPick {
+        id: u64,
+        item: i32,
+    },
+    /// C-CTXMENU: cancel the open context menu `id` without running an item. Unknown or
+    /// already-ended `id` is ignored.
+    ContextMenuCancel {
+        id: u64,
+    },
 }
 
 fn one() -> u32 {
@@ -250,6 +267,13 @@ pub fn accept_list(filters: &[String], extensions: &[String], descriptions: &[St
             description: at(descriptions, i),
         })
         .collect()
+}
+
+/// C-CTXMENU: one actionable item of a `context-menu` event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextMenuItem {
+    pub id: i32,
+    pub label: String,
 }
 
 /// `focus-field`'s field (C-AUTOFOCUS).
@@ -429,6 +453,15 @@ pub enum Event {
         text: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         fallback: bool,
+    },
+    /// C-CTXMENU: the answer to `context-menu` `req`: the open menu handle `id` (0 when `items` is
+    /// empty and no menu is open) and all actionable items the engine provided. Its text form logs
+    /// only the count, never item labels (Chrome embeds selected text in "Search Google for ...").
+    ContextMenu {
+        tab: TabId,
+        req: u64,
+        id: u64,
+        items: Vec<ContextMenuItem>,
     },
     /// C-FIELDEDIT: the answer to `field-read`: the field's `kind` (`input`, `textarea`) and `text`,
     /// or `reason` (`no-field`, `password`, `type`, `disabled`, `read-only`, `too-large`, ...). Its
@@ -659,6 +692,9 @@ pub fn event_text(ev: &Event) -> String {
         Event::Selection { tab, req, text, fallback } => {
             let fb = if *fallback { " fallback" } else { "" };
             format!("selection {tab} {req} {} chars{fb}", text.chars().count())
+        }
+        Event::ContextMenu { tab, req, id, items } => {
+            format!("context-menu {tab} {req} id={id} {} items", items.len())
         }
         // C-FIELDEDIT: as `selection`, never the field's text.
         Event::FieldReadResult {
@@ -2053,5 +2089,52 @@ mod tests {
         assert_eq!(command_log_text(line), "search-text 3 8 literal max 1");
         let broken = r#"{"cmd":"search-text","req":7,"query":"my secret"#;
         assert!(!command_log_text(broken).contains("secret"));
+    }
+
+    #[test]
+    fn context_menu_commands_and_event() {
+        assert_eq!(
+            parse_command_tab(r#"{"cmd":"context-menu","tab":2,"req":5}"#).unwrap(),
+            (Command::ContextMenu { req: 5 }, Some(2))
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"context-menu-pick","id":9,"item":113}"#).unwrap(),
+            Command::ContextMenuPick { id: 9, item: 113 }
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"context-menu-cancel","id":9}"#).unwrap(),
+            Command::ContextMenuCancel { id: 9 }
+        );
+        for bad in [
+            r#"{"cmd":"context-menu"}"#,
+            r#"{"cmd":"context-menu-pick","id":9}"#,
+            r#"{"cmd":"context-menu-cancel"}"#,
+        ] {
+            assert!(parse_command(bad).is_err(), "{bad:?} parsed");
+        }
+        let ev = Event::ContextMenu {
+            tab: 2,
+            req: 5,
+            id: 9,
+            items: vec![
+                ContextMenuItem {
+                    id: 113,
+                    label: "Copy".into(),
+                },
+                ContextMenuItem {
+                    id: 50191,
+                    label: "Search Google for \"hunter2\"".into(),
+                },
+            ],
+        };
+        assert_eq!(
+            encode_event(&ev),
+            r#"{"event":"context-menu","tab":2,"req":5,"id":9,"items":[{"id":113,"label":"Copy"},{"id":50191,"label":"Search Google for \"hunter2\""}]}"#
+        );
+        let back: Event = serde_json::from_str(&encode_event(&ev)).unwrap();
+        assert_eq!(back, ev);
+        let logged = event_text(&ev);
+        assert_eq!(logged, "context-menu 2 5 id=9 2 items");
+        assert!(!logged.contains("hunter2"));
     }
 }

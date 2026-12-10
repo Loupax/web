@@ -15,6 +15,7 @@ mod cmdhist;
 mod completion;
 mod config;
 mod control;
+mod ctxmenu;
 mod desktop_selection;
 mod dmabuf;
 mod external;

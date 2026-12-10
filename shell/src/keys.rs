@@ -451,6 +451,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "bufferNew",
     "bufferNext",
     "bufferPrev",
+    "contextMenu",
     "echo",
     "fieldEdit",
     "forget-site",
@@ -830,6 +831,11 @@ pub struct Keys {
     pub filedlg: Option<crate::filepick::FileDlg>,
     /// C-FILEPICK: the directory the last chooser ended in, where the next one starts.
     pub file_dir: Option<PathBuf>,
+    /// C-CTXMENU: the last `context-menu` request's number, the in-flight request, and the open
+    /// menu handle while its picker is shown (`ctxmenu.rs`).
+    pub(crate) ctxmenu_req: u64,
+    pub(crate) ctxmenu_waiting: Option<crate::ctxmenu::CtxMenuWait>,
+    pub ctxmenu: Option<crate::ctxmenu::CtxMenu>,
     /// The buffers (C4, `buffers.rs`); `url`, `title`, `search` and `popup_return` above are the
     /// current buffer's.
     pub buffers: crate::buffers::Buffers,
@@ -898,6 +904,9 @@ impl Keys {
             picker: None,
             filedlg: None,
             file_dir: None,
+            ctxmenu_req: 0,
+            ctxmenu_waiting: None,
+            ctxmenu: None,
             buffers: crate::buffers::Buffers::new(),
             bell: Default::default(),
             notices: Default::default(),
@@ -1969,6 +1978,8 @@ impl Keys {
         self.gi_waiting = false;
         // C-YANK: the old document's selection is not what the user sees any more.
         self.yank_waiting = None;
+        // C-CTXMENU: a navigation cancels the menu at the host.
+        self.context_menu_navigated();
         if self.search.session {
             self.forget_session();
             self.message.clear();
@@ -2049,6 +2060,8 @@ impl Keys {
         }
         // C-FILEPICK: a chooser that ends without an answer (Esc, a click) is cancelled at the host.
         self.file_dialog_cancelled();
+        // C-CTXMENU: a context menu closed without picking an item is cancelled at the host.
+        self.context_menu_cancelled();
     }
 
     /// The state directory (the history file's), if any.
@@ -2424,6 +2437,8 @@ impl Keys {
             // C-FIELDEDIT (KEYS.md ":fieldEdit"): the focused text field in `web.settings.editor`.
             ("fieldEdit", []) => self.field_edit(),
             ("fieldEdit", _) => self.fail("web: usage: :fieldEdit".to_string()),
+            // C-CTXMENU: trigger the engine's context menu on the current selection / caret.
+            ("contextMenu", rest) => self.context_menu(&rest.join(" ")),
             // C4 (KEYS.md "Buffers"): camelCase names with vim's aliases.
             ("bufferAlternate", []) => self.buffer_alternate(),
             ("bufferAlternate", _) => self.fail("web: usage: :bufferAlternate".to_string()),

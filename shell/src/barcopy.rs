@@ -383,6 +383,7 @@ impl Keys {
                 .unwrap_or_default(),
             PickAction::Message(m) => m.clone(),
             PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => path.clone(),
+            PickAction::ContextMenu { label, .. } => label.clone(),
         }
     }
 
