@@ -3228,10 +3228,6 @@ impl Keys {
         let question = asking.map(|(name, row)| match (name, &row.action) {
             ("history", crate::picker::PickAction::Open(u)) => format!("delete history entry {u}? (y/n)"),
             ("bookmarks", crate::picker::PickAction::Open(u)) => format!("delete bookmark {u}? (y/n)"),
-            (_, crate::picker::PickAction::Buffer(n)) => {
-                let label = row.label.split_once(' ').map_or(row.label.as_str(), |(_, l)| l);
-                format!("kill buffer {n} {label}? (y/n)")
-            }
             _ => String::new(),
         });
         let prompt = if question.is_some() { None } else { prompt };

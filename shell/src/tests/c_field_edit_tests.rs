@@ -577,12 +577,14 @@ fn null_switches_off_a_built_in_picker_key() {
     type_line(&mut k, "ls");
     assert_eq!(k.vim_mode, VimMode::Pick);
     press(&mut k, KeyInput::ch('d').ctrl());
-    assert!(k.picker.as_ref().is_some_and(|p| p.confirm.is_none()), "no question: Ctrl-d is off");
-    // Without null the built-in asks.
+    assert_eq!(k.url, "https://a.test/", "buffer untouched: Ctrl-d is off");
+    assert_eq!(k.message, "");
+    // Without null the built-in kills the buffer immediately.
     let mut k = shell("", &d);
     type_line(&mut k, "ls");
     press(&mut k, KeyInput::ch('d').ctrl());
-    assert!(k.picker.as_ref().is_some_and(|p| p.confirm.is_some()));
+    assert_eq!(k.message, "buffer 1 killed");
+    assert_eq!(k.url, "about:blank");
     // A "p" mapping goes with null.
     let mut k = shell(r#"web.map("p", "<C-x>", () => {}); web.map("p", "<C-x>", null);"#, &d);
     assert!(k.scripts.as_ref().unwrap().pick_map(&parse_map_keys("<C-x>").unwrap()[0]).is_none());

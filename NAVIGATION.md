@@ -84,7 +84,7 @@ through matches, `Right` accepts, `Delete` hides it. `Up` / `Down` recall earlie
 
 History, bookmarks, buffers and the other lists work the same way: type to fuzzy-filter, move with
 `Up` / `Down` or `Ctrl-p` / `Ctrl-n`, `Enter` to choose, `Esc` to close. `Ctrl-y` copies the selected
-row. `Ctrl-d` deletes a history entry, bookmark or buffer after asking.
+row. `Ctrl-d` deletes a history entry or bookmark after asking, or kills a buffer in `:ls` right away.
 
 When a page asks for a file, web shows its own chooser as such a list: `Enter` opens a directory or
 picks a file, `Tab` marks several, `Backspace` on an empty filter goes up.

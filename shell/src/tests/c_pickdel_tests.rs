@@ -153,7 +153,7 @@ fn t158_ctrl_d_asks() {
 }
 
 #[test]
-fn t158_the_question_for_bookmarks_and_buffers() {
+fn t158_the_question_for_bookmarks_and_no_question_for_buffers() {
     let d = Dir::new("t158-b");
     d.file("bookmarks", "https://a.test/\tSite A\n");
     let mut k = keys_in(&d);
@@ -169,7 +169,9 @@ fn t158_the_question_for_bookmarks_and_buffers() {
     k.title = "Page one".into();
     run(&mut k, "ls");
     ctrl_d(&mut k);
-    assert_eq!(k.bar_view().message, "kill buffer 1 Page one? (y/n)");
+    assert!(k.picker.as_ref().unwrap().confirm.is_none());
+    assert_eq!(k.message, "buffer 1 killed");
+    assert_eq!(k.url, "about:blank");
 }
 
 #[test]
@@ -324,13 +326,11 @@ fn t159_a_switch_set_false_deletes_without_asking() {
 }
 
 #[test]
-fn t159_the_buffers_switch_set_false_kills_without_asking() {
-    let mut k = two_buffers();
-    with_script(&mut k, "web.buffers.deleteConfirmation = false;");
-    run(&mut k, "ls");
-    press(&mut k, KeyInput::ch('p').ctrl());
-    ctrl_d(&mut k);
-    assert_eq!(k.message, "buffer 1 killed");
+fn t159_buffers_have_no_delete_confirmation_switch() {
+    let mut k = Keys::new(None, String::new(), None);
+    with_script(&mut k, "if ('deleteConfirmation' in web.buffers) throw new Error('unexpected');");
+    let mut k = Keys::new(None, String::new(), None);
+    assert!(!k.load_script_source("init.js", "web.buffers.deleteConfirmation = false;", BUDGET));
 }
 
 #[test]
@@ -338,15 +338,13 @@ fn t159_each_switch_is_its_own() {
     let d = Dir::new("t159-own");
     d.file("history", HISTORY);
     let mut k = keys_in(&d);
-    with_script(
-        &mut k,
-        "web.bookmarks.deleteConfirmation = false; web.buffers.deleteConfirmation = false;",
-    );
+    with_script(&mut k, "web.bookmarks.deleteConfirmation = false;");
     run(&mut k, "historySearch");
     ctrl_d(&mut k);
     assert!(k.picker.as_ref().unwrap().confirm.is_some(), "history still asks");
     let s = k.scripts.as_ref().unwrap();
     assert!(s.delete_confirmation("history"));
+    assert!(!s.delete_confirmation("bookmarks"));
     assert!(!s.delete_confirmation("buffers"));
     assert!(s.delete_confirmation("popups"));
 }
@@ -375,13 +373,14 @@ fn t166_source_puts_the_switches_back_to_true() {
     let mut k = keys_in(&d);
     with_script(
         &mut k,
-        "web.history.deleteConfirmation = false; web.buffers.deleteConfirmation = false;",
+        "web.history.deleteConfirmation = false; web.bookmarks.deleteConfirmation = false;",
     );
     assert!(!k.scripts.as_ref().unwrap().delete_confirmation("history"));
+    assert!(!k.scripts.as_ref().unwrap().delete_confirmation("bookmarks"));
     k.source();
     // No file behind it now: the runtime is gone or new, every switch is true again.
     assert!(k.scripts.as_ref().is_none_or(|s| s.delete_confirmation("history")));
-    assert!(k.scripts.as_ref().is_none_or(|s| s.delete_confirmation("buffers")));
+    assert!(k.scripts.as_ref().is_none_or(|s| s.delete_confirmation("bookmarks")));
 }
 
 // ---------- T165: :ls ----------
@@ -400,14 +399,13 @@ fn two_buffers() -> Keys {
 }
 
 #[test]
-fn t165_ctrl_d_y_on_another_buffer_kills_it_and_keeps_the_list() {
+fn t165_ctrl_d_on_another_buffer_kills_it_immediately_and_keeps_the_list() {
     let mut k = two_buffers();
     run(&mut k, "ls");
     press(&mut k, KeyInput::ch('p').ctrl());
     assert!(k.pick_log().contains("buffer 1"), "{}", k.pick_log());
     ctrl_d(&mut k);
-    assert_eq!(k.bar_view().message, "kill buffer 1 Page one? (y/n)");
-    press(&mut k, KeyInput::ch('y'));
+    assert!(k.picker.as_ref().unwrap().confirm.is_none());
     assert_eq!(k.message, "buffer 1 killed");
     assert_eq!(k.vim_mode, VimMode::Pick);
     assert!(k.pick_log().contains("[1/1 of 1] buffer 2"), "{}", k.pick_log());
@@ -415,13 +413,13 @@ fn t165_ctrl_d_y_on_another_buffer_kills_it_and_keeps_the_list() {
 }
 
 #[test]
-fn t165_ctrl_d_y_on_the_current_buffer_switches_and_keeps_pick() {
+fn t165_ctrl_d_on_the_current_buffer_switches_and_keeps_pick() {
     let mut k = two_buffers();
     run(&mut k, "ls");
     press(&mut k, KeyInput::ch('n').ctrl());
     assert!(k.pick_log().contains("buffer 2"), "{}", k.pick_log());
     ctrl_d(&mut k);
-    press(&mut k, KeyInput::ch('y'));
+    assert!(k.picker.as_ref().unwrap().confirm.is_none());
     assert_eq!(k.vim_mode, VimMode::Pick, "the list stays open");
     assert_eq!(k.buffers.current, 1, "the page behind switched to the alternate");
     assert!(k.pick_log().contains("[1/1 of 1] buffer 1"), "{}", k.pick_log());
@@ -435,7 +433,7 @@ fn t165_the_only_buffer_is_replaced_by_about_blank_and_one_row_stays() {
     k.url = "https://a.test/".into();
     run(&mut k, "ls");
     ctrl_d(&mut k);
-    press(&mut k, KeyInput::ch('y'));
+    assert!(k.picker.as_ref().unwrap().confirm.is_none());
     assert_eq!(k.vim_mode, VimMode::Pick);
     assert_eq!(k.buffers.list.len(), 1);
     assert_eq!(k.url, "about:blank");

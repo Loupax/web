@@ -52,7 +52,7 @@ fn t240_off_sends_nothing() {
     let mut k = shell("");
     k.sync_focus_existing();
     assert_eq!(sent(&mut k), Vec::<bool>::new());
-    let mut k = shell("web.buffers.deleteConfirmation = false;");
+    let mut k = shell("web.history.deleteConfirmation = false;");
     assert_eq!(sent(&mut k), Vec::<bool>::new());
     let mut k = shell("web.buffers.focusExisting = false;");
     assert_eq!(sent(&mut k), Vec::<bool>::new());
