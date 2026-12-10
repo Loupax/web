@@ -2,6 +2,28 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-10 `:regex` command and unified JS in-page finder (C-REGEX)
+
+User (2026-12-10): add regex search via a `:regex` command with arbitrary delimiters (e.g.
+`:regex /something/`, `:regex #foo#i`), route literal `/` through the same finder under the hood,
+use JavaScript's `RegExp` flavor, keep smartcase on `/` while making no assumptions on `:regex`,
+autoselect the first match on search, and have `:yank` (`y`) copy the selected match.
+
+- **`:regex <delim><pattern><delim>[flags]`**: first non-whitespace character (non-alphanumeric,
+  non-`\`) is the delimiter; `\<delim>` unescapes to `<delim>` inside the pattern. Standard JS
+  `RegExp` defaults apply (case-sensitive unless `i` is passed; allowed flags `i`, `m`, `s`, `u`,
+  `v`, plus a single `g` accepted as a no-op; no smartcase or custom flags like `c`).
+- **`/` (literal, smartcase)**: stays literal with smartcase (case-insensitive unless an uppercase
+  character is present), regex-escaped and executed by the same renderer-side JS finder (`find.js`,
+  `CSS.highlights` + `adoptedStyleSheets` so strict `style-src` CSP pages still highlight).
+- **Autoselect & `:yank`**: every search and `n`/`N` step selects the active match immediately
+  (`window.getSelection()` for DOM text; `find::active_field_text` fallback in `selection.rs` for
+  unfocused non-password `<input>`/`<textarea>` matches so searching never hijacks focus into
+  INPUT), so `y` copies the active match at once. `find-clear` (`Esc`/`Enter`) removes highlights,
+  keeps the selection, and focuses the match's link/button/field.
+- **PDFs**: Chromium's PDFium viewer exposes no DOM text; on `application/pdf` pages, literal `/`
+  falls back to native `CefBrowserHost::Find`, while `:regex` returns a clear status-bar error.
+
 ## 2026-12-09 `:yank` automatic fallback to native copy for canvas/custom-selection pages
 
 User (2026-12-09): copying from Google Docs did not work because Docs renders on `<canvas>` with a

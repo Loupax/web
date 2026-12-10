@@ -829,8 +829,13 @@ impl State {
                 self.apply_key_effects(0);
             }
             Event::FindResult {
-                id, index, count, wrapped, ..
-            } => self.keys.find_result_wrapped(id, index, count, wrapped),
+                id,
+                index,
+                count,
+                wrapped,
+                error,
+                ..
+            } => self.keys.find_result_full(id, index, count, wrapped, error),
             // A page that loaded clears the last message (a failed load keeps its error), except a script's
             // error or an `:echo` (C-SCRIPT-ERRBAR: they stay until the user's next key).
             Event::Load {

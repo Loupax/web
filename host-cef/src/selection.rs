@@ -73,7 +73,7 @@ pub fn renderer_message(frame: Option<&mut Frame>, msg: &ProcessMessage) -> bool
     let req = msg.argument_list().map(|a| a.int(0)).unwrap_or(0);
     let id = frame_id(frame);
     let found = SELECTIONS.with(|v| v.borrow().iter().find(|(i, _, _)| *i == id).map(|(_, c, f)| (c.clone(), f.clone())));
-    let (text, allow_fallback) = match found {
+    let (mut text, mut allow_fallback) = match found {
         Some((mut context, f)) => match f.execute_function_with_context(Some(&mut context), None, Some(&[])) {
             Some(r) if r.is_null() != 0 => (String::new(), false),
             Some(r) if r.is_string() != 0 => {
@@ -85,6 +85,16 @@ pub fn renderer_message(frame: Option<&mut Frame>, msg: &ProcessMessage) -> bool
         },
         None => (String::new(), true),
     };
+    // C-REGEX: if the active find match is inside an unfocused non-password <input>/<textarea>,
+    // `selection.js` sees no DOM selection (we keep the field unfocused during search so we stay
+    // in NORMAL mode). Return that matched text so `:yank` / `y` copies it immediately.
+    if text.is_empty() && allow_fallback {
+        let field_match = crate::find::active_field_text(&id);
+        if !field_match.is_empty() {
+            text = field_match;
+            allow_fallback = false;
+        }
+    }
     if let Some(mut reply) = process_message_create(Some(&CefString::from(SELECTION_RESULT_MSG))) {
         if let Some(a) = reply.argument_list() {
             a.set_int(0, req);

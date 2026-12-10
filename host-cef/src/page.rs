@@ -68,21 +68,13 @@ struct Page {
     /// C-AUTOFOCUS: the frame (CEF's identifier) of the last `editable-focused true`: where
     /// `blur-field` and `focus-field last` run.
     focus_frame: Option<String>,
-    find_query: Option<String>,
+    /// Native CEF `Find` fallback state (used for literal `/` on `application/pdf` pages).
     find_index: i32,
-    /// A new find session still to step once it has counted matches (see Command::Find):
+    /// A new native find session still to step once it has counted matches:
     /// the query, `forward` and `match_case` for `CefBrowserHost::Find`.
     find_step: Option<(String, i32, i32)>,
-    /// The id of the `find` whose `find-result` is still owed (C5-STALE). CEF also reports
-    /// results nobody asked for (a stale `0 0` at a load start): with no request pending
-    /// they are dropped, and a result carries the id of the request it answers.
+    /// The id of the native `find` whose `find-result` is still owed (C5-STALE).
     find_pending: Option<u64>,
-    /// C5b: a find from the top of the screen waits for the page's `web-host.find-start` line:
-    /// (query, forward, match_case).
-    find_start: Option<(String, i32, i32)>,
-    /// C5b: the page said there is no match at or below the top of the screen (the find
-    /// wrapped); goes out with the `find-result`.
-    find_wrapped: bool,
     /// The shell sent `stop` and no load has started since.
     stop_requested: bool,
     /// C-POPUPS: the popups blocked since the page's last cross-document load start, oldest first.
@@ -592,6 +584,7 @@ wrap_client! {
                 || crate::field_edit::result_message(page_of(&browser), msg)
                 || crate::bufsearch::result_message(page_of(&browser), msg)
                 || crate::ctxmenu::result_message(page_of(&browser), browser.as_deref(), msg)
+                || crate::find::result_message(page_of(&browser), browser.as_deref(), msg)
             {
                 return 1;
             }
@@ -687,27 +680,6 @@ wrap_display_handler! {
             if same_doc {
                 same_document(id);
             }
-        }
-
-        // C5b: the answer of find_start.js. A page can print the same line; the worst it does
-        // is start a waiting find early, or claim a wrap.
-        fn on_console_message(
-            &self,
-            browser: Option<&mut Browser>,
-            _level: LogSeverity,
-            message: Option<&CefString>,
-            _source: Option<&CefString>,
-            _line: ::std::os::raw::c_int,
-        ) -> ::std::os::raw::c_int {
-            let m = message.map(|m| m.to_string()).unwrap_or_default();
-            let Some(wrapped) = m.strip_prefix("web-host.find-start:") else { return 0 };
-            let Some(id) = page_of(&browser) else { return 0 };
-            let Some((query, forward, match_case)) = with_page(id, |p| p.find_start.take()).flatten() else { return 1 };
-            with_page(id, |p| p.find_wrapped = wrapped == "1");
-            if let Some(h) = browser.as_ref().and_then(|b| b.host()) {
-                start_find(id, &h, &query, forward, match_case, false);
-            }
-            1
         }
 
         fn on_title_change(&self, browser: Option<&mut Browser>, title: Option<&CefString>) {
@@ -1002,6 +974,7 @@ wrap_life_span_handler! {
             crate::ctxmenu::clear_tab(id, "closed");
             crate::field_edit::forget_tab(id);
             crate::bufsearch::forget_tab(id);
+            crate::find::forget(id);
             emit(Event::TabClosed { tab: id });
             // The last page gone ends the host only on `quit` (or standalone, when its window was
             // closed): the shell opens a new page before it closes its last one (PROTOCOL.md).
@@ -1069,6 +1042,7 @@ wrap_load_handler! {
             // C-BUFSEARCH: a new load has a renderer again.
             crate::bufsearch::set_crashed(id, false);
             crate::ctxmenu::clear_tab(id, "navigated");
+            crate::find::forget(id);
             // TransitionType wraps a #[repr(u32)] enum that really is a bit set
             // (source | qualifier flags): read the raw value.
             let raw: u32 = unsafe { std::mem::transmute_copy(&transition_type) };
@@ -1079,10 +1053,8 @@ wrap_load_handler! {
                 p.stop_requested = false;
                 p.period_load = true;
                 p.addr_pending = false;
-                p.find_query = None;
                 p.find_step = None;
                 p.find_pending = None;
-                p.find_start = None;
                 // C-POPUPS: another document: its blocked popups go (the shell's list too).
                 p.blocked.clear();
                 p.focus_frame = None;
@@ -1228,6 +1200,7 @@ wrap_request_handler! {
             });
             crate::bufsearch::set_crashed(id, true);
             crate::ctxmenu::clear_tab(id, "crashed");
+            crate::find::forget(id);
             emit(Event::Crashed { tab: id, reason });
         }
     }
@@ -1277,12 +1250,15 @@ wrap_find_handler! {
             }
             // Intermediate updates carry partial counts; the shell gets the final one.
             if final_update != 0 {
-                let wrapped = with_page(id, |p| {
-                    p.find_pending = None;
-                    std::mem::take(&mut p.find_wrapped)
-                })
-                .unwrap_or(false);
-                emit(Event::FindResult { tab: id, id: find_id, index: if count == 0 { 0 } else { index }, count, wrapped });
+                with_page(id, |p| p.find_pending = None);
+                emit(Event::FindResult {
+                    tab: id,
+                    id: find_id,
+                    index: if count == 0 { 0 } else { index },
+                    count,
+                    wrapped: false,
+                    error: None,
+                });
             }
         }
     }
@@ -1498,27 +1474,35 @@ pub fn close_all_politely() {
     }
 }
 
-/// The page script that puts the selection at the top of the screen (find_start.js), called with
-/// the query and the case flag.
-fn find_start_js(query: &str, match_case: bool) -> String {
-    let q = serde_json::to_string(query).expect("a string serializes");
-    // JSON allows U+2028/2029 inside strings, JavaScript before ES2019 did not: escape them.
-    let q = q.replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
-    format!("{}({q}, {match_case});", include_str!("find_start.js"))
-}
-
-/// Starts (or steps) the engine's find. A new session counts the matches but activates none
-/// (active ordinal 0); on_find_result steps once so the first (or, for prev, last) match is
-/// active, as in a browser's find bar, and reports only that.
-fn start_find(id: TabId, h: &BrowserHost, query: &str, forward: i32, match_case: i32, again: bool) {
-    with_page(id, |p| p.find_step = (!again).then(|| (query.to_string(), forward, match_case)));
+/// Starts (or steps) Chromium's native `CefBrowserHost::Find` (used as fallback for literal `/`
+/// on `application/pdf` pages, whose PDFium viewer has no DOM text). A new session counts matches
+/// with active ordinal 0; `HostFindHandler::on_find_result` steps once so match 1 (or last, for
+/// prev) becomes active.
+pub fn start_native_find(id: TabId, browser: &Browser, find_id: u64, query: &str, dir: FindDir, match_case: bool, again: bool) {
+    let Some(h) = browser.host() else {
+        emit(Event::FindResult {
+            tab: id,
+            id: find_id,
+            index: 0,
+            count: 0,
+            wrapped: false,
+            error: None,
+        });
+        return;
+    };
+    let forward = (dir == FindDir::Next) as i32;
+    let mc = match_case as i32;
+    with_page(id, |p| {
+        p.find_pending = Some(find_id);
+        if !again {
+            p.find_index = 0;
+        }
+        p.find_step = (!again).then(|| (query.to_string(), forward, mc));
+    });
     if !again {
-        // After a navigation CEF still holds the old session; the same text would be
-        // taken for the same search and never answer (found live by C5). Ending it
-        // first is what `find-clear` does, which works.
         h.stop_finding(0);
     }
-    h.find(Some(&CefString::from(query)), forward, match_case, again as i32);
+    h.find(Some(&CefString::from(query)), forward, mc, again as i32);
 }
 
 /// Runs one command line from the shell (UI thread).
@@ -1639,44 +1623,22 @@ pub fn run_command(line: &str) {
             dir,
             match_case,
             screen_top,
+            regex,
+            flags,
         } => {
-            let Some(h) = host else { return };
-            let again = with_page(id, |p| {
-                p.find_pending = Some(find_id);
-                p.find_start = None;
-                p.find_wrapped = false;
-                let again = p.find_query.as_deref() == Some(query.as_str());
-                if !again {
-                    p.find_query = Some(query.clone());
-                    p.find_index = 0;
-                }
-                again
-            })
-            .unwrap_or(false);
-            let forward = (dir == FindDir::Next) as i32;
-            if screen_top && !again {
-                // C5b (T23): the engine's find starts from the selection, so first put the
-                // selection at the first text at or below the top of the screen; the page
-                // answers with a console line (see on_console_message) and the find runs then.
-                if let Some(f) = browser.main_frame() {
-                    with_page(id, |p| p.find_start = Some((query.clone(), forward, match_case as i32)));
-                    f.execute_java_script(Some(&CefString::from(find_start_js(&query, match_case).as_str())), None, 0);
-                    return;
-                }
-            }
-            start_find(id, &h, &query, forward, match_case as i32, again);
+            with_page(id, |p| {
+                p.find_pending = None;
+                p.find_step = None;
+            });
+            crate::find::start(id, &browser, find_id, query, dir, match_case, screen_top, regex, flags);
         }
         Command::FindClear => {
             with_page(id, |p| {
-                p.find_query = None;
                 p.find_index = 0;
                 p.find_pending = None;
-                p.find_start = None;
+                p.find_step = None;
             });
-            // Keep the active match selected (C5: Enter on a match acts on it).
-            if let Some(h) = host {
-                h.stop_finding(0);
-            }
+            crate::find::clear(id, &browser);
         }
         // C-AUTOFOCUS: the frame of the last editable focus (else the main frame) for `blur` and
         // `last`; `first` looks in the main frame.
@@ -1727,17 +1689,7 @@ pub fn run_command(line: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_start_js, focus_action_on_activation, focus_action_on_show, FocusAction};
-
-    #[test]
-    fn find_start_js_passes_the_query_as_a_json_string() {
-        let js = find_start_js("a\"b\\c\n</script>\u{2028}", true);
-        assert!(js.ends_with(r#"("a\"b\\c\n</script>\u2028", true);"#), "{js}");
-        assert!(!js.contains('\u{2028}'));
-        let js = find_start_js("needle", false);
-        assert!(js.ends_with(r#"("needle", false);"#));
-        assert!(js.contains("web-host.find-start:"));
-    }
+    use super::{focus_action_on_activation, focus_action_on_show, FocusAction};
 
     #[test]
     fn show_tab_and_activation_focus_in_either_arrival_order() {

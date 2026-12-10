@@ -65,11 +65,11 @@ switch back; press <code>Esc</code> twice.</li>
 <tr><td><code>@</code> <code>@</code></td><td>Repeat the last <code>@:</code> (also <code>:@@</code>)</td></tr>
 <tr><td><code>i</code></td><td>Switch to INPUT mode. If the page focused a field by itself when it loaded (web took that focus away, see above), the field gets it back, so you type into it</td></tr>
 <tr><td><code>g</code> <code>i</code></td><td>Focus a text field and switch to INPUT: the last one you were in on this page, else the first visible one. With no text field the bar says so</td></tr>
-<tr><td><code>/</code></td><td>Search: type the text in the status bar, <code>Enter</code> finds it (all matches are highlighted), <code>Esc</code> cancels</td></tr>
+<tr><td><code>/</code></td><td>Search (literal, smartcase): type the text in the status bar, <code>Enter</code> finds it (all matches are highlighted and the first match at or below the top of the screen is selected), <code>Esc</code> cancels</td></tr>
 <tr><td><code>n</code> / <code>N</code></td><td>Next / previous match (the bar shows <code>[i/N]</code> and says when the search wrapped; <code>Pattern not found: ...</code> when there is none)</td></tr>
 <tr><td><code>Esc</code></td><td>Clear the highlights (the search text is kept for <code>n</code>). The current match stays selected, and a link or button holding it gets the focus</td></tr>
 <tr><td><code>Enter</code></td><td>Goes to the page, which acts on what has focus. After a search it first clears the highlights (as <code>Esc</code>), so it follows the link (or presses the button) holding the current match; a match in a text field focuses the field and switches to INPUT. With nothing focused it does nothing</td></tr>
-<tr><td><code>y</code></td><td>Copy the page's selection to the clipboard (<code>:yank</code>): what you selected with the mouse, the selected part of the focused field, or the match a search left selected (<code>/word</code> <code>Esc</code>)</td></tr>
+<tr><td><code>y</code></td><td>Copy the page's selection to the clipboard (<code>:yank</code>): what you selected with the mouse, the selected part of the focused field, or the active match selected by <code>/</code> or <code>:regex</code></td></tr>
 </table>
 <p>Scrolling is done by giving the page a real key press (<code>Down</code>,
 <code>PageDown</code>, <code>Home</code>, ...), so the page scrolls exactly as
@@ -132,6 +132,7 @@ videos), then single pages. <code>https://</code>, <code>http://</code> and
 <code>www.</code> are ignored when matching.</p>
 <table>
 <tr><th>Command</th><th>Effect</th></tr>
+<tr><td><code>:regex /pattern/[flags]</code></td><td>Search the page with a JavaScript <code>RegExp</code>. Any non-alphanumeric character other than <code>\</code> may be the delimiter (<code>:regex /foo\d+/i</code>, <code>:regex #a/b#i</code>; escape the delimiter with <code>\</code>). Standard JS <code>RegExp</code> defaults apply (case-sensitive unless <code>i</code> is given; flags <code>i</code>, <code>m</code>, <code>s</code>, <code>u</code>, <code>v</code>). The first match at or below the top of the screen is selected automatically (so <code>y</code> copies it at once), and <code>n</code>, <code>N</code>, <code>Esc</code> and <code>Enter</code> work as for <code>/</code></td></tr>
 <tr><td><code>:go &lt;url&gt;</code></td><td>Go to a URL. Without a scheme <code>https://</code> is assumed (<code>:go example.com</code>); <code>/x</code>, <code>./x</code>, <code>../x</code>, <code>#x</code>, <code>?x</code> are relative to the page on screen</td></tr>
 <tr><td><code>:new [url]</code> (<code>:bufferNew</code>)</td><td>Open a new buffer and show it (<code>:bufferAlternate</code> goes back). The address is <code>:go</code>'s (same completion, <code>https://</code> assumed). With no address the buffer is empty and the <code>:go </code> prompt opens (with the page you left filled in, selected), so type the address straight away</td></tr>
 <tr><td><code>:bufferAlternate</code></td><td>Show the buffer shown before the current one (it flips between the last two). There is no default key: map one in <code>init.js</code>, e.g. <code>web.map("n", "&lt;C-^&gt;", ":bufferAlternate&lt;CR&gt;")</code></td></tr>

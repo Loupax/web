@@ -471,6 +471,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "q",
     "quit",
     "refresh",
+    "regex",
     "set",
     "source",
     "yank",
@@ -656,13 +657,90 @@ pub fn smartcase_match_case(query: &str) -> bool {
     query.chars().any(char::is_uppercase)
 }
 
-/// The search the shell keeps (KEYS.md S1-S6, T7, T15-T17, T23-T25, T31). The host's `find`
-/// does the searching and painting; the shell keeps the query, which result it is waiting
-/// for and the last `find-result`, from which the wrap messages are derived.
+/// Usage line for `:regex`.
+pub const REGEX_USAGE: &str = "web: usage: :regex /pattern/[flags]";
+
+/// C-REGEX: parses the raw argument of `:regex <delim><pattern><delim>[flags]`.
+///
+/// The first non-whitespace character is the delimiter (any non-alphanumeric character other
+/// than `\`, e.g. `/`, `#`, `|`, `@`, `~`). `\<delim>` inside the pattern unescapes to a
+/// literal `<delim>`; all other backslash sequences pass through untouched to JavaScript's
+/// `RegExp`. Flags are standard JS `RegExp` flags (`i`, `m`, `s`, `u`, `v`; a single `g` is
+/// accepted as a no-op since global matching is always used; no smartcase or other defaults
+/// are assumed).
+pub fn parse_regex_command(raw: &str) -> Result<(String, String), String> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return Err(REGEX_USAGE.to_string());
+    }
+    let mut chars = s.chars();
+    let delim = chars.next().unwrap();
+    if delim.is_alphanumeric() || delim == '\\' {
+        return Err(REGEX_USAGE.to_string());
+    }
+    let mut pattern = String::new();
+    let mut closed = false;
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                if next == delim {
+                    pattern.push(delim);
+                } else {
+                    pattern.push('\\');
+                    pattern.push(next);
+                }
+            } else {
+                pattern.push('\\');
+            }
+        } else if c == delim {
+            closed = true;
+            break;
+        } else {
+            pattern.push(c);
+        }
+    }
+    if !closed {
+        return Err(format!("web: :regex: missing closing delimiter {delim}"));
+    }
+    if pattern.is_empty() {
+        return Err("web: :regex: empty pattern".to_string());
+    }
+    let raw_flags = chars.as_str();
+    let mut seen = String::new();
+    let mut out_flags = String::new();
+    for f in raw_flags.chars() {
+        if !matches!(f, 'i' | 'm' | 's' | 'u' | 'v' | 'g') {
+            return Err(format!("web: :regex: invalid flag '{f}' (allowed: i, m, s, u, v)"));
+        }
+        if seen.contains(f) {
+            return Err(format!("web: :regex: duplicate flag '{f}'"));
+        }
+        seen.push(f);
+        if f != 'g' {
+            out_flags.push(f);
+        }
+    }
+    if out_flags.contains('u') && out_flags.contains('v') {
+        return Err("web: :regex: flags 'u' and 'v' cannot be combined".to_string());
+    }
+    Ok((pattern, out_flags))
+}
+
+/// The search the shell keeps (KEYS.md S1-S6, T7, T15-T17, T23-T25, T31, C-REGEX). The host's
+/// `find` does the searching and painting; the shell keeps the query, whether it is a `:regex`
+/// search (and its JS flags), which result it is waiting for and the last `find-result`, from
+/// which the wrap messages are derived.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SearchState {
     /// The kept query (`n`/`N` use it; Esc in NORMAL and navigation keep it).
     pub query: Option<String>,
+    /// C-REGEX: true when the kept search came from `:regex`, false for literal `/`.
+    pub regex: bool,
+    /// C-REGEX: JS RegExp flags when `regex` is true (empty for literal `/`).
+    pub flags: String,
+    /// C-REGEX: display text for `Pattern not found: ...` (the delimited `:regex` form, or None
+    /// to show `query` directly).
+    pub display: Option<String>,
     /// The host has a find session (highlights shown, or a count of zero): `find-clear`
     /// ends it.
     pub session: bool,
@@ -1926,13 +2004,41 @@ impl Keys {
         self.search.waiting.clear();
         self.search.index = 0;
         self.search.count = 0;
-        self.send_find(&query, FindDir::Next, true, true);
+        self.send_find(&query, FindDir::Next, true, true, false, "");
         self.search.query = Some(query);
+        self.search.regex = false;
+        self.search.flags.clear();
+        self.search.display = None;
+    }
+
+    /// C-REGEX: `:regex <delim><pattern><delim>[flags]`. Parses the delimited JS RegExp and starts
+    /// a fresh search session from `screen_top` (no smartcase or other assumptions).
+    fn regex_command(&mut self, raw: &str) {
+        let display = raw.trim().to_string();
+        match parse_regex_command(raw) {
+            Ok((pattern, flags)) => self.regex_run(pattern, flags, display),
+            Err(m) => self.fail(m),
+        }
+    }
+
+    fn regex_run(&mut self, pattern: String, flags: String, display: String) {
+        self.message.clear();
+        if self.search.session {
+            self.effects.push(Effect::Send(Command::FindClear));
+        }
+        self.search.waiting.clear();
+        self.search.index = 0;
+        self.search.count = 0;
+        self.send_find(&pattern, FindDir::Next, true, true, true, &flags);
+        self.search.query = Some(pattern);
+        self.search.regex = true;
+        self.search.flags = flags;
+        self.search.display = Some(display);
     }
 
     /// `screen_top`: T23's start (the first match at or below the top of the screen) rather
     /// than where the engine picks.
-    fn send_find(&mut self, query: &str, dir: FindDir, fresh: bool, screen_top: bool) {
+    fn send_find(&mut self, query: &str, dir: FindDir, fresh: bool, screen_top: bool, regex: bool, flags: &str) {
         self.search.session = true;
         self.search.last_id += 1;
         let id = self.search.last_id;
@@ -1941,8 +2047,10 @@ impl Keys {
             id,
             query: query.to_string(),
             dir,
-            match_case: smartcase_match_case(query),
+            match_case: if regex { false } else { smartcase_match_case(query) },
             screen_top,
+            regex,
+            flags: if regex { flags.to_string() } else { String::new() },
         }));
     }
 
@@ -1952,10 +2060,12 @@ impl Keys {
             self.message = NO_PREVIOUS_SEARCH.to_string();
             return;
         };
+        let regex = self.search.regex;
+        let flags = self.search.flags.clone();
         // No host session (Esc, a navigation, or the page changed): the host starts a new
         // one, at its first (n) or last (N) match, so no wrap can be told.
         let fresh = !self.search.session;
-        self.send_find(&query, dir, fresh, false);
+        self.send_find(&query, dir, fresh, false, regex, &flags);
     }
 
     /// T7: highlights go, the query stays.
@@ -2006,12 +2116,18 @@ impl Keys {
     /// answers only the latest) and are dropped with it.
     #[cfg(test)]
     pub fn find_result(&mut self, id: u64, index: u32, count: u32) {
-        self.find_result_wrapped(id, index, count, false);
+        self.find_result_full(id, index, count, false, None);
     }
 
     /// `wrapped` (C5b, T23): the host found no match at or below the top of the screen and
     /// went to the first one: the BOTTOM wrap message.
+    #[cfg(test)]
     pub fn find_result_wrapped(&mut self, id: u64, index: u32, count: u32, wrapped: bool) {
+        self.find_result_full(id, index, count, wrapped, None);
+    }
+
+    /// Full `find-result` handler including C-REGEX errors (invalid JS RegExp syntax or PDF regex).
+    pub fn find_result_full(&mut self, id: u64, index: u32, count: u32, wrapped: bool, error: Option<String>) {
         if !self.search.waiting.iter().any(|w| w.0 == id) {
             return;
         }
@@ -2021,12 +2137,20 @@ impl Keys {
         let Some((_, dir, fresh)) = self.search.waiting.pop_front() else {
             return;
         };
+        if let Some(err) = error.filter(|e| !e.is_empty()) {
+            self.search.session = false;
+            self.search.index = 0;
+            self.search.count = 0;
+            self.message = format!("web: {err}");
+            return;
+        }
         let old = self.search.index;
         self.search.index = index;
         self.search.count = count;
         let Some(query) = self.search.query.clone() else { return };
         if count == 0 || index == 0 {
-            self.message = pattern_not_found(&query);
+            let shown = self.search.display.as_deref().unwrap_or(&query);
+            self.message = pattern_not_found(shown);
             return;
         }
         let wrapped = wrapped
@@ -2370,6 +2494,12 @@ impl Keys {
             self.echo(raw.trim_start());
             return;
         }
+        // C-REGEX: `:regex /pattern/[flags]`, verbatim so spaces inside the delimiters are kept.
+        if name == "regex" {
+            let raw = input.trim_start().strip_prefix(name).unwrap_or("");
+            self.regex_command(raw);
+            return;
+        }
         self.dispatch_command(name, &args);
     }
 
@@ -2460,6 +2590,7 @@ impl Keys {
             ("@@", []) => self.repeat_repeat(),
             ("@:" | "@@", _) => self.fail(format!("web: usage: :{name}")),
             ("echo", rest) => self.echo(&rest.join(" ")),
+            ("regex", rest) => self.regex_command(&rest.join(" ")),
             // C-SOURCE: the scripts again, clean (arguments: not yet).
             ("source", []) => self.source(),
             ("source", _) => self.fail("web: usage: :source (no arguments yet)".to_string()),

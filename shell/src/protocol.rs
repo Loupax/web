@@ -73,6 +73,9 @@ pub enum Event {
         /// the first one, after a wrap.
         #[serde(default)]
         wrapped: bool,
+        /// C-REGEX: non-empty when the find failed (invalid JS RegExp syntax, PDF regex).
+        #[serde(default)]
+        error: Option<String>,
     },
     Crashed {
         tab: u64,
@@ -303,10 +306,16 @@ pub enum Command {
         dir: FindDir,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         match_case: bool,
-        /// C5b (T23): the engine starts at the first text at or below the top of the screen
-        /// (`/` Enter); without it, where the engine picks.
+        /// C5b (T23): the engine starts at the first match at or below the top of the screen
+        /// (`/` Enter and `:regex`); without it, where the engine picks.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         screen_top: bool,
+        /// C-REGEX: `query` is a raw JS RegExp pattern; `flags` holds the JS RegExp flags.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        regex: bool,
+        /// C-REGEX: JS RegExp flags when `regex` is true (e.g. `"i"`, `"im"`).
+        #[serde(skip_serializing_if = "String::is_empty")]
+        flags: String,
     },
     FindClear,
     /// Caret browsing on/off (`:set caret` / `:set nocaret`, C-CARETCMD).
@@ -700,6 +709,7 @@ mod tests {
                     index: 2,
                     count: 5,
                     wrapped: false,
+                    error: None,
                 },
             ),
             (
@@ -710,6 +720,18 @@ mod tests {
                     index: 1,
                     count: 5,
                     wrapped: true,
+                    error: None,
+                },
+            ),
+            (
+                r#"{"event":"find-result","tab":1,"id":9,"index":0,"count":0,"error":"regex: Invalid regular expression"}"#,
+                Event::FindResult {
+                    tab: 1,
+                    id: 9,
+                    index: 0,
+                    count: 0,
+                    wrapped: false,
+                    error: Some("regex: Invalid regular expression".into()),
                 },
             ),
             (
@@ -801,6 +823,8 @@ mod tests {
                     dir: FindDir::Next,
                     match_case: false,
                     screen_top: false,
+                    regex: false,
+                    flags: String::new(),
                 },
                 r#"{"cmd":"find","id":1,"query":"needle","dir":"next"}"#,
             ),
@@ -811,6 +835,8 @@ mod tests {
                     dir: FindDir::Prev,
                     match_case: true,
                     screen_top: false,
+                    regex: false,
+                    flags: String::new(),
                 },
                 r#"{"cmd":"find","id":2,"query":"Needle","dir":"prev","match_case":true}"#,
             ),
@@ -821,8 +847,34 @@ mod tests {
                     dir: FindDir::Next,
                     match_case: false,
                     screen_top: true,
+                    regex: false,
+                    flags: String::new(),
                 },
                 r#"{"cmd":"find","id":3,"query":"x","dir":"next","screen_top":true}"#,
+            ),
+            (
+                Command::Find {
+                    id: 4,
+                    query: r"foo\d+".into(),
+                    dir: FindDir::Next,
+                    match_case: false,
+                    screen_top: true,
+                    regex: true,
+                    flags: "i".into(),
+                },
+                r#"{"cmd":"find","id":4,"query":"foo\\d+","dir":"next","screen_top":true,"regex":true,"flags":"i"}"#,
+            ),
+            (
+                Command::Find {
+                    id: 5,
+                    query: "a/b".into(),
+                    dir: FindDir::Next,
+                    match_case: false,
+                    screen_top: false,
+                    regex: true,
+                    flags: String::new(),
+                },
+                r#"{"cmd":"find","id":5,"query":"a/b","dir":"next","regex":true}"#,
             ),
             (Command::FindClear, r#"{"cmd":"find-clear"}"#),
             // C-AUTOFOCUS.
