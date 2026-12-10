@@ -85,8 +85,10 @@ fn inputmap_mode_i_is_accepted_and_bad_ones_are_refused_as_for_n() {
         (r#"web.map("i", "j", ":a<Esc>")"#, "<Esc>"),
         (r#"web.map("i", "j", "refresh<CR>")"#, "does not start with ':'"),
         (r#"web.map("i", "j", 5)"#, "rhs must be"),
-        (r#"web.map("i", "<A-j>", ":refresh<CR>")"#, "unknown key <A-j>"),
-        (r#"web.map("i", "<Esc>", ":refresh<CR>")"#, "unknown key <Esc>"),
+        (r#"web.map("i", "<Nope>", ":refresh<CR>")"#, "unknown key <Nope>"),
+        (r#"web.map("i", "<Esc>", ":refresh<CR>")"#, "cannot be mapped"),
+        (r#"web.map("i", "<C-Esc>", ":refresh<CR>")"#, "cannot be mapped"),
+        (r#"web.map("i", "<C-C-v>", ":refresh<CR>")"#, "duplicate modifier"),
         (r#"web.map("i", "", ":refresh<CR>")"#, "no keys"),
     ] {
         let mut k = shell(&format!("\n{src}\n"));
@@ -577,5 +579,91 @@ fn inputmap_esc_esc_still_leaves_input() {
     assert!(!press(&mut k, esc(), t));
     assert!(!release(&mut k, esc(), t));
     assert_eq!(k.key_mode, KeyMode::Normal);
+    assert!(effects(&mut k).is_empty());
+}
+
+#[test]
+fn inputmap_ctrl_v_does_not_intercept_ctrl_shift_v_and_paste_forwards() {
+    let t = Instant::now();
+    let mut k = shell(r#"web.map("i", "<C-v>", ":echo mapped-cv<CR>")"#);
+
+    // Unshifted Ctrl-v triggers the mapping; page gets nothing.
+    assert_eq!(tap(&mut k, ch('v').ctrl(), t), (false, false));
+    assert_eq!(k.message, "mapped-cv");
+    assert!(effects(&mut k).is_empty());
+
+    // Ctrl-Shift-v (both uppercase sym and lowercase sym + shift) must NOT trigger <C-v>
+    // and must forward to the page (where input.rs syncs the clipboard via is_paste_chord).
+    k.message.clear();
+    let csv_upper = ch('V').ctrl();
+    assert!(is_paste_chord(&csv_upper));
+    assert_eq!(tap(&mut k, csv_upper, t), (true, true));
+    assert_eq!(k.message, "");
+
+    let csv_lower = ch('v').ctrl().shift();
+    assert!(is_paste_chord(&csv_lower));
+    assert_eq!(tap(&mut k, csv_lower, t), (true, true));
+    assert_eq!(k.message, "");
+
+    // When a pending key replays right before Ctrl-Shift-v, SyncClipboard precedes its KeyDown.
+    let mut k = shell(
+        r#"
+        web.map("i", "jk", ":refresh<CR>");
+        web.map("i", "<C-v>", ":echo mapped-cv<CR>");
+        "#,
+    );
+    tap(&mut k, ch('j'), t);
+    assert!(!press(&mut k, csv_upper, ms(t, 10)));
+    assert_eq!(
+        effects(&mut k),
+        vec![
+            down_mods('j', plain()),
+            Effect::KeyUp(ev('j')),
+            Effect::SyncClipboard,
+            Effect::KeyDown(csv_upper.sym.raw() - 8),
+        ]
+    );
+    assert_eq!(k.message, "");
+    assert!(!release(&mut k, csv_upper, ms(t, 20)));
+    assert_eq!(effects(&mut k), vec![Effect::KeyUp(csv_upper.sym.raw() - 8)]);
+}
+
+#[test]
+fn inputmap_ctrl_shift_alt_and_named_keys() {
+    let t = Instant::now();
+    let mut k = shell(
+        r#"
+        web.map("i", "<C-S-v>", ":echo csv<CR>");
+        web.map("i", "<M-v>", ":echo altv<CR>");
+        web.map("i", "<S-Insert>", ":echo sins<CR>");
+        web.map("i", "<C-Space>", ":echo csp<CR>");
+        "#,
+    );
+    assert_eq!(k.message, "");
+
+    // Ctrl-v is NOT intercepted when only <C-S-v> is mapped.
+    assert_eq!(tap(&mut k, ch('v').ctrl(), t), (true, true));
+    assert_eq!(k.message, "");
+
+    // Ctrl-Shift-v fires <C-S-v>.
+    assert_eq!(tap(&mut k, ch('V').ctrl(), t), (false, false));
+    assert_eq!(k.message, "csv");
+
+    // Alt-v fires <M-v>.
+    assert_eq!(tap(&mut k, ch('v').alt(), t), (false, false));
+    assert_eq!(k.message, "altv");
+
+    // Shift-Insert fires <S-Insert>, while plain Insert forwards.
+    assert_eq!(tap(&mut k, KeyInput::sym(Keysym::Insert), t), (true, true));
+    assert_eq!(tap(&mut k, KeyInput::sym(Keysym::Insert).shift(), t), (false, false));
+    assert_eq!(k.message, "sins");
+
+    // Ctrl-Space fires <C-Space>, while plain Space forwards.
+    assert_eq!(tap(&mut k, KeyInput::sym(Keysym::space), t), (true, true));
+    assert_eq!(tap(&mut k, KeyInput::sym(Keysym::space).ctrl(), t), (false, false));
+    assert_eq!(k.message, "csp");
+
+    // Built-in <C-e> does not intercept Ctrl-Shift-e.
+    assert_eq!(tap(&mut k, ch('E').ctrl(), t), (true, true));
     assert!(effects(&mut k).is_empty());
 }

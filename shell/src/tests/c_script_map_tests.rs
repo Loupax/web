@@ -65,28 +65,175 @@ const RELOAD: Effect = Effect::Send(Command::Reload { hard: false });
 
 #[test]
 fn map_keys_notation() {
-    let k = |c, ctrl| MapKey { ch: c, ctrl };
-    assert_eq!(parse_map_keys("gh"), Ok(vec![k('g', false), k('h', false)]));
-    assert_eq!(parse_map_keys("G"), Ok(vec![k('G', false)]));
-    assert_eq!(parse_map_keys("<C-x>"), Ok(vec![k('x', true)]));
+    let ch = MapKey::plain_char;
+    let modch = MapKey::char_with;
+    let named = MapKey::named;
+
+    assert_eq!(parse_map_keys("gh"), Ok(vec![ch('g'), ch('h')]));
+    assert_eq!(parse_map_keys("G"), Ok(vec![ch('G')]));
+    assert_eq!(parse_map_keys("<S-g>"), Ok(vec![ch('G')]));
+    assert_eq!(parse_map_keys("<S-G>"), Ok(vec![ch('G')]));
+    assert_eq!(parse_map_keys("<C-x>"), Ok(vec![modch('x', true, false, false)]));
     assert_eq!(
         parse_map_keys("<c-X>"),
-        Ok(vec![k('x', true)]),
-        "a letter under Ctrl is one key, any case"
+        Ok(vec![modch('x', true, false, false)]),
+        "without S-, a letter under Ctrl is unshifted in any case (Vim/Neovim rule)"
     );
-    assert_eq!(parse_map_keys("<C-^>a"), Ok(vec![k('^', true), k('a', false)]));
-    assert_eq!(parse_map_keys("<lt>a<LT>"), Ok(vec![k('<', false), k('a', false), k('<', false)]));
-    assert_eq!(parse_map_keys(">"), Ok(vec![k('>', false)]));
-    for bad in ["", "<", "a<b", "<A-x>", "<Esc>", "<CR>", "<C-xy>", "<C->", "\n"] {
+    assert_eq!(parse_map_keys("<C-S-v>"), Ok(vec![modch('v', true, false, true)]));
+    assert_eq!(parse_map_keys("<S-C-v>"), Ok(vec![modch('v', true, false, true)]));
+    assert_eq!(parse_map_keys("<c-s-v>"), Ok(vec![modch('v', true, false, true)]));
+    assert_eq!(parse_map_keys("<C-S-V>"), Ok(vec![modch('v', true, false, true)]));
+    assert_eq!(parse_map_keys("<A-v>"), Ok(vec![modch('v', false, true, false)]));
+    assert_eq!(parse_map_keys("<M-v>"), Ok(vec![modch('v', false, true, false)]));
+    assert_eq!(parse_map_keys("<A-S-v>"), Ok(vec![modch('v', false, true, true)]));
+    assert_eq!(parse_map_keys("<S-M-V>"), Ok(vec![modch('v', false, true, true)]));
+    assert_eq!(parse_map_keys("<C-A-S-v>"), Ok(vec![modch('v', true, true, true)]));
+    assert_eq!(parse_map_keys("<S-M-C-v>"), Ok(vec![modch('v', true, true, true)]));
+    assert_eq!(parse_map_keys("<C-^>a"), Ok(vec![modch('^', true, false, false), ch('a')]));
+    assert_eq!(parse_map_keys("<C-->"), Ok(vec![modch('-', true, false, false)]));
+    assert_eq!(parse_map_keys("<lt>a<LT>"), Ok(vec![ch('<'), ch('a'), ch('<')]));
+    assert_eq!(parse_map_keys("<C-lt>"), Ok(vec![modch('<', true, false, false)]));
+    assert_eq!(parse_map_keys("<A-lt>"), Ok(vec![modch('<', false, true, false)]));
+    assert_eq!(parse_map_keys(">"), Ok(vec![ch('>')]));
+
+    // Named keys and modifiers.
+    assert_eq!(parse_map_keys("<Space>"), Ok(vec![named(NamedKey::Space, false, false, false)]));
+    assert_eq!(parse_map_keys(" "), Ok(vec![named(NamedKey::Space, false, false, false)]));
+    assert_eq!(parse_map_keys("<C-Space>"), Ok(vec![named(NamedKey::Space, true, false, false)]));
+    assert_eq!(parse_map_keys("<S-Space>"), Ok(vec![named(NamedKey::Space, false, false, true)]));
+    assert_eq!(parse_map_keys("<A-Space>"), Ok(vec![named(NamedKey::Space, false, true, false)]));
+    assert_eq!(parse_map_keys("<Insert>"), Ok(vec![named(NamedKey::Insert, false, false, false)]));
+    assert_eq!(parse_map_keys("<S-Insert>"), Ok(vec![named(NamedKey::Insert, false, false, true)]));
+    assert_eq!(parse_map_keys("<Tab>"), Ok(vec![named(NamedKey::Tab, false, false, false)]));
+    assert_eq!(parse_map_keys("<S-Tab>"), Ok(vec![named(NamedKey::Tab, false, false, true)]));
+    assert_eq!(parse_map_keys("<BS>"), Ok(vec![named(NamedKey::BS, false, false, false)]));
+    assert_eq!(parse_map_keys("<BackSpace>"), Ok(vec![named(NamedKey::BS, false, false, false)]));
+    assert_eq!(parse_map_keys("<Del>"), Ok(vec![named(NamedKey::Del, false, false, false)]));
+    assert_eq!(parse_map_keys("<Delete>"), Ok(vec![named(NamedKey::Del, false, false, false)]));
+    assert_eq!(parse_map_keys("<CR>"), Ok(vec![named(NamedKey::CR, false, false, false)]));
+    assert_eq!(parse_map_keys("<Enter>"), Ok(vec![named(NamedKey::CR, false, false, false)]));
+    assert_eq!(parse_map_keys("<Return>"), Ok(vec![named(NamedKey::CR, false, false, false)]));
+    assert_eq!(parse_map_keys("<Up>"), Ok(vec![named(NamedKey::Up, false, false, false)]));
+    assert_eq!(parse_map_keys("<C-Down>"), Ok(vec![named(NamedKey::Down, true, false, false)]));
+    assert_eq!(parse_map_keys("<A-Left>"), Ok(vec![named(NamedKey::Left, false, true, false)]));
+    assert_eq!(parse_map_keys("<S-Right>"), Ok(vec![named(NamedKey::Right, false, false, true)]));
+    assert_eq!(parse_map_keys("<Home>"), Ok(vec![named(NamedKey::Home, false, false, false)]));
+    assert_eq!(parse_map_keys("<End>"), Ok(vec![named(NamedKey::End, false, false, false)]));
+    assert_eq!(parse_map_keys("<PageUp>"), Ok(vec![named(NamedKey::PageUp, false, false, false)]));
+    assert_eq!(
+        parse_map_keys("<PageDown>"),
+        Ok(vec![named(NamedKey::PageDown, false, false, false)])
+    );
+    assert_eq!(parse_map_keys("<F1>"), Ok(vec![named(NamedKey::F(1), false, false, false)]));
+    assert_eq!(parse_map_keys("<C-S-F12>"), Ok(vec![named(NamedKey::F(12), true, false, true)]));
+
+    // Canonical notation (modifier order C-, A-, S-; M- -> A-).
+    assert_eq!(parse_map_keys("<S-C-v>").unwrap()[0].notation(), "<C-S-v>");
+    assert_eq!(parse_map_keys("<M-v>").unwrap()[0].notation(), "<A-v>");
+    assert_eq!(parse_map_keys("<S-M-C-V>").unwrap()[0].notation(), "<C-A-S-v>");
+    assert_eq!(parse_map_keys("<S-Insert>").unwrap()[0].notation(), "<S-Insert>");
+    assert_eq!(parse_map_keys("<C-Space>").unwrap()[0].notation(), "<C-Space>");
+    assert_eq!(parse_map_keys("<S-Space>").unwrap()[0].notation(), "<S-Space>");
+    assert_eq!(parse_map_keys("<C-lt>").unwrap()[0].notation(), "<C-lt>");
+    assert_eq!(parse_map_keys("<lt>").unwrap()[0].notation(), "<lt>");
+    assert_eq!(parse_map_keys(" ").unwrap()[0].notation(), "<Space>");
+    assert_eq!(parse_map_keys("<Enter>").unwrap()[0].notation(), "<CR>");
+
+    for bad in [
+        "",
+        "<",
+        "a<b",
+        "<a<b>",
+        "<>",
+        "<a>",
+        "<Esc>",
+        "<Escape>",
+        "<esc>",
+        "<C-Esc>",
+        "<S-Esc>",
+        "<A-Esc>",
+        "<C-S-Escape>",
+        "<C-Leader>",
+        "<C-C-v>",
+        "<c-C-v>",
+        "<A-M-v>",
+        "<M-A-v>",
+        "<M-M-v>",
+        "<S-S-Insert>",
+        "<C-S-^>",
+        "<S-1>",
+        "<S-lt>",
+        "<C-xy>",
+        "<C->",
+        "<C-S->",
+        "<D-v>",
+        "<Super-v>",
+        "<F0>",
+        "<F01>",
+        "<F13>",
+        "\n",
+    ] {
         assert!(parse_map_keys(bad).is_err(), "{bad:?} is refused");
     }
-    // A press as a mapping key: Alt/Super and keys with no character never are.
-    assert_eq!(MapKey::from_input(&KeyInput::ch('x').ctrl()), Some(k('x', true)));
-    assert_eq!(MapKey::from_input(&KeyInput::ch('X').ctrl()), Some(k('x', true)));
-    assert_eq!(MapKey::from_input(&KeyInput::ch('G')), Some(k('G', false)));
-    assert_eq!(MapKey::from_input(&KeyInput::ch('x').alt()), None);
+
+    // A press as a mapping key: Shift on Ctrl/Alt letters is distinguished; non-letters ignore Shift;
+    // Escape, modifier-only keys, and Super/Logo return None.
+    assert_eq!(MapKey::from_input(&KeyInput::ch('x').ctrl()), Some(modch('x', true, false, false)));
+    assert_eq!(MapKey::from_input(&KeyInput::ch('X').ctrl()), Some(modch('x', true, false, true)));
+    assert_eq!(
+        MapKey::from_input(&KeyInput::ch('x').ctrl().shift()),
+        Some(modch('x', true, false, true))
+    );
+    assert_eq!(MapKey::from_input(&KeyInput::ch('G')), Some(ch('G')));
+    assert_eq!(MapKey::from_input(&KeyInput::ch('x').alt()), Some(modch('x', false, true, false)));
+    assert_eq!(MapKey::from_input(&KeyInput::ch('X').alt()), Some(modch('x', false, true, true)));
+    // Ctrl-^ matches regardless of whether the layout needed Shift to type '^'.
+    let caret_shifted = KeyInput::ch('^').ctrl();
+    assert!(caret_shifted.shift);
+    let caret_unshifted = KeyInput {
+        shift: false,
+        ..caret_shifted
+    };
+    assert_eq!(MapKey::from_input(&caret_shifted), Some(modch('^', true, false, false)));
+    assert_eq!(MapKey::from_input(&caret_unshifted), Some(modch('^', true, false, false)));
+    // Named keys and keypad normalization.
+    assert_eq!(
+        MapKey::from_input(&KeyInput::sym(Keysym::Return)),
+        Some(named(NamedKey::CR, false, false, false))
+    );
+    assert_eq!(
+        MapKey::from_input(&KeyInput::sym(Keysym::KP_Enter)),
+        Some(named(NamedKey::CR, false, false, false))
+    );
+    assert_eq!(
+        MapKey::from_input(&KeyInput::sym(Keysym::Insert).shift()),
+        Some(named(NamedKey::Insert, false, false, true))
+    );
+    assert_eq!(
+        MapKey::from_input(&KeyInput::sym(Keysym::KP_Insert).shift()),
+        Some(named(NamedKey::Insert, false, false, true))
+    );
+    assert_eq!(
+        MapKey::from_input(&KeyInput::sym(Keysym::ISO_Left_Tab)),
+        Some(named(NamedKey::Tab, false, false, true))
+    );
+    assert_eq!(
+        MapKey::from_input(&KeyInput::sym(Keysym::space).ctrl()),
+        Some(named(NamedKey::Space, true, false, false))
+    );
+    assert_eq!(
+        MapKey::from_input(&KeyInput::sym(Keysym::space).shift()),
+        Some(named(NamedKey::Space, false, false, true))
+    );
+    // Unmappable: Escape (any modifiers), modifiers alone, Super/Logo.
     assert_eq!(MapKey::from_input(&KeyInput::sym(Keysym::Escape)), None);
-    assert_eq!(MapKey::from_input(&KeyInput::sym(Keysym::Return)), None);
+    assert_eq!(MapKey::from_input(&KeyInput::sym(Keysym::Escape).ctrl()), None);
+    assert_eq!(MapKey::from_input(&KeyInput::sym(Keysym::Escape).shift()), None);
+    assert_eq!(MapKey::from_input(&KeyInput::sym(Keysym::Shift_L)), None);
+    assert_eq!(MapKey::from_input(&KeyInput::sym(Keysym::Control_L)), None);
+    let mut logo_x = KeyInput::ch('x');
+    logo_x.logo = true;
+    assert_eq!(MapKey::from_input(&logo_x), None);
 }
 
 #[test]
@@ -328,7 +475,11 @@ fn map_bad_rhs_or_keys_is_refused_at_map_time() {
         (r#"web.map("n", "j", ":a<Esc>")"#, "<Esc>"),
         (r#"web.map("n", "j", "refresh<CR>")"#, "does not start with ':'"),
         (r#"web.map("n", "j", 5)"#, "rhs must be"),
-        (r#"web.map("n", "<A-j>", ":refresh<CR>")"#, "unknown key <A-j>"),
+        (r#"web.map("n", "<Nope>", ":refresh<CR>")"#, "unknown key <Nope>"),
+        (r#"web.map("n", "<Esc>", ":refresh<CR>")"#, "cannot be mapped"),
+        (r#"web.map("n", "<C-Esc>", ":refresh<CR>")"#, "cannot be mapped"),
+        (r#"web.map("n", "<C-C-j>", ":refresh<CR>")"#, "duplicate modifier"),
+        (r#"web.map("n", "<A-M-j>", ":refresh<CR>")"#, "duplicate modifier"),
         (r#"web.map("n", "", ":refresh<CR>")"#, "no keys"),
         (r#"web.map("x", "j", ":refresh<CR>")"#, "unknown mode"),
     ] {
@@ -673,4 +824,103 @@ fn map_matcher_wait_is_the_longest_timeout() {
     assert_eq!(resolve_mapping(&typed("'a"), it(), true), MapStep::Fire { index: 2, len: 2 });
     assert_eq!(resolve_mapping(&typed("'"), it(), false), MapStep::Replay);
     assert!(Timeout::Ms(10_000) < Timeout::Infinite);
+}
+
+#[test]
+fn map_distinguishes_ctrl_shift_from_ctrl_in_normal() {
+    let t = Instant::now();
+    let mut k = shell(
+        r#"
+        web.map("n", "<C-v>", ":echo ctrl-v<CR>");
+        web.map("n", "<S-C-v>", ":echo ctrl-shift-v<CR>");
+        "#,
+    );
+    assert_eq!(k.message, "");
+
+    // Unshifted Ctrl-v hits <C-v> only.
+    tap(&mut k, KeyInput::ch('v').ctrl(), t);
+    assert_eq!(k.message, "ctrl-v");
+
+    // Ctrl-Shift-v (uppercase sym with shift, as XKB delivers) hits <C-S-v> only.
+    k.message.clear();
+    tap(&mut k, KeyInput::ch('V').ctrl(), t);
+    assert_eq!(k.message, "ctrl-shift-v");
+
+    // Ctrl-Shift-v (lowercase sym with shift=true) also hits <C-S-v>.
+    k.message.clear();
+    tap(&mut k, KeyInput::ch('v').ctrl().shift(), t);
+    assert_eq!(k.message, "ctrl-shift-v");
+
+    // With only <C-v> mapped, Ctrl-Shift-v must NOT trigger <C-v>.
+    let mut k = shell(r#"web.map("n", "<C-v>", ":echo ctrl-v<CR>");"#);
+    tap(&mut k, KeyInput::ch('V').ctrl(), t);
+    assert_eq!(k.message, "");
+    tap(&mut k, KeyInput::ch('v').ctrl().shift(), t);
+    assert_eq!(k.message, "");
+}
+
+#[test]
+fn map_alt_meta_named_keys_and_pending_notation() {
+    let t = Instant::now();
+    let mut k = shell(
+        r#"
+        web.map("n", "<A-v>", ":echo alt-v<CR>");
+        web.map("n", "<M-S-v>", ":echo alt-shift-v<CR>");
+        web.map("n", "<S-Insert>", ":echo s-ins<CR>");
+        web.map("n", "<C-Space>", ":echo c-sp<CR>");
+        web.map("n", "<S-Space>", ":echo s-sp<CR>");
+        web.map("n", "<Space>", ":echo sp<CR>");
+        web.map("n", "<S-Tab>", ":echo s-tab<CR>");
+        web.map("n", "<F5>", ":echo f5<CR>");
+        web.map("n", "<C-S-x>a", ":echo seq<CR>");
+        "#,
+    );
+    assert_eq!(k.message, "");
+
+    tap(&mut k, KeyInput::ch('v').alt(), t);
+    assert_eq!(k.message, "alt-v");
+    tap(&mut k, KeyInput::ch('V').alt(), t);
+    assert_eq!(k.message, "alt-shift-v");
+    tap(&mut k, KeyInput::sym(Keysym::Insert).shift(), t);
+    assert_eq!(k.message, "s-ins");
+    k.message.clear();
+    tap(&mut k, KeyInput::sym(Keysym::KP_Insert).shift(), t);
+    assert_eq!(k.message, "s-ins");
+    // Unshifted Insert does not fire <S-Insert>.
+    k.message.clear();
+    tap(&mut k, KeyInput::sym(Keysym::Insert), t);
+    assert_eq!(k.message, "");
+
+    tap(&mut k, KeyInput::sym(Keysym::space), t);
+    assert_eq!(k.message, "sp");
+    tap(&mut k, KeyInput::sym(Keysym::space).ctrl(), t);
+    assert_eq!(k.message, "c-sp");
+    tap(&mut k, KeyInput::sym(Keysym::space).shift(), t);
+    assert_eq!(k.message, "s-sp");
+    tap(&mut k, KeyInput::sym(Keysym::ISO_Left_Tab), t);
+    assert_eq!(k.message, "s-tab");
+    tap(&mut k, KeyInput::sym(Keysym::F5), t);
+    assert_eq!(k.message, "f5");
+
+    // Pending bar notation shows canonical <C-S-x>.
+    tap(&mut k, KeyInput::ch('X').ctrl(), t);
+    assert_eq!(k.bar_view().pending, "<C-S-x>");
+    tap(&mut k, KeyInput::ch('a'), t);
+    assert_eq!(k.message, "seq");
+    assert_eq!(k.bar_view().pending, "");
+}
+
+#[test]
+fn map_ctrl_caret_matches_with_or_without_shift() {
+    let t = Instant::now();
+    let mut k = shell(r#"web.map("n", "<C-^>", ":echo caret<CR>");"#);
+    let shifted = KeyInput::ch('^').ctrl();
+    assert!(shifted.shift);
+    tap(&mut k, shifted, t);
+    assert_eq!(k.message, "caret");
+
+    k.message.clear();
+    let unshifted = KeyInput { shift: false, ..shifted };
+    tap(&mut k, unshifted, t);
+    assert_eq!(k.message, "caret");
 }
