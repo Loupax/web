@@ -128,15 +128,20 @@ wrap_render_process_handler! {
             if let Some(f) = &frame {
                 crate::ctxmenu::install(f, context);
             }
+            // 10. C-AUDIBLE: audio.js (tracks playing HTMLMediaElement and Web Audio in this frame).
+            if let Some(f) = &frame {
+                crate::audio::install(f, context);
+            }
         }
 
-        fn on_context_released(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+        fn on_context_released(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
             if let Some(context) = context {
                 crate::field::released(context);
                 crate::selection::released(context);
                 crate::field_edit::released(context);
                 crate::bufsearch::released(context);
                 crate::ctxmenu::released(context);
+                crate::audio::released(browser, frame, context);
             }
         }
 

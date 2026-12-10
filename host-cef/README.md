@@ -127,6 +127,18 @@ The verdict logic is unit-tested in `test/test_cookies.py`.
   process emits `notify` (PROTOCOL.md "Notifications"). Chromium's own notifications are BLOCK and
   any notification prompt is denied at once (`HostPermissionHandler`). `--notify-sites` limits the
   sites. Check on a private bus: `tools/notify-probe/run.sh`.
+- **Audible playback tracking (C-AUDIBLE, `src/audio.rs`, `src/audio.js`).** CEF 156 has no
+  `CefDisplayHandler::OnAudioStateChange` yet (upstream PR #4335 is open) and `CefAudioHandler` is
+  Alloy-only and intercepts/mutes output. `audio.js` is installed in every context at
+  `on_context_created` with a private native report callback: it tracks playing `<audio>`/`<video>`
+  (light DOM, detached `new Audio()`, shadow DOM; excluding muted/zero-volume elements and
+  audio-less videos, handling both `MediaStream` and `MediaSourceHandle` `srcObject`, with a
+  500 ms `waiting` debounce and `timeupdate` self-healing) and Web Audio
+  (`AudioContext` nodes connected to `ctx.destination` tapped passively into `AnalyserNode` ->
+  zero-gain sink with a 1.5 s silence holdoff). The browser process (`audio.rs`) aggregates frames
+  per tab, emits edge-triggered `audible` events (`PROTOCOL.md`), and clears state on
+  `on_context_released`, cross-document `on_load_start`, renderer crash, or close. Unit tests in
+  `src/audio.rs`; live check in `shell/test/c_audible_live.py`.
 - **No new tab or window by a new-tab gesture (C-NOTAB, `src/newtab.rs`).** `OnBeforePopup`
   (`popup_action`) and `OnOpenURLFromTab` (`open_url_action`) decide by disposition (unit-tested):
   foreground tab (`target=_blank`, `window.open`) and popup are popups ("Popups" below);

@@ -1277,6 +1277,7 @@ fn install_web<'js>(
                     o.set("alternate", b.alternate)?;
                     o.set("loading", b.loading)?;
                     o.set("crashed", b.crashed)?;
+                    o.set("audible", b.audible)?;
                     o.set("unread", b.unread as u32)?;
                     freeze.call::<_, Value>((o.clone(),))?;
                     arr.set(i, o)?;
