@@ -53,6 +53,8 @@ fn find(query: &str, dir: FindDir, match_case: bool) -> Effect {
         dir,
         match_case,
         screen_top: false,
+        regex: false,
+        flags: String::new(),
     })
 }
 
@@ -64,6 +66,8 @@ fn find_top(query: &str, match_case: bool) -> Effect {
         dir: FindDir::Next,
         match_case,
         screen_top: true,
+        regex: false,
+        flags: String::new(),
     })
 }
 

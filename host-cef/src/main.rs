@@ -48,6 +48,7 @@ mod download;
 mod field;
 mod field_edit;
 mod filedialog;
+mod find;
 mod forget;
 mod forget_cef;
 mod newtab;

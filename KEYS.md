@@ -192,15 +192,16 @@ takes focus.
 
 ## Search (S1-S7)
 
-**web:** the engine searches and paints the highlights (CEF `CefBrowserHost::Find`,
-WebKitGTK `WebKitFindController`); the shell keeps the keys, the query and the status-bar
-messages (T15-T25). Built by C5 (smartcase: the shell sends `match_case` when the query has a
-capital; CEF paints all matches and the active one in its own colours and scrolls the match
-into view itself, S4, but how it centres is the engine's). What carries over unchanged: smartcase, no regex, the wrap messages,
-`[i/N]`. What depends on the engine: what counts as a match (rendered text, inline
-boundaries, iframes) and how a match is scrolled into view (S4). **web:** Enter on a match
-is T18: the shell ends the find and the page gets the Enter; S7 below is scratchy's and is
-not built.
+**web:** `web-host-cef` searches and paints highlights through a unified renderer-side JS
+finder (`find.js`, `CSS.highlights`), with native `CefBrowserHost::Find` fallback for literal `/`
+on `application/pdf` pages; the shell keeps the keys, the query and the status-bar messages
+(T15-T25). Built by C5 and extended by C-REGEX (2026-12-10): `/` stays literal with smartcase
+(regex-escaped under the hood), while `:regex <delim><pattern><delim>[flags]` (e.g.
+`:regex /foo\d+/i`, `:regex #a/b#i`) runs a raw JavaScript `RegExp` with no smartcase assumptions
+(standard JS defaults: case-sensitive unless `i` is given; flags `i`, `m`, `s`, `u`, `v`). Both
+autoselect the active match immediately (so `y` / `:yank` copies it at once) and share `n`/`N`,
+`Esc` and `Enter` (T18: the shell ends the find, focusing the match's link, button or field, and
+the page gets the Enter). S7 below is scratchy's and is not built.
 
 - **What is searched:** the rendered text of the laid-out top-level document (the
   layout's text runs), not DOM text. Hidden text never matches; every match already has

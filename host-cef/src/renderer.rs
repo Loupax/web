@@ -132,6 +132,11 @@ wrap_render_process_handler! {
             if let Some(f) = &frame {
                 crate::audio::install(f, context);
             }
+            // 11. C-REGEX: find.js, main frames only (no listener; find.rs keeps the function
+            //     `find` / `find-clear` run, and `selection.rs` reads unfocused field matches from).
+            if let Some(f) = &frame {
+                crate::find::install(f, context);
+            }
         }
 
         fn on_context_released(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
@@ -142,6 +147,7 @@ wrap_render_process_handler! {
                 crate::bufsearch::released(context);
                 crate::ctxmenu::released(context);
                 crate::audio::released(browser, frame, context);
+                crate::find::released(context);
             }
         }
 
@@ -157,7 +163,8 @@ wrap_render_process_handler! {
                 || crate::selection::renderer_message(frame.as_deref_mut(), m)
                 || crate::field_edit::renderer_message(frame.as_deref_mut(), m)
                 || crate::bufsearch::renderer_message(frame.as_deref_mut(), m)
-                || crate::ctxmenu::renderer_message(frame.as_deref_mut(), m)) as i32
+                || crate::ctxmenu::renderer_message(frame.as_deref_mut(), m)
+                || crate::find::renderer_message(frame, m)) as i32
         }
 
         fn on_focused_node_changed(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, node: Option<&mut Domnode>) {

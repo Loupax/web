@@ -40,13 +40,19 @@ pub enum Command {
         id: u64,
         query: String,
         dir: FindDir,
-        /// Match upper and lower case apart (the shell's smartcase decides, C5).
+        /// Match upper and lower case apart (the shell's smartcase decides, C5; literal only).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         match_case: bool,
-        /// C5b (T23): start from the first text at or below the top of the screen, not where
-        /// the engine would (the shell sets it for `/` Enter only).
+        /// C5b (T23): start from the first match at or below the top of the screen, not where
+        /// the engine would (the shell sets it for `/` Enter and `:regex`).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         screen_top: bool,
+        /// C-REGEX: `query` is a raw JS RegExp pattern; `flags` holds the JS RegExp flags.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        regex: bool,
+        /// C-REGEX: JS RegExp flags when `regex` is true (e.g. `"i"`, `"im"`).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        flags: String,
     },
     FindClear,
     /// Page zoom as a factor: 1.0 = 100 %.
@@ -533,6 +539,9 @@ pub enum Event {
         /// screen: the active match is the first one, after a wrap.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         wrapped: bool,
+        /// C-REGEX: non-empty when the find failed (invalid JS RegExp syntax, PDF regex).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     Crashed {
         tab: TabId,
@@ -750,6 +759,14 @@ pub fn event_text(ev: &Event) -> String {
             ..
         } => format!("search-result {tab} {req} skipped {why}"),
         Event::SearchResult { tab, req, matches, .. } => format!("search-result {tab} {req} {} matches", matches.len()),
+        Event::FindResult {
+            tab,
+            id,
+            index,
+            count,
+            error: Some(err),
+            ..
+        } => format!("find-result {tab} {id} {index} {count} ({err})"),
         Event::FindResult { tab, id, index, count, .. } => format!("find-result {tab} {id} {index} {count}"),
         Event::Crashed { tab, reason } => format!("crashed {tab} ({reason})"),
         Event::Forgot { site, result, failed, .. } => match result {
@@ -1133,6 +1150,8 @@ mod tests {
                     dir: FindDir::Next,
                     match_case: false,
                     screen_top: false,
+                    regex: false,
+                    flags: String::new(),
                 },
             ),
             (
@@ -1143,6 +1162,8 @@ mod tests {
                     dir: FindDir::Next,
                     match_case: true,
                     screen_top: false,
+                    regex: false,
+                    flags: String::new(),
                 },
             ),
             (
@@ -1153,6 +1174,8 @@ mod tests {
                     dir: FindDir::Prev,
                     match_case: false,
                     screen_top: false,
+                    regex: false,
+                    flags: String::new(),
                 },
             ),
             (
@@ -1163,6 +1186,20 @@ mod tests {
                     dir: FindDir::Next,
                     match_case: false,
                     screen_top: true,
+                    regex: false,
+                    flags: String::new(),
+                },
+            ),
+            (
+                r#"{"cmd":"find","id":4,"query":"foo\\d+","dir":"next","screen_top":true,"regex":true,"flags":"i"}"#,
+                Command::Find {
+                    id: 4,
+                    query: r"foo\d+".into(),
+                    dir: FindDir::Next,
+                    match_case: false,
+                    screen_top: true,
+                    regex: true,
+                    flags: "i".into(),
                 },
             ),
             (r#"{"cmd":"find-clear"}"#, Command::FindClear),
@@ -1439,6 +1476,7 @@ mod tests {
                     index: 2,
                     count: 3,
                     wrapped: false,
+                    error: None,
                 },
                 r#"{"event":"find-result","tab":1,"id":5,"index":2,"count":3}"#,
             ),
@@ -1449,8 +1487,20 @@ mod tests {
                     index: 1,
                     count: 3,
                     wrapped: true,
+                    error: None,
                 },
                 r#"{"event":"find-result","tab":1,"id":6,"index":1,"count":3,"wrapped":true}"#,
+            ),
+            (
+                Event::FindResult {
+                    tab: 1,
+                    id: 7,
+                    index: 0,
+                    count: 0,
+                    wrapped: false,
+                    error: Some("regex: bad".into()),
+                },
+                r#"{"event":"find-result","tab":1,"id":7,"index":0,"count":0,"error":"regex: bad"}"#,
             ),
             (
                 Event::Crashed {
@@ -1515,9 +1565,21 @@ mod tests {
                 id: 4,
                 index: 1,
                 count: 3,
-                wrapped: false
+                wrapped: false,
+                error: None,
             }),
             "find-result 1 4 1 3"
+        );
+        assert_eq!(
+            event_text(&Event::FindResult {
+                tab: 1,
+                id: 4,
+                index: 0,
+                count: 0,
+                wrapped: false,
+                error: Some("regex: bad".into()),
+            }),
+            "find-result 1 4 0 0 (regex: bad)"
         );
         assert_eq!(
             event_text(&Event::FieldResult {
