@@ -229,11 +229,26 @@ impl Event {
     }
 }
 
+/// C-CTXMENU: whether a context menu item is a plain action, a checkbox, or a radio option.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContextMenuItemKind {
+    Check,
+    Radio,
+    #[default]
+    #[serde(other)]
+    Command,
+}
+
 /// C-CTXMENU: one item of a `context-menu` event.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ContextMenuItem {
     pub id: i32,
     pub label: String,
+    #[serde(default)]
+    pub kind: ContextMenuItemKind,
+    #[serde(default)]
+    pub checked: bool,
 }
 
 /// C-BUFSEARCH: one matching snippet of a page's text (`search-result`).
