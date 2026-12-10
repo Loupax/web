@@ -219,11 +219,12 @@
          `CefDisplayHandler::OnAudioStateChange` yet (upstream PR #4335 open) and `CefAudioHandler` is Alloy-only and
          mutes output. Track per-frame playback in `on_context_created` across `HTMLMediaElement` (`<audio>`/`<video>`
          in light DOM, detached `new Audio()`, shadow DOM; excluding muted/zero-volume elements and audio-less videos
-         via `webkitAudioDecodedByteCount` / `MediaStream` audio tracks; 500 ms `waiting`/`stalled` debounce so looping
-         audio does not flicker) and Web Audio (`AudioContext` nodes connected to `ctx.destination` tapped passively
-         into `AnalyserNode` -> zero-gain sink with 1.5 s silence holdoff). Browser process aggregates per tab and
-         emits edge-triggered `{"event":"audible","tab":N,"audible":true|false}`, clearing on iframe removal
-         (`on_context_released`), cross-document `load start`, crash, or tab close.
+         via `webkitAudioDecodedByteCount` / `MediaStream` audio tracks while supporting `MediaSourceHandle`
+         `srcObject`; 500 ms `waiting` debounce and `timeupdate` self-healing so looping/adaptive media does not drop)
+         and Web Audio (`AudioContext` nodes connected to `ctx.destination` tapped passively into `AnalyserNode` ->
+         zero-gain sink with 1.5 s silence holdoff). Browser process aggregates per tab and emits edge-triggered
+         `{"event":"audible","tab":N,"audible":true|false}`, clearing on iframe removal (`on_context_released`),
+         cross-document `load start`, crash, or tab close.
       2. Shell (`shell/src/protocol.rs`, `buffers.rs`, `script.rs`, `script_search.rs`, `help.html`): handle
          `Event::Audible` per buffer (cleared on cross-document `load start` and `crashed`) and expose `audible` on
          `web.buffers.list()` and `web.buffers.search()`.
@@ -232,3 +233,16 @@
       `shell/src/tests/c_script_tests.rs`, `shell/src/tests/c_search_api_tests.rs`; live check in
       `shell/test/c_audible_live.py` (`shell/test/pages/audible.html`).
 
+- [x] C-YANK-FALLBACK DONE #12 [S] (bypassed TODO.txt; user, 2026-12-09: "Looks like we can't copy/paste content from things like google docs right now"; "No opt-in for now")
+      Canvas/custom-selection web apps (Google Docs, Sheets, Figma, ...) leave `window.getSelection()` empty and
+      rely on Chromium's trusted `copy` event (`CefFrame::Copy`) to populate the clipboard (including rich MIME
+      types). Keep `selection.js` DOM selection reading first so normal pages stay instant and non-forgeable;
+      return `null` for `<input type="password">` so native copy never runs on password fields. When DOM selection
+      is empty and the focused element is not a password input, `host-cef` calls `frame.copy()` on that frame and
+      emits `Event::Selection` with `"fallback": true` (`selection <tab> <req> 0 chars fallback` in logs). In the
+      shell, `Keys` waits up to `YANK_FALLBACK_TIMEOUT_MS` (200 ms) for the page's Wayland clipboard write
+      (`read_page_copies` -> `Keys::page_copied_clipboard`), reporting `Copied to clipboard` if it arrives (also
+      handling clipboard-before-event ordering) or `web: nothing selected` on timeout.
+      Docs: `PROTOCOL.md`, `KEYS.md`, `DECISIONS.md`. Unit tests in `shell/src/tests/c_yank_tests.rs`,
+      `shell/src/protocol.rs`, and `host-cef/src/protocol.rs`; live check step in `shell/test/c_yank_live.py`
+      and `shell/test/pages/cyank.html`.

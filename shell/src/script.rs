@@ -856,6 +856,7 @@ impl Scripts {
                 // C-BARCOPY: a `:messages` row, the full message.
                 PickAction::Message(m) => o.set("message", m)?,
                 PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => o.set("path", path)?,
+                PickAction::ContextMenu { item, .. } => o.set("item", item)?,
             }
             f.restore(ctx)?.call::<_, Value>((o,)).map(|_| ())
         })

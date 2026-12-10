@@ -557,7 +557,7 @@ wrap_client! {
             Some(HostFindHandler::new())
         }
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
-            Some(HostContextMenuHandler::new())
+            Some(crate::ctxmenu::HostContextMenuHandler::new())
         }
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(crate::download::HostDownloadHandler::new())
@@ -586,10 +586,12 @@ wrap_client! {
             message: Option<&mut ProcessMessage>,
         ) -> i32 {
             let Some(msg) = message else { return 0 };
-            if crate::notify::handle_message(page_of(&browser), msg) || crate::field::result_message(page_of(&browser), msg)
-                || crate::selection::result_message(page_of(&browser), msg)
+            if crate::notify::handle_message(page_of(&browser), msg)
+                || crate::field::result_message(page_of(&browser), msg)
+                || crate::selection::result_message(page_of(&browser), browser.as_deref(), frame.as_deref(), msg)
                 || crate::field_edit::result_message(page_of(&browser), msg)
                 || crate::bufsearch::result_message(page_of(&browser), msg)
+                || crate::ctxmenu::result_message(page_of(&browser), browser.as_deref(), msg)
                 || crate::audio::handle_message(page_of(&browser), msg)
             {
                 return 1;
@@ -998,6 +1000,7 @@ wrap_life_span_handler! {
             });
             crate::notify::forget_tab(id);
             crate::filedialog::page_closed(id);
+            crate::ctxmenu::clear_tab(id, "closed");
             crate::field_edit::forget_tab(id);
             crate::bufsearch::forget_tab(id);
             crate::audio::forget_tab(id);
@@ -1067,6 +1070,7 @@ wrap_load_handler! {
             }
             // C-BUFSEARCH: a new load has a renderer again.
             crate::bufsearch::set_crashed(id, false);
+            crate::ctxmenu::clear_tab(id, "navigated");
             // TransitionType wraps a #[repr(u32)] enum that really is a bit set
             // (source | qualifier flags): read the raw value.
             let raw: u32 = unsafe { std::mem::transmute_copy(&transition_type) };
@@ -1226,6 +1230,7 @@ wrap_request_handler! {
                 p.editable = false;
             });
             crate::bufsearch::set_crashed(id, true);
+            crate::ctxmenu::clear_tab(id, "crashed");
             crate::audio::clear_tab(id);
             emit(Event::Crashed { tab: id, reason });
         }
@@ -1283,46 +1288,6 @@ wrap_find_handler! {
                 .unwrap_or(false);
                 emit(Event::FindResult { tab: id, id: find_id, index: if count == 0 { 0 } else { index }, count, wrapped });
             }
-        }
-    }
-}
-
-wrap_context_menu_handler! {
-    struct HostContextMenuHandler {}
-
-    impl ContextMenuHandler {
-        // No context menu at all (C-NOMENU, user 2026-11-23): its useful actions move to
-        // `:` commands (C-CMDS). Two layers: the model is emptied here (an empty model
-        // shows nothing), and run_context_menu says "handled" and cancels, in case a
-        // build runs the menu anyway. The right-click itself still reaches the page
-        // (the `contextmenu` event is dispatched before the browser asks for a menu), so
-        // pages with their own right-click menus keep working.
-        fn on_before_context_menu(
-            &self,
-            _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
-            _params: Option<&mut ContextMenuParams>,
-            model: Option<&mut MenuModel>,
-        ) {
-            let Some(model) = model else { return };
-            let n = model.count();
-            model.clear();
-            log!("context menu: suppressed ({n} items cleared)");
-        }
-
-        fn run_context_menu(
-            &self,
-            _browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
-            _params: Option<&mut ContextMenuParams>,
-            _model: Option<&mut MenuModel>,
-            callback: Option<&mut RunContextMenuCallback>,
-        ) -> ::std::os::raw::c_int {
-            if let Some(cb) = callback {
-                cb.cancel();
-            }
-            log!("context menu: run suppressed");
-            1
         }
     }
 }
@@ -1456,6 +1421,7 @@ pub fn quit() {
         return;
     };
     crate::filedialog::cancel_all();
+    crate::ctxmenu::cancel_all();
     crate::forget::shutdown(Box::new(|| {}));
     if hosts.is_empty() {
         return quit_message_loop();
@@ -1580,6 +1546,8 @@ pub fn run_command(line: &str) {
             return;
         }
         Command::FileDialogResult { id, paths } => return crate::filedialog::answer(id, &paths),
+        Command::ContextMenuPick { id, item } => return crate::ctxmenu::pick(id, item),
+        Command::ContextMenuCancel { id } => return crate::ctxmenu::cancel(id),
         // C-BUFSEARCH: page `tab`, else every page (hidden ones too); each answers once.
         Command::SearchText {
             req,
@@ -1729,6 +1697,8 @@ pub fn run_command(line: &str) {
         }
         // C-YANK: the focused frame's selection (else the main frame's).
         Command::Selection { req } => crate::selection::request(id, &browser, req),
+        // C-CTXMENU: trigger the context menu on the current selection / caret / focused element.
+        Command::ContextMenu { req } => crate::ctxmenu::request(id, &browser, req),
         // C-FIELDEDIT: read from the focused frame; write/cancel to the frame the read went to.
         Command::FieldRead { id: edit, max_bytes } => crate::field_edit::read(id, &browser, edit, max_bytes),
         Command::FieldWrite { id: edit, text } => crate::field_edit::write(id, &browser, edit, Some(&text)),
@@ -1753,6 +1723,8 @@ pub fn run_command(line: &str) {
         | Command::CloseTab { .. }
         | Command::PopupOpen { .. }
         | Command::FileDialogResult { .. }
+        | Command::ContextMenuPick { .. }
+        | Command::ContextMenuCancel { .. }
         | Command::SearchText { .. } => unreachable!(),
     }
 }

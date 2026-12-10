@@ -621,9 +621,14 @@ impl State {
     pub fn host_event(&mut self, line: &str) {
         let ev = match Event::parse(line) {
             Ok(ev) => ev,
-            // C-BUFSEARCH: an unreadable search-result may hold page text: not logged.
+            // C-BUFSEARCH, C-CTXMENU: unreadable search-result / context-menu lines may hold page
+            // or selected text: not logged.
             Err(_) if line.contains("\"search-result\"") => {
                 self.log("host: an unreadable search-result event (not logged)");
+                return;
+            }
+            Err(_) if line.contains("\"context-menu\"") => {
+                self.log("host: an unreadable context-menu event (not logged)");
                 return;
             }
             Err(e) => {
@@ -698,8 +703,20 @@ impl State {
             return;
         }
         // C-YANK: the answer to `:yank` / `y`.
-        if let Event::Selection { tab, req, ref text } = ev {
-            self.keys.selection_result(tab, req, text);
+        if let Event::Selection {
+            tab,
+            req,
+            ref text,
+            fallback,
+        } = ev
+        {
+            self.keys.selection_result(tab, req, text, fallback);
+            self.apply_key_effects(0);
+            return;
+        }
+        // C-CTXMENU: the answer to `:contextMenu`.
+        if let Event::ContextMenu { tab, req, id, items } = ev {
+            self.keys.context_menu_result(tab, req, id, items);
             self.apply_key_effects(0);
             return;
         }

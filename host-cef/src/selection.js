@@ -3,7 +3,8 @@
 // that replaces `window.getSelection` (or the getters below) later does not change the answer, and
 // returns the function the host calls; only the renderer holds that function, so pages cannot call it.
 // The function returns the frame's selected text: a focused <input>/<textarea>'s selected part
-// (nothing for a password field), else the document's selection; "" when there is none.
+// (null for a password field, so the host never falls back to native copy there), else the
+// document's selection; "" when there is none.
 (function () {
   var getSelection = window.getSelection;
   var toString = String;
@@ -62,7 +63,7 @@
       var a = active();
       var name = a ? run(nodeName, a) : "";
       if (name === "INPUT") {
-        if (toString(run(inputType, a)).toLowerCase() === "password") return "";
+        if (toString(run(inputType, a)).toLowerCase() === "password") return null;
         var p = fieldPart(inputValue, inputStart, inputEnd, a);
         if (p !== null) return p;
       } else if (name === "TEXTAREA") {

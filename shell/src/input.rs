@@ -388,6 +388,19 @@ impl State {
                         self.keys.search_text_timeout(req);
                     }
                 }
+                // C-YANK: wait for the page's native copy fallback before reporting nothing selected.
+                Effect::YankTimeout { req, ms } => {
+                    let timer = Timer::from_duration(Duration::from_millis(ms));
+                    let armed = self.loop_handle.insert_source(timer, move |_, _, state| {
+                        if state.keys.yank_timeout(req) {
+                            state.redraw();
+                        }
+                        TimeoutAction::Drop
+                    });
+                    if armed.is_err() && self.keys.yank_timeout(req) {
+                        self.redraw();
+                    }
+                }
             }
         }
     }

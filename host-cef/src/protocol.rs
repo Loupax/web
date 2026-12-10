@@ -156,6 +156,23 @@ pub enum Command {
         #[serde(default)]
         paths: Vec<String>,
     },
+    /// C-CTXMENU: trigger the engine's context menu on the current selection (or caret / focused
+    /// element) of this page and return all items without showing a native menu popup. Answered by
+    /// a `context-menu` event with the same `req`.
+    ContextMenu {
+        req: u64,
+    },
+    /// C-CTXMENU: run item `item` of the open context menu `id` (ends that menu session). Unknown
+    /// or already-ended `id` is ignored.
+    ContextMenuPick {
+        id: u64,
+        item: i32,
+    },
+    /// C-CTXMENU: cancel the open context menu `id` without running an item. Unknown or
+    /// already-ended `id` is ignored.
+    ContextMenuCancel {
+        id: u64,
+    },
 }
 
 fn one() -> u32 {
@@ -250,6 +267,33 @@ pub fn accept_list(filters: &[String], extensions: &[String], descriptions: &[St
             description: at(descriptions, i),
         })
         .collect()
+}
+
+/// C-CTXMENU: whether a context menu item is a plain action, a checkbox, or a radio option.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContextMenuItemKind {
+    #[default]
+    Command,
+    Check,
+    Radio,
+}
+
+impl ContextMenuItemKind {
+    pub fn is_command(&self) -> bool {
+        *self == ContextMenuItemKind::Command
+    }
+}
+
+/// C-CTXMENU: one actionable item of a `context-menu` event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextMenuItem {
+    pub id: i32,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "ContextMenuItemKind::is_command")]
+    pub kind: ContextMenuItemKind,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub checked: bool,
 }
 
 /// `focus-field`'s field (C-AUTOFOCUS).
@@ -423,12 +467,26 @@ pub enum Event {
         op: FieldOp,
         ok: bool,
     },
-    /// C-YANK: the answer to `selection`: the selected text ("" when nothing is selected). Its text
-    /// form shows only the length, never the text (the log must not hold a copied password).
+    /// C-YANK: the answer to `selection`: the selected text ("" when nothing is selected). `fallback`
+    /// is true when the DOM selection was empty (not a password field) and the host fell back to the
+    /// engine's native copy (`frame.copy()`), which delivers any copied data through the clipboard
+    /// bridge. Its text form shows only the length, never the text (the log must not hold a copied
+    /// password).
     Selection {
         tab: TabId,
         req: u64,
         text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        fallback: bool,
+    },
+    /// C-CTXMENU: the answer to `context-menu` `req`: the open menu handle `id` (0 when `items` is
+    /// empty and no menu is open) and all actionable items the engine provided. Its text form logs
+    /// only the count, never item labels (Chrome embeds selected text in "Search Google for ...").
+    ContextMenu {
+        tab: TabId,
+        req: u64,
+        id: u64,
+        items: Vec<ContextMenuItem>,
     },
     /// C-FIELDEDIT: the answer to `field-read`: the field's `kind` (`input`, `textarea`) and `text`,
     /// or `reason` (`no-field`, `password`, `type`, `disabled`, `read-only`, `too-large`, ...). Its
@@ -657,7 +715,13 @@ pub fn event_text(ev: &Event) -> String {
         Event::EditableFocused { tab, focused } => format!("editable-focused {tab} {focused}"),
         Event::Audible { tab, audible } => format!("audible {tab} {audible}"),
         Event::FieldResult { tab, op, ok } => format!("field-result {tab} {} {ok}", op.name()),
-        Event::Selection { tab, req, text } => format!("selection {tab} {req} {} chars", text.chars().count()),
+        Event::Selection { tab, req, text, fallback } => {
+            let fb = if *fallback { " fallback" } else { "" };
+            format!("selection {tab} {req} {} chars{fb}", text.chars().count())
+        }
+        Event::ContextMenu { tab, req, id, items } => {
+            format!("context-menu {tab} {req} id={id} {} items", items.len())
+        }
         // C-FIELDEDIT: as `selection`, never the field's text.
         Event::FieldReadResult {
             tab,
@@ -1355,8 +1419,18 @@ mod tests {
                     tab: 4,
                     req: 7,
                     text: "hello\nw\u{f6}rld \"q\"".into(),
+                    fallback: false,
                 },
                 r#"{"event":"selection","tab":4,"req":7,"text":"hello\nwörld \"q\""}"#,
+            ),
+            (
+                Event::Selection {
+                    tab: 4,
+                    req: 8,
+                    text: String::new(),
+                    fallback: true,
+                },
+                r#"{"event":"selection","tab":4,"req":8,"text":"","fallback":true}"#,
             ),
             (
                 Event::FindResult {
@@ -1458,9 +1532,19 @@ mod tests {
             tab: 4,
             req: 7,
             text: "hunter2\nw\u{f6}rld".into(),
+            fallback: false,
         });
         assert_eq!(sel, "selection 4 7 13 chars");
         assert!(!sel.contains("hunter2"));
+        assert_eq!(
+            event_text(&Event::Selection {
+                tab: 4,
+                req: 8,
+                text: String::new(),
+                fallback: true,
+            }),
+            "selection 4 8 0 chars fallback"
+        );
         assert_eq!(
             event_text(&Event::BlankLink {
                 tab: 2,
@@ -2035,5 +2119,89 @@ mod tests {
         assert_eq!(command_log_text(line), "search-text 3 8 literal max 1");
         let broken = r#"{"cmd":"search-text","req":7,"query":"my secret"#;
         assert!(!command_log_text(broken).contains("secret"));
+    }
+
+    #[test]
+    fn context_menu_commands_and_event() {
+        assert_eq!(
+            parse_command_tab(r#"{"cmd":"context-menu","tab":2,"req":5}"#).unwrap(),
+            (Command::ContextMenu { req: 5 }, Some(2))
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"context-menu-pick","id":9,"item":113}"#).unwrap(),
+            Command::ContextMenuPick { id: 9, item: 113 }
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"context-menu-cancel","id":9}"#).unwrap(),
+            Command::ContextMenuCancel { id: 9 }
+        );
+        for bad in [
+            r#"{"cmd":"context-menu"}"#,
+            r#"{"cmd":"context-menu-pick","id":9}"#,
+            r#"{"cmd":"context-menu-cancel"}"#,
+        ] {
+            assert!(parse_command(bad).is_err(), "{bad:?} parsed");
+        }
+        let ev = Event::ContextMenu {
+            tab: 2,
+            req: 5,
+            id: 9,
+            items: vec![
+                ContextMenuItem {
+                    id: 113,
+                    label: "Copy".into(),
+                    kind: ContextMenuItemKind::Command,
+                    checked: false,
+                },
+                ContextMenuItem {
+                    id: 50191,
+                    label: "Search Google for \"hunter2\"".into(),
+                    kind: ContextMenuItemKind::Command,
+                    checked: false,
+                },
+                ContextMenuItem {
+                    id: 50200,
+                    label: "Spellcheck > Check spelling".into(),
+                    kind: ContextMenuItemKind::Check,
+                    checked: true,
+                },
+                ContextMenuItem {
+                    id: 50201,
+                    label: "Writing direction > Left to right".into(),
+                    kind: ContextMenuItemKind::Check,
+                    checked: false,
+                },
+                ContextMenuItem {
+                    id: 50202,
+                    label: "Spellcheck > English".into(),
+                    kind: ContextMenuItemKind::Radio,
+                    checked: true,
+                },
+                ContextMenuItem {
+                    id: 50203,
+                    label: "Spellcheck > French".into(),
+                    kind: ContextMenuItemKind::Radio,
+                    checked: false,
+                },
+            ],
+        };
+        assert_eq!(
+            encode_event(&ev),
+            concat!(
+                r#"{"event":"context-menu","tab":2,"req":5,"id":9,"items":["#,
+                r#"{"id":113,"label":"Copy"},"#,
+                r#"{"id":50191,"label":"Search Google for \"hunter2\""},"#,
+                r#"{"id":50200,"label":"Spellcheck > Check spelling","kind":"check","checked":true},"#,
+                r#"{"id":50201,"label":"Writing direction > Left to right","kind":"check"},"#,
+                r#"{"id":50202,"label":"Spellcheck > English","kind":"radio","checked":true},"#,
+                r#"{"id":50203,"label":"Spellcheck > French","kind":"radio"}"#,
+                r#"]}"#
+            )
+        );
+        let back: Event = serde_json::from_str(&encode_event(&ev)).unwrap();
+        assert_eq!(back, ev);
+        let logged = event_text(&ev);
+        assert_eq!(logged, "context-menu 2 5 id=9 6 items");
+        assert!(!logged.contains("hunter2"));
     }
 }

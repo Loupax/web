@@ -15,6 +15,7 @@ mod cmdhist;
 mod completion;
 mod config;
 mod control;
+mod ctxmenu;
 mod desktop_selection;
 mod dmabuf;
 mod external;
@@ -496,6 +497,7 @@ fn main() {
 
     event_loop
         .run(None, &mut state, |state| {
+            state.read_page_copies();
             // C6c: a render wanted sooner than the outer frame spacing waits on a timer.
             if state.dirty && !state.pace_timer {
                 match state.pacer.wait(Instant::now()) {
@@ -514,7 +516,6 @@ fn main() {
                     }
                 }
             }
-            state.read_page_copies();
             state.space.refresh();
             state.popups.cleanup();
             let _ = state.display_handle.flush_clients();

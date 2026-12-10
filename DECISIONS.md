@@ -2,6 +2,22 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-09 `:yank` automatic fallback to native copy for canvas/custom-selection pages
+
+User (2026-12-09): copying from Google Docs did not work because Docs renders on `<canvas>` with a
+custom selection model (`window.getSelection()` is empty) and relies on the browser's trusted `copy`
+event (`frame.copy()`). After considering per-site configuration (`onPageLoad` / `settings.onYank`),
+chose automatic fallback with no opt-in.
+
+- **Behaviour**: `selection.js` still reads the DOM selection first (keeping `:yank` non-forgeable
+  and instant on normal pages). When the DOM selection is empty and the focused element is **not**
+  `<input type="password">`, `host-cef` calls `frame.copy()` on the target frame and replies with
+  `selection` carrying `"text":""` and `"fallback":true`.
+- **Shell feedback**: when `fallback: true` arrives, the shell waits up to
+  `YANK_FALLBACK_TIMEOUT_MS` (200 ms) for the page's Wayland clipboard write (`read_page_copies`);
+  if the page writes to `+`, the bar shows `Copied to clipboard` (and keeps all MIME types the page
+  offered), otherwise `web: nothing selected`.
+
 ## 2026-12-08 Audible state on buffers for scripting (C-AUDIBLE)
 
 User (2026-12-08): wants a keystroke in `init.js` that brings a buffer playing sound into focus

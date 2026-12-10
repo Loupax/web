@@ -18,6 +18,7 @@ mod c_bufsearch_tests;
 mod c_cliptypes_tests;
 mod c_close_polite_tests;
 mod c_cmdhist_tests;
+mod c_ctxmenu_tests;
 mod c_editurl_tests;
 mod c_enter_tests;
 mod c_external_tests;

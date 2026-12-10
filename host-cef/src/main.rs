@@ -43,6 +43,7 @@ static TRACE: OnceLock<bool> = OnceLock::new();
 mod audio;
 mod bufsearch;
 mod control;
+mod ctxmenu;
 mod download;
 mod field;
 mod field_edit;

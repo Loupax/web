@@ -353,13 +353,16 @@ that `/foo` Esc leaves selected (Chromium keeps it selected when the find ends; 
 a search match, the user accepted the difference, 2026-11-27). In a focused `<input>` or
 `<textarea>` it is the field's selected part; a password field gives nothing. The host asks the
 page's focused frame (an iframe clicked into), else its main frame (PROTOCOL.md "Selection").
+If the DOM selection is empty and the focused element is not a password field, the host falls back
+to a native copy (`frame.copy()`), firing a trusted `copy` event so canvas/custom-selection apps
+(Google Docs, Sheets, Figma, …) can write their own clipboard data (including rich MIME types).
 A keyboard way to make a selection (visual mode) is out of scope (C5-ENTER / QCURSOR-D).
 
 | # | From | Event | Guard | To | Effect |
 |---|---|---|---|---|---|
 | T183 | COMMAND | `:yank` Enter | no argument | NORMAL | ask the host for the current buffer's selection (`selection`; no buffer page: `web: nothing selected`) |
 | T184 | COMMAND | `:yank <anything>` Enter | an argument | NORMAL | error `web: usage: :yank` (`:yank link` and `:yank image` are reserved for the parked C-CMDS) |
-| T185 | any | the host's `selection` answer | for the current buffer and the latest request | same | non-empty text: written to `+` as is (newlines kept), message `Copied to clipboard`; empty: error `web: nothing selected`; the clipboard cannot be written: error `web: could not reach the system clipboard` |
+| T185 | any | the host's `selection` answer | for the current buffer and the latest request | same | non-empty text: written to `+` as is (newlines kept), message `Copied to clipboard`; empty with `fallback: true`: wait up to `YANK_FALLBACK_TIMEOUT_MS` (200 ms) for the engine's clipboard write (`Copied to clipboard`, else `web: nothing selected`); empty without `fallback`: error `web: nothing selected`; the clipboard cannot be written: error `web: could not reach the system clipboard` |
 | T186 | any | the host's `selection` answer | another buffer, an older request, or after a navigation | same | ignored |
 
 - After QREG1, each its own item: `:let @+ = <JS expression>` (QREG2), `*` (primary selection),

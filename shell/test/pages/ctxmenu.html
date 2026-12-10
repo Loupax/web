@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>cm start</title>
+<style>
+  body { margin: 0; font: 16px sans-serif; }
+  .b { position: fixed; left: 10px; width: 180px; height: 30px; }
+  #content { position: absolute; left: 220px; top: 10px; width: 600px; }
+  #custom { margin-top: 24px; width: 220px; height: 40px; line-height: 40px; border: 1px solid #888; text-align: center; }
+</style>
+</head>
+<body>
+<button class="b" id="b-para" style="top: 10px">para</button>
+<button class="b" id="b-link" style="top: 50px">link</button>
+<button class="b" id="b-input" style="top: 90px">input</button>
+<button class="b" id="b-none" style="top: 130px">none</button>
+<div id="content">
+  <p id="p1">Alpha beta gamma</p>
+  <p><a id="lnk" href="https://example.test/target">Target link text</a></p>
+  <p><input id="inp" value="hello editable world" size="30"></p>
+  <div id="custom">custom contextmenu</div>
+</div>
+<script>
+  var n = 0;
+  function report(what) { document.title = "cm " + what + " n=" + (++n); }
+  function on(id, fn) { document.getElementById(id).addEventListener("click", fn); }
+  on("b-para", function () {
+    window.getSelection().selectAllChildren(document.getElementById("p1"));
+    report("para");
+  });
+  on("b-link", function () {
+    window.getSelection().removeAllRanges();
+    document.getElementById("lnk").focus();
+    report("link");
+  });
+  on("b-input", function () {
+    var f = document.getElementById("inp");
+    f.focus();
+    f.setSelectionRange(6, 14);
+    report("input");
+  });
+  on("b-none", function () {
+    window.getSelection().removeAllRanges();
+    if (document.activeElement) document.activeElement.blur();
+    report("none");
+  });
+  document.getElementById("custom").addEventListener("contextmenu", function (e) {
+    e.preventDefault();
+    report("custom");
+  });
+</script>
+</body>
+</html>
