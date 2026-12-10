@@ -19,6 +19,15 @@ use crate::keys::{Effect, KeyMode, Keys, SearchState};
 use crate::picker::{PickAction, Row};
 use crate::protocol::{Command, Event};
 
+/// Wall-clock timestamp in milliseconds since the Unix epoch (matches `history.rs`'s `lastVisit`
+/// and JS's `Date.now()`).
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// One buffer.
 #[derive(Debug, Clone, Default)]
 pub struct Buffer {
@@ -58,6 +67,10 @@ pub struct Buffer {
     pub editable: bool,
     /// C-AUTOFOCUS: the last `blur-field` sent (the refocus guard: at most one per `CLICK_FOCUS_MS`).
     pub blurred_at: Option<std::time::Instant>,
+    /// Wall-clock Unix timestamp (ms) when this buffer was created.
+    pub created_at: u64,
+    /// Wall-clock Unix timestamp (ms) when this buffer was last active (created, entered, or left).
+    pub last_active_at: u64,
     /// C-PICK-MIGRATE: not listed (Neovim's `nobuflisted`; `:help`'s page): not in `:ls`,
     /// `web.buffers.list()` or a buffer search, skipped by `:bn`/`:bp`, never the alternate (Ctrl-^), not
     /// matched by `:b <partial>` or `focusExisting`.
@@ -119,9 +132,12 @@ impl Default for Buffers {
 impl Buffers {
     /// Buffer 1, the host's first page (its tab comes with the first `tab-created`).
     pub fn new() -> Buffers {
+        let now = now_ms();
         Buffers {
             list: vec![Buffer {
                 num: 1,
+                created_at: now,
+                last_active_at: now,
                 ..Default::default()
             }],
             current: 1,
@@ -185,10 +201,13 @@ impl Buffers {
         let (num, req) = (self.next_num, self.next_req);
         self.next_num += 1;
         self.next_req += 1;
+        let now = now_ms();
         self.list.push(Buffer {
             num,
             req: Some(req),
             url: url.to_string(),
+            created_at: now,
+            last_active_at: now,
             ..Default::default()
         });
         (num, req)
@@ -237,9 +256,12 @@ impl Buffers {
     pub fn adopt(&mut self, tab: u64) -> u32 {
         let num = self.next_num;
         self.next_num += 1;
+        let now = now_ms();
         self.list.push(Buffer {
             num,
             tab: Some(tab),
+            created_at: now,
+            last_active_at: now,
             ..Default::default()
         });
         num
@@ -312,6 +334,10 @@ pub struct BufferInfo {
     pub audible: bool,
     /// Notifications that came while it was not shown.
     pub unread: usize,
+    /// Wall-clock Unix timestamp (ms) when this buffer was created.
+    pub created_at: u64,
+    /// Wall-clock Unix timestamp (ms) when this buffer was last active.
+    pub last_active_at: u64,
     /// C-BUFSEARCH: the host's page (None until `tab-created`); not shown to scripts.
     pub tab: Option<u64>,
 }
@@ -320,21 +346,27 @@ pub struct BufferInfo {
 /// out). The current buffer's URL and title are in `Keys` until `save_current`: call that first when they
 /// must be fresh.
 pub fn infos(b: &Buffers) -> Vec<BufferInfo> {
+    let now = now_ms();
     b.list
         .iter()
         .filter(|x| !x.unlisted)
-        .map(|x| BufferInfo {
-            number: x.num,
-            url: x.url.clone(),
-            title: x.title.clone(),
-            description: x.description.clone(),
-            current: x.num == b.current,
-            alternate: b.alternate == Some(x.num) && x.num != b.current,
-            loading: x.loading,
-            crashed: x.crashed,
-            audible: x.audible,
-            unread: x.unread.len(),
-            tab: x.tab,
+        .map(|x| {
+            let current = x.num == b.current;
+            BufferInfo {
+                number: x.num,
+                url: x.url.clone(),
+                title: x.title.clone(),
+                description: x.description.clone(),
+                current,
+                alternate: b.alternate == Some(x.num) && !current,
+                loading: x.loading,
+                crashed: x.crashed,
+                audible: x.audible,
+                unread: x.unread.len(),
+                created_at: x.created_at,
+                last_active_at: if current { now } else { x.last_active_at },
+                tab: x.tab,
+            }
         })
         .collect()
 }
@@ -438,8 +470,10 @@ impl Keys {
     }
 
     fn switch_inner(&mut self, num: u32, user: bool) {
+        let now = now_ms();
         if num == self.buffers.current {
             self.save_current();
+            self.buffers.current_mut().last_active_at = now;
             if user {
                 self.message = format!("buffer {num}: {}", self.buffers.current().name());
             }
@@ -451,13 +485,18 @@ impl Keys {
             self.drop_map_pending();
         }
         let left = self.buffers.current;
+        if let Some(b) = self.buffers.get_mut(left) {
+            b.last_active_at = now;
+        }
         // C-PICK-MIGRATE: an unlisted buffer is never the alternate.
         if user && self.buffers.get(left).is_some_and(|b| !b.unlisted) {
             self.buffers.alternate = Some(left);
         }
         self.buffers.current = num;
+        let cur = self.buffers.current_mut();
+        cur.last_active_at = now;
         // C-BELL: shown, so its notifications are read.
-        self.buffers.current_mut().unread.clear();
+        cur.unread.clear();
         self.notices.read_buffer(num);
         let b = self.buffers.current().clone();
         self.url = b.url;

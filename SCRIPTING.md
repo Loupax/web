@@ -486,6 +486,8 @@ The open buffers, in `:ls` order (by number), as a new array of plain objects:
 | `loading`, `crashed` | booleans |
 | `audible` | boolean: whether the page is currently playing audible sound (2026-12-08, C-AUDIBLE) |
 | `unread` | how many notifications came while it was not shown |
+| `createdAt` | Unix timestamp (ms, wall-clock) when the buffer was created (2026-12-10) |
+| `lastActiveAt` | Unix timestamp (ms, wall-clock) when the buffer was last active: stamped on create, enter and leave; reports the current time while `current` is `true` (2026-12-10) |
 
 It is a function, not a property: it reads the buffers at the moment of the call, and what it returned is
 a snapshot that does not change afterwards. The objects are frozen, so a script changes a buffer through
@@ -544,7 +546,7 @@ Every item is a frozen plain object with `source`, `score`, `title` and `url`, p
 
 | source | order (empty query) | matched on | more fields |
 |---|---|---|---|
-| `web.buffers.search` (`source: "buffers"`) | `:ls` (by number) | title, hostname, description | `number`, `description`, `current`, `alternate`, `loading`, `crashed`, `audible`, `unread` (as `web.buffers.list()`) |
+| `web.buffers.search` (`source: "buffers"`) | `:ls` (by number) | title, hostname, description | `number`, `description`, `current`, `alternate`, `loading`, `crashed`, `audible`, `unread`, `createdAt`, `lastActiveAt` (as `web.buffers.list()`) |
 | `web.bookmarks.search` (`source: "bookmarks"`) | `:bookmarkSearch` (newest first) | URL without `https://`/`http://`/`www.`, title | none |
 | `web.history.search` (`source: "history"`) | `:historySearch` (one item per URL, most visits first, ties newest first) | URL without `https://`/`http://`/`www.`, title | `visits`, `lastVisit` (unix ms) |
 

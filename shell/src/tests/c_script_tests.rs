@@ -431,6 +431,12 @@ fn c_script_buflist_fields_and_order() {
     assert_eq!(a[0]["current"], false);
     assert_eq!(a[2]["unread"], 0);
     assert_eq!(a[2]["url"], "https://three.test/");
+    for item in a {
+        let created = item["createdAt"].as_f64().unwrap();
+        let active = item["lastActiveAt"].as_f64().unwrap();
+        assert!(created > 0.0);
+        assert!(active >= created);
+    }
     // The same order and numbers as `:ls`.
     let picker: Vec<u32> = crate::buffers::rows(&k.buffers)
         .iter()
@@ -440,6 +446,109 @@ fn c_script_buflist_fields_and_order() {
         })
         .collect();
     assert_eq!(picker, vec![1, 2, 3]);
+}
+
+#[test]
+fn c_script_buflist_timestamps_lifecycle_and_cleanup() {
+    use crate::protocol::Event;
+
+    let mut k = shell(
+        r#"web.command("Snap", () => web.cmd("echo " + JSON.stringify(web.buffers.list())));
+           web.command("Cleanup", (args) => {
+             const maxAgeMs = Number(args[0]) * 3600 * 1000;
+             const cutoff = Date.now() - maxAgeMs;
+             const pinned = new Set(["https://a.test/"]);
+             let killed = 0;
+             for (const b of web.buffers.list()) {
+               if (b.current || b.audible || pinned.has(b.url)) continue;
+               if (b.lastActiveAt < cutoff) {
+                 web.cmd("bd " + b.number);
+                 killed++;
+               }
+             }
+             web.cmd("echo killed " + killed);
+           });"#,
+    );
+    k.script_ready();
+    let created1 = k.buffers.get(1).unwrap().created_at;
+    assert!(created1 > 0);
+    assert_eq!(k.buffers.get(1).unwrap().last_active_at, created1);
+
+    // Open buffer 2 (`:new`) and adopt buffer 3 (popup): both get non-zero timestamps.
+    type_line(&mut k, "new https://two.test/");
+    k.buffers.tab_created(2, Some(1));
+    let n3 = k.popup_created(3, 2, "popup");
+    assert_eq!(n3, 3);
+    k.url = "https://three.test/".into();
+    type_line(&mut k, "new https://four.test/");
+    k.buffers.tab_created(4, Some(2));
+    assert_eq!(k.buffers.current, 4);
+    for num in 1..=4 {
+        let b = k.buffers.get(num).unwrap();
+        assert!(b.created_at > 0, "buffer {num} created_at");
+        assert!(b.last_active_at >= b.created_at, "buffer {num} last_active_at");
+    }
+
+    // Backdate stored timestamps to test exact semantics deterministically without sleeping.
+    let old = 1_000_000_000_000u64; // far in the past (> 8h ago)
+    for num in 1..=4 {
+        let b = k.buffers.get_mut(num).unwrap();
+        b.created_at = old + u64::from(num);
+        b.last_active_at = old + u64::from(num) * 10;
+    }
+
+    // Background page events must not bump last_active_at or created_at.
+    assert!(k.page_event(
+        2,
+        &Event::Title {
+            tab: 2,
+            title: "Two".into()
+        }
+    ));
+    assert!(k.page_event(2, &Event::Audible { tab: 2, audible: true }));
+    assert_eq!(k.buffers.get(2).unwrap().created_at, old + 2);
+    assert_eq!(k.buffers.get(2).unwrap().last_active_at, old + 20);
+
+    // Snapshot while buffer 4 is current: current buffer reports live `now` (> old) even though
+    // its stored `last_active_at` was old; background buffers report their stored timestamps.
+    type_line(&mut k, "Snap");
+    let snap: serde_json::Value = serde_json::from_str(&k.message).unwrap();
+    let arr = snap.as_array().unwrap();
+    assert_eq!(arr[0]["createdAt"].as_f64().unwrap() as u64, old + 1);
+    assert_eq!(arr[0]["lastActiveAt"].as_f64().unwrap() as u64, old + 10);
+    assert_eq!(arr[3]["createdAt"].as_f64().unwrap() as u64, old + 4);
+    assert!(
+        (arr[3]["lastActiveAt"].as_f64().unwrap() as u64) > old + 1000,
+        "current buffer's lastActiveAt reflects live time"
+    );
+
+    // Switching from 4 -> 3 stamps both 4 (on leave) and 3 (on enter), leaving created_at intact.
+    type_line(&mut k, "b 3");
+    assert_eq!(k.buffers.current, 3);
+    assert_eq!(k.buffers.get(4).unwrap().created_at, old + 4);
+    assert!(k.buffers.get(4).unwrap().last_active_at > old + 1000, "buffer 4 stamped on leave");
+    assert_eq!(k.buffers.get(3).unwrap().created_at, old + 3);
+    assert!(k.buffers.get(3).unwrap().last_active_at > old + 1000, "buffer 3 stamped on enter");
+    // Buffers 1 and 2 remain untouched.
+    assert_eq!(k.buffers.get(1).unwrap().last_active_at, old + 10);
+    assert_eq!(k.buffers.get(2).unwrap().last_active_at, old + 20);
+
+    // switch_view (used by interactive floating windows) also stamps leave & enter.
+    k.buffers.get_mut(3).unwrap().last_active_at = old + 30;
+    k.switch_view(4);
+    assert!(k.buffers.get(3).unwrap().last_active_at > old + 1000, "switch_view stamps leave");
+    assert!(k.buffers.get(4).unwrap().last_active_at > old + 1000, "switch_view stamps enter");
+
+    // Backdate buffer 3 again so it is stale, while:
+    // - buffer 1: stale, but pinned URL ("https://a.test/")
+    // - buffer 2: stale, but audible
+    // - buffer 3: stale, unpinned, silent -> should be killed
+    // - buffer 4: current -> should stay
+    k.buffers.get_mut(3).unwrap().last_active_at = old + 30;
+    type_line(&mut k, "Cleanup 8");
+    assert_eq!(k.message, "killed 1");
+    let remaining: Vec<u32> = k.buffers.list.iter().map(|b| b.num).collect();
+    assert_eq!(remaining, vec![1, 2, 4]);
 }
 
 #[test]
