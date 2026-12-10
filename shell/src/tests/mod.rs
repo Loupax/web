@@ -30,6 +30,7 @@ mod c_floatwin_tests;
 mod c_focusexisting_popup_tests;
 mod c_focusexisting_tests;
 mod c_focuskeys_tests;
+mod c_incsearch_tests;
 mod c_inputmap_tests;
 mod c_keymap_tests;
 mod c_leader_tests;

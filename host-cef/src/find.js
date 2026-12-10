@@ -4,11 +4,16 @@
 // Installed in every main frame's V8 context before any page script (renderer.rs, find.rs). Keeps
 // clean references to built-ins so page scripts cannot tamper with it, and exposes nothing on
 // `window`. Returns a single dispatcher function:
-//   f("find", query, dir, matchCase, screenTop, regex, flags, again) -> JSON result string
+//   f("find", query, dir, matchCase, screenTop, regex, flags, again, previewMode) -> JSON result string
 //   f("clear") -> ""
+//   f("cancel") -> ""
 //   f("field") -> active unfocused field match text (for selection.rs `:yank`), or ""
 (function () {
   var RegExpCtor = RegExp;
+  var MapCtor = Map;
+  var mapHas = Map.prototype.has;
+  var mapSet = Map.prototype.set;
+  var mapForEach = Map.prototype.forEach;
   var HighlightCtor = typeof Highlight === "function" ? Highlight : null;
   var StyleSheetCtor = typeof CSSStyleSheet === "function" ? CSSStyleSheet : null;
   var cssHighlights = typeof CSS !== "undefined" && CSS ? CSS.highlights : null;
@@ -74,6 +79,7 @@
   var styledRoots = new WeakSet();
   var session = null; // { key, matches, activeIdx }
   var activeField = null; // { el, start, end, text } when active match is in a form field
+  var preview = null; // C-INCSEARCH: { originX, originY, ancestors, session } while typing `/` or `:regex`
 
   function ensureStyle(root) {
     if (!root || styledRoots.has(root)) return;
@@ -187,7 +193,7 @@
     return null;
   }
 
-  function scrollMatchIntoView(m) {
+  function scrollMatchIntoView(m, recordAncestors) {
     var rect = getMatchRect(m);
     if (!rect) return;
     var startNode = m.kind === "field" ? m.el : m.range.startContainer;
@@ -204,11 +210,16 @@
         var canX = (ovX === "auto" || ovX === "scroll" || ovX === "overlay") && cur.scrollWidth > cur.clientWidth + 1;
         if (canY || canX) {
           var ar = cur.getBoundingClientRect();
-          if (canY && (rect.top < ar.top || rect.bottom > ar.bottom)) {
+          var moveY = canY && (rect.top < ar.top || rect.bottom > ar.bottom);
+          var moveX = canX && (rect.left < ar.left || rect.right > ar.right);
+          if ((moveY || moveX) && recordAncestors && !run(mapHas, recordAncestors, cur)) {
+            run(mapSet, recordAncestors, cur, { top: cur.scrollTop, left: cur.scrollLeft });
+          }
+          if (moveY) {
             cur.scrollTop += rect.top - ar.top - (ar.height - rect.height) / 2;
             rect = getMatchRect(m) || rect;
           }
-          if (canX && (rect.left < ar.left || rect.right > ar.right)) {
+          if (moveX) {
             cur.scrollLeft += rect.left - ar.left - (ar.width - rect.width) / 2;
             rect = getMatchRect(m) || rect;
           }
@@ -229,6 +240,27 @@
       } catch (e) {
         scrollTo.call(win, targetX, targetY);
       }
+    }
+  }
+
+  function restoreOriginScroll() {
+    if (!preview) return;
+    try {
+      run(mapForEach, preview.ancestors, function (saved, el) {
+        try {
+          if (el && el.isConnected) {
+            el.scrollTop = saved.top;
+            el.scrollLeft = saved.left;
+          }
+        } catch (e) {}
+      });
+    } catch (e) {}
+    try {
+      scrollTo.call(win, { top: preview.originY, left: preview.originX, behavior: "instant" });
+    } catch (e) {
+      try {
+        scrollTo.call(win, preview.originX, preview.originY);
+      } catch (e2) {}
     }
   }
 
@@ -577,51 +609,7 @@
     return { re: new RegExpCtor(escaped, matchCase ? "g" : "gi") };
   }
 
-  function doFind(query, dir, matchCase, screenTop, regex, flags, again) {
-    if (doc.contentType === "application/pdf") {
-      return jsonStringify({ pdf: true });
-    }
-    var key = jsonStringify([query, !!matchCase, !!regex, flags || ""]);
-
-    // Stepping within an open session (`n` / `N`).
-    if (again && !screenTop && session && session.key === key && session.matches.length > 0) {
-      var len = session.matches.length;
-      var delta = dir === "prev" ? -1 : 1;
-      var nextIdx = -1;
-      for (var tries = 0; tries < len; tries++) {
-        var cand = (session.activeIdx + delta * (tries + 1) + len * (tries + 2)) % len;
-        if (isMatchAlive(session.matches[cand])) {
-          nextIdx = cand;
-          break;
-        }
-      }
-      if (nextIdx >= 0) {
-        session.activeIdx = nextIdx;
-        var chosen = session.matches[nextIdx];
-        paintHighlights(session.matches, nextIdx);
-        scrollMatchIntoView(chosen);
-        selectMatch(chosen);
-        return jsonStringify({ index: nextIdx + 1, count: len, wrapped: false });
-      }
-      // Every previously found range went stale (e.g. SPA rerender): fall through to re-search.
-    }
-
-    var compiled = compileRegex(query, matchCase, regex, flags);
-    if (compiled.error) {
-      clearHighlights();
-      session = null;
-      activeField = null;
-      return jsonStringify({ error: compiled.error });
-    }
-
-    var matches = collectMatches(compiled.re);
-    if (matches.length === 0) {
-      clearHighlights();
-      session = { key: key, matches: [], activeIdx: -1 };
-      activeField = null;
-      return jsonStringify({ index: 0, count: 0, wrapped: false });
-    }
-
+  function pickActiveIndex(matches, dir, screenTop) {
     var activeIdx = 0;
     var wrapped = false;
     if (screenTop) {
@@ -645,16 +633,151 @@
     } else if (dir === "prev") {
       activeIdx = matches.length - 1;
     }
+    return { activeIdx: activeIdx, wrapped: wrapped };
+  }
 
-    session = { key: key, matches: matches, activeIdx: activeIdx };
-    var act = matches[activeIdx];
-    paintHighlights(matches, activeIdx);
-    scrollMatchIntoView(act);
+  function doFind(query, dir, matchCase, screenTop, regex, flags, again, previewMode) {
+    if (doc.contentType === "application/pdf") {
+      return jsonStringify({ pdf: true });
+    }
+    var key = jsonStringify([query, !!matchCase, !!regex, flags || ""]);
+
+    // C-INCSEARCH: live preview while typing `/` or `:regex`. Snapshots the starting scroll once,
+    // anchors every keystroke to that origin viewport, paints highlights and scrolls to the active
+    // match, and never mutates the committed session or DOM selection.
+    if (previewMode) {
+      if (!preview) {
+        preview = {
+          originX: win.scrollX || 0,
+          originY: win.scrollY || 0,
+          ancestors: new MapCtor(),
+          session: null,
+        };
+      } else {
+        restoreOriginScroll();
+      }
+      var pCompiled = compileRegex(query, matchCase, regex, flags);
+      if (pCompiled.error) {
+        clearHighlights();
+        preview.session = null;
+        return jsonStringify({ error: pCompiled.error });
+      }
+      var pMatches = collectMatches(pCompiled.re);
+      if (pMatches.length === 0) {
+        clearHighlights();
+        preview.session = { key: key, matches: [], activeIdx: -1, wrapped: false };
+        return jsonStringify({ index: 0, count: 0, wrapped: false });
+      }
+      var pPick = pickActiveIndex(pMatches, dir, screenTop);
+      preview.session = {
+        key: key,
+        matches: pMatches,
+        activeIdx: pPick.activeIdx,
+        wrapped: pPick.wrapped,
+      };
+      var pAct = pMatches[pPick.activeIdx];
+      paintHighlights(pMatches, pPick.activeIdx);
+      scrollMatchIntoView(pAct, preview.ancestors);
+      return jsonStringify({
+        index: pPick.activeIdx + 1,
+        count: pMatches.length,
+        wrapped: pPick.wrapped,
+      });
+    }
+
+    // Committing an active preview (`Enter`): promote the already-computed preview directly when
+    // the key matches and the active match is still live, otherwise restore origin scroll and
+    // run a fresh search below.
+    if (preview) {
+      var ps = preview.session;
+      if (screenTop && ps && ps.key === key) {
+        preview = null;
+        if (ps.matches.length === 0) {
+          clearHighlights();
+          session = { key: key, matches: [], activeIdx: -1 };
+          activeField = null;
+          return jsonStringify({ index: 0, count: 0, wrapped: false });
+        }
+        var promoted = ps.matches[ps.activeIdx];
+        if (promoted && isMatchAlive(promoted)) {
+          session = { key: key, matches: ps.matches, activeIdx: ps.activeIdx };
+          paintHighlights(ps.matches, ps.activeIdx);
+          scrollMatchIntoView(promoted, null);
+          selectMatch(promoted);
+          return jsonStringify({
+            index: ps.activeIdx + 1,
+            count: ps.matches.length,
+            wrapped: !!ps.wrapped,
+          });
+        }
+      } else {
+        restoreOriginScroll();
+        preview = null;
+      }
+    }
+
+    // Stepping within an open session (`n` / `N`).
+    if (again && !screenTop && session && session.key === key && session.matches.length > 0) {
+      var len = session.matches.length;
+      var delta = dir === "prev" ? -1 : 1;
+      var nextIdx = -1;
+      for (var tries = 0; tries < len; tries++) {
+        var cand = (session.activeIdx + delta * (tries + 1) + len * (tries + 2)) % len;
+        if (isMatchAlive(session.matches[cand])) {
+          nextIdx = cand;
+          break;
+        }
+      }
+      if (nextIdx >= 0) {
+        session.activeIdx = nextIdx;
+        var chosen = session.matches[nextIdx];
+        paintHighlights(session.matches, nextIdx);
+        scrollMatchIntoView(chosen, null);
+        selectMatch(chosen);
+        return jsonStringify({ index: nextIdx + 1, count: len, wrapped: false });
+      }
+      // Every previously found range went stale (e.g. SPA rerender): fall through to re-search.
+    }
+
+    var compiled = compileRegex(query, matchCase, regex, flags);
+    if (compiled.error) {
+      clearHighlights();
+      session = null;
+      activeField = null;
+      return jsonStringify({ error: compiled.error });
+    }
+
+    var matches = collectMatches(compiled.re);
+    if (matches.length === 0) {
+      clearHighlights();
+      session = { key: key, matches: [], activeIdx: -1 };
+      activeField = null;
+      return jsonStringify({ index: 0, count: 0, wrapped: false });
+    }
+
+    var pick = pickActiveIndex(matches, dir, screenTop);
+    session = { key: key, matches: matches, activeIdx: pick.activeIdx };
+    var act = matches[pick.activeIdx];
+    paintHighlights(matches, pick.activeIdx);
+    scrollMatchIntoView(act, null);
     selectMatch(act);
-    return jsonStringify({ index: activeIdx + 1, count: matches.length, wrapped: wrapped });
+    return jsonStringify({ index: pick.activeIdx + 1, count: matches.length, wrapped: pick.wrapped });
+  }
+
+  function doCancelPreview() {
+    if (!preview) return "";
+    restoreOriginScroll();
+    preview = null;
+    if (session && session.matches.length > 0 && session.activeIdx >= 0) {
+      paintHighlights(session.matches, session.activeIdx);
+    } else {
+      clearHighlights();
+    }
+    return "";
   }
 
   function doClear() {
+    preview = null;
     clearHighlights();
     var act = session && session.activeIdx >= 0 ? session.matches[session.activeIdx] : null;
     session = null;
@@ -672,10 +795,11 @@
     return "";
   }
 
-  return function (op, a, b, c, d, e, f, g) {
+  return function (op, a, b, c, d, e, f, g, h) {
     try {
-      if (op === "find") return doFind(a, b, c, d, e, f, g);
+      if (op === "find") return doFind(a, b, c, d, e, f, g, h);
       if (op === "clear") return doClear();
+      if (op === "cancel") return doCancelPreview();
       if (op === "field") return doActiveField();
     } catch (err) {
       return jsonStringify({ error: "find: " + (err && err.message ? err.message : String(err)) });

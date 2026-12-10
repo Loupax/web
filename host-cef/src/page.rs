@@ -1629,12 +1629,15 @@ pub fn run_command(line: &str) {
             screen_top,
             regex,
             flags,
+            preview,
         } => {
-            with_page(id, |p| {
-                p.find_pending = None;
-                p.find_step = None;
-            });
-            crate::find::start(id, &browser, find_id, query, dir, match_case, screen_top, regex, flags);
+            if !preview {
+                with_page(id, |p| {
+                    p.find_pending = None;
+                    p.find_step = None;
+                });
+            }
+            crate::find::start(id, &browser, find_id, query, dir, match_case, screen_top, regex, flags, preview);
         }
         Command::FindClear => {
             with_page(id, |p| {
@@ -1643,6 +1646,9 @@ pub fn run_command(line: &str) {
                 p.find_step = None;
             });
             crate::find::clear(id, &browser);
+        }
+        Command::FindCancel => {
+            crate::find::cancel_preview(id, &browser);
         }
         // C-AUTOFOCUS: the frame of the last editable focus (else the main frame) for `blur` and
         // `last`; `first` looks in the main frame.

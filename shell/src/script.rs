@@ -470,6 +470,8 @@ struct Registry {
     buffers: Vec<BufferInfo>,
     /// C-FIELDEDIT: `web.settings.editor`, the argv template `:fieldEdit` runs (None: unset).
     editor: Option<Vec<String>>,
+    /// C-INCSEARCH: `web.settings.incsearch`, live preview while typing `/` or `:regex` (default false).
+    incsearch: bool,
     /// C-FIELDEDIT: `web.map(mode, keys, null)`: the built-in bindings these keys no longer run.
     disabled: Vec<(char, Vec<MapKey>)>,
 }
@@ -823,6 +825,11 @@ impl Scripts {
     /// C-FIELDEDIT: `web.settings.editor` (None: unset).
     pub fn editor(&self) -> Option<Vec<String>> {
         self.reg.borrow().editor.clone()
+    }
+
+    /// C-INCSEARCH: `web.settings.incsearch` (default false).
+    pub fn incsearch(&self) -> bool {
+        self.reg.borrow().incsearch
     }
 
     /// Calls a mapping's function (no arguments).
@@ -1350,6 +1357,22 @@ fn install_web<'js>(
         desc.set("enumerable", true)?;
         define.call::<_, Value>((obj.clone(), "leader", desc))?;
         define_editor(ctx, reg, &define, &obj)?;
+        // C-INCSEARCH: `web.settings.incsearch` (default false).
+        let r = reg.clone();
+        let get = Function::new(ctx.clone(), move || r.borrow().incsearch)?;
+        let r = reg.clone();
+        let set = Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Value<'js>| {
+            let Some(b) = v.as_bool() else {
+                return Err(Exception::throw_type(&ctx, "web.settings.incsearch must be true or false"));
+            };
+            r.borrow_mut().incsearch = b;
+            Ok(())
+        })?;
+        let desc = Object::new(ctx.clone())?;
+        desc.set("get", get)?;
+        desc.set("set", set)?;
+        desc.set("enumerable", true)?;
+        define.call::<_, Value>((obj.clone(), "incsearch", desc))?;
         freeze.call::<_, Value>((obj.clone(),))?;
         web.set("settings", obj)?;
     }

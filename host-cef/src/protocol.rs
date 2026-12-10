@@ -53,8 +53,15 @@ pub enum Command {
         /// C-REGEX: JS RegExp flags when `regex` is true (e.g. `"i"`, `"im"`).
         #[serde(default, skip_serializing_if = "String::is_empty")]
         flags: String,
+        /// C-INCSEARCH: live incremental preview while typing `/` or `:regex` (scrolls from the
+        /// starting viewport without changing selection; `find-cancel` restores scroll/highlights).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        preview: bool,
     },
     FindClear,
+    /// C-INCSEARCH: cancel a live search preview, restoring the starting scroll position and any
+    /// prior committed search highlights without focusing any link or control.
+    FindCancel,
     /// Page zoom as a factor: 1.0 = 100 %.
     Zoom {
         factor: f64,
@@ -1152,6 +1159,7 @@ mod tests {
                     screen_top: false,
                     regex: false,
                     flags: String::new(),
+                    preview: false,
                 },
             ),
             (
@@ -1164,6 +1172,7 @@ mod tests {
                     screen_top: false,
                     regex: false,
                     flags: String::new(),
+                    preview: false,
                 },
             ),
             (
@@ -1176,6 +1185,7 @@ mod tests {
                     screen_top: false,
                     regex: false,
                     flags: String::new(),
+                    preview: false,
                 },
             ),
             (
@@ -1188,6 +1198,7 @@ mod tests {
                     screen_top: true,
                     regex: false,
                     flags: String::new(),
+                    preview: false,
                 },
             ),
             (
@@ -1200,9 +1211,24 @@ mod tests {
                     screen_top: true,
                     regex: true,
                     flags: "i".into(),
+                    preview: false,
+                },
+            ),
+            (
+                r#"{"cmd":"find","id":5,"query":"foo","dir":"next","screen_top":true,"preview":true}"#,
+                Command::Find {
+                    id: 5,
+                    query: "foo".into(),
+                    dir: FindDir::Next,
+                    match_case: false,
+                    screen_top: true,
+                    regex: false,
+                    flags: String::new(),
+                    preview: true,
                 },
             ),
             (r#"{"cmd":"find-clear"}"#, Command::FindClear),
+            (r#"{"cmd":"find-cancel"}"#, Command::FindCancel),
             // C-AUTOFOCUS.
             (r#"{"cmd":"blur-field"}"#, Command::BlurField),
             (
@@ -1274,6 +1300,7 @@ mod tests {
                 Some(2),
             ),
             (r#"{"cmd":"find-clear","tab":2}"#, Command::FindClear, Some(2)),
+            (r#"{"cmd":"find-cancel","tab":2}"#, Command::FindCancel, Some(2)),
             (r#"{"cmd":"blur-field","tab":3}"#, Command::BlurField, Some(3)),
             (r#"{"cmd":"selection","tab":4,"req":7}"#, Command::Selection { req: 7 }, Some(4)),
             (r#"{"cmd":"back"}"#, Command::Back, None),

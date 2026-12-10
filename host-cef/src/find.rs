@@ -23,10 +23,13 @@ use crate::protocol::{Event, FindDir, TabId};
 
 /// Browser -> renderer: find in main frame.
 /// Arguments: 0 req_id (int), 1 query, 2 dir ("next"|"prev"), 3 match_case (bool),
-/// 4 screen_top (bool), 5 regex (bool), 6 flags, 7 again (bool).
+/// 4 screen_top (bool), 5 regex (bool), 6 flags, 7 again (bool), 8 preview (bool).
 pub const FIND_MSG: &str = "web-host.find";
 /// Browser -> renderer: clear highlights and focus the active match's link/control.
 pub const FIND_CLEAR_MSG: &str = "web-host.find-clear";
+/// Browser -> renderer: cancel an active live preview, restoring scroll and prior highlights
+/// without focusing any element (C-INCSEARCH).
+pub const FIND_CANCEL_MSG: &str = "web-host.find-cancel";
 /// Renderer -> browser: argument 0 req_id (int), argument 1 JSON `RendererReply`.
 pub const FIND_RESULT_MSG: &str = "web-host.find-result";
 
@@ -69,15 +72,21 @@ pub struct PendingFind {
     pub query: String,
     pub dir: FindDir,
     pub match_case: bool,
+    pub screen_top: bool,
     pub regex: bool,
     pub flags: String,
     pub again: bool,
+    pub preview: bool,
 }
 
 #[derive(Debug, Default)]
 struct TabFind {
+    /// Last committed (non-preview) find key, so stepping (`n`/`N`) knows `again`.
     last_key: Option<FindKey>,
-    pending: Option<PendingFind>,
+    /// The request currently in flight at the renderer.
+    in_flight: Option<PendingFind>,
+    /// Latest coalesced preview waiting while `in_flight` is busy (only the newest is kept).
+    queued_preview: Option<PendingFind>,
     native_pdf: bool,
 }
 
@@ -86,6 +95,8 @@ struct TabFind {
 pub enum StartPlan {
     /// Send `FIND_MSG` to the renderer with `again`.
     Renderer { again: bool },
+    /// Preview queued while an earlier find is still running in the renderer (C-INCSEARCH).
+    Queued,
     /// Already in a native PDF find session for the same literal query: step natively.
     NativePdfStep,
 }
@@ -93,12 +104,20 @@ pub enum StartPlan {
 /// What the browser side should do when `FIND_RESULT_MSG` arrives.
 #[derive(Debug, PartialEq)]
 pub enum ResultAction {
-    /// Stale answer (superseded by a newer find, cleared, or navigated away).
+    /// Stale answer (superseded by a newer find, cancelled, or navigated away), or PDF preview.
     Ignore,
     /// Emit this `FindResult` event to the shell.
     Emit(Event),
     /// Page is a PDF and the query was literal: fall back to native `CefBrowserHost::Find`.
     NativePdfFallback(PendingFind),
+}
+
+/// Outcome of handling a `FIND_RESULT_MSG`: an action for the completed request plus an optional
+/// coalesced preview request to dispatch now that the renderer is free.
+#[derive(Debug, PartialEq)]
+pub struct ResultOutcome {
+    pub action: ResultAction,
+    pub next_preview: Option<PendingFind>,
 }
 
 /// Pure browser-side find state machine, unit tested without CEF.
@@ -119,76 +138,159 @@ impl FindState {
         screen_top: bool,
         regex: bool,
         flags: String,
+        preview: bool,
     ) -> StartPlan {
+        let entry = self.tabs.entry(tab).or_default();
+        if preview {
+            let pending = PendingFind {
+                id,
+                query,
+                dir,
+                match_case,
+                screen_top,
+                regex,
+                flags,
+                again: false,
+                preview: true,
+            };
+            if entry.in_flight.is_some() {
+                entry.queued_preview = Some(pending);
+                return StartPlan::Queued;
+            }
+            entry.in_flight = Some(pending);
+            return StartPlan::Renderer { again: false };
+        }
+        entry.queued_preview = None;
         let key = FindKey {
             query: query.clone(),
             match_case,
             regex,
             flags: flags.clone(),
         };
-        let entry = self.tabs.entry(tab).or_default();
         let again = !screen_top && entry.last_key.as_ref() == Some(&key);
         entry.last_key = Some(key);
         if entry.native_pdf && again && !regex {
-            entry.pending = None;
+            entry.in_flight = None;
             return StartPlan::NativePdfStep;
         }
-        entry.pending = Some(PendingFind {
+        entry.in_flight = Some(PendingFind {
             id,
             query,
             dir,
             match_case,
+            screen_top,
             regex,
             flags,
             again,
+            preview: false,
         });
         StartPlan::Renderer { again }
     }
 
-    pub fn result(&mut self, tab: TabId, req_id_low: u32, reply: RendererReply) -> ResultAction {
+    pub fn result(&mut self, tab: TabId, req_id_low: u32, reply: RendererReply) -> ResultOutcome {
         let Some(entry) = self.tabs.get_mut(&tab) else {
-            return ResultAction::Ignore;
+            return ResultOutcome {
+                action: ResultAction::Ignore,
+                next_preview: None,
+            };
         };
-        let matches_pending = entry.pending.as_ref().is_some_and(|p| (p.id as u32) == req_id_low);
-        if !matches_pending {
-            return ResultAction::Ignore;
+        let matches_in_flight = entry.in_flight.as_ref().is_some_and(|p| (p.id as u32) == req_id_low);
+        if !matches_in_flight {
+            return ResultOutcome {
+                action: ResultAction::Ignore,
+                next_preview: None,
+            };
         }
-        let pending = entry.pending.take().unwrap();
+        let pending = entry.in_flight.take().unwrap();
+        let next_preview = entry.queued_preview.take();
+        if let Some(ref next) = next_preview {
+            entry.in_flight = Some(next.clone());
+        }
+        // A completed preview already superseded by a newer queued preview is dropped quietly so
+        // the bar does not flash an outdated count right before the latest preview finishes.
+        if pending.preview && next_preview.is_some() {
+            return ResultOutcome {
+                action: ResultAction::Ignore,
+                next_preview,
+            };
+        }
         if reply.pdf {
+            if pending.preview {
+                return ResultOutcome {
+                    action: ResultAction::Ignore,
+                    next_preview,
+                };
+            }
             if pending.regex {
                 entry.last_key = None;
-                return ResultAction::Emit(Event::FindResult {
+                return ResultOutcome {
+                    action: ResultAction::Emit(Event::FindResult {
+                        tab,
+                        id: pending.id,
+                        index: 0,
+                        count: 0,
+                        wrapped: false,
+                        error: Some("regex search is not supported on PDFs".into()),
+                    }),
+                    next_preview,
+                };
+            }
+            entry.native_pdf = true;
+            return ResultOutcome {
+                action: ResultAction::NativePdfFallback(pending),
+                next_preview,
+            };
+        }
+        if !pending.preview {
+            entry.native_pdf = false;
+        }
+        if let Some(err) = reply.error.filter(|e| !e.is_empty()) {
+            if !pending.preview {
+                entry.last_key = None;
+            }
+            return ResultOutcome {
+                action: ResultAction::Emit(Event::FindResult {
                     tab,
                     id: pending.id,
                     index: 0,
                     count: 0,
                     wrapped: false,
-                    error: Some("regex search is not supported on PDFs".into()),
-                });
-            }
-            entry.native_pdf = true;
-            return ResultAction::NativePdfFallback(pending);
+                    error: Some(err),
+                }),
+                next_preview,
+            };
         }
-        entry.native_pdf = false;
-        if let Some(err) = reply.error.filter(|e| !e.is_empty()) {
-            entry.last_key = None;
-            return ResultAction::Emit(Event::FindResult {
+        ResultOutcome {
+            action: ResultAction::Emit(Event::FindResult {
                 tab,
                 id: pending.id,
-                index: 0,
-                count: 0,
-                wrapped: false,
-                error: Some(err),
-            });
+                index: if reply.count == 0 { 0 } else { reply.index },
+                count: reply.count,
+                wrapped: reply.wrapped,
+                error: None,
+            }),
+            next_preview,
         }
-        ResultAction::Emit(Event::FindResult {
-            tab,
-            id: pending.id,
-            index: if reply.count == 0 { 0 } else { reply.index },
-            count: reply.count,
-            wrapped: reply.wrapped,
-            error: None,
-        })
+    }
+
+    /// Cancels an active preview without disturbing any prior committed find session (`last_key`
+    /// and `native_pdf` stay intact for `n`/`N`).
+    pub fn cancel_preview(&mut self, tab: TabId) {
+        let Some(entry) = self.tabs.get_mut(&tab) else {
+            return;
+        };
+        entry.queued_preview = None;
+        if entry.in_flight.as_ref().is_some_and(|p| p.preview) {
+            entry.in_flight = None;
+        }
+    }
+
+    /// Clears in-flight/queued find state when a frame was unavailable to dispatch to.
+    pub fn clear_in_flight(&mut self, tab: TabId) {
+        if let Some(entry) = self.tabs.get_mut(&tab) {
+            entry.in_flight = None;
+            entry.queued_preview = None;
+        }
     }
 
     /// Ends the tab's find session. Returns true when a native PDF find session must also be
@@ -198,7 +300,8 @@ impl FindState {
             return false;
         };
         entry.last_key = None;
-        entry.pending = None;
+        entry.in_flight = None;
+        entry.queued_preview = None;
         std::mem::take(&mut entry.native_pdf)
     }
 
@@ -270,16 +373,17 @@ pub fn active_field_text(id: &str) -> String {
     res
 }
 
-/// Renderer: handles `FIND_MSG` and `FIND_CLEAR_MSG`. Returns false for other messages.
+/// Renderer: handles `FIND_MSG`, `FIND_CLEAR_MSG` and `FIND_CANCEL_MSG`. Returns false for other messages.
 pub fn renderer_message(frame: Option<&mut Frame>, msg: &ProcessMessage) -> bool {
     let name = CefString::from(&msg.name()).to_string();
-    if name == FIND_CLEAR_MSG {
+    if name == FIND_CLEAR_MSG || name == FIND_CANCEL_MSG {
         let Some(frame) = frame else { return true };
+        let op_name = if name == FIND_CLEAR_MSG { "clear" } else { "cancel" };
         let id = frame_id(frame);
         let found = FINDERS.with(|v| v.borrow().iter().find(|(i, _, _)| *i == id).map(|(_, c, f)| (c.clone(), f.clone())));
         if let Some((context, f)) = found {
             if context.enter() != 0 {
-                let op = v8_value_create_string(Some(&CefString::from("clear")));
+                let op = v8_value_create_string(Some(&CefString::from(op_name)));
                 let _ = f.execute_function(None, Some(&[op]));
                 context.exit();
             }
@@ -299,6 +403,7 @@ pub fn renderer_message(frame: Option<&mut Frame>, msg: &ProcessMessage) -> bool
     let regex = args.bool(5) != 0;
     let flags = CefString::from(&args.string(6)).to_string();
     let again = args.bool(7) != 0;
+    let preview = args.bool(8) != 0;
 
     let id = frame_id(frame);
     let found = FINDERS.with(|v| v.borrow().iter().find(|(i, _, _)| *i == id).map(|(_, c, f)| (c.clone(), f.clone())));
@@ -313,6 +418,7 @@ pub fn renderer_message(frame: Option<&mut Frame>, msg: &ProcessMessage) -> bool
                 v8_value_create_bool(regex as i32),
                 v8_value_create_string(Some(&CefString::from(flags.as_str()))),
                 v8_value_create_bool(again as i32),
+                v8_value_create_bool(preview as i32),
             ];
             let s = f
                 .execute_function(None, Some(&v_args))
@@ -337,7 +443,52 @@ pub fn renderer_message(frame: Option<&mut Frame>, msg: &ProcessMessage) -> bool
 
 // ---------- browser side ----------
 
-/// Browser: starts or steps a find on `tab`.
+#[allow(clippy::too_many_arguments)]
+fn send_renderer_find(
+    tab: TabId,
+    browser: &Browser,
+    id: u64,
+    query: &str,
+    dir: FindDir,
+    match_case: bool,
+    screen_top: bool,
+    regex: bool,
+    flags: &str,
+    again: bool,
+    preview: bool,
+) {
+    let msg = process_message_create(Some(&CefString::from(FIND_MSG)));
+    let (Some(frame), Some(mut msg)) = (browser.main_frame(), msg) else {
+        STATE.with(|s| s.borrow_mut().clear_in_flight(tab));
+        crate::control::emit(Event::FindResult {
+            tab,
+            id,
+            index: 0,
+            count: 0,
+            wrapped: false,
+            error: None,
+        });
+        return;
+    };
+    let dir_s = match dir {
+        FindDir::Next => "next",
+        FindDir::Prev => "prev",
+    };
+    if let Some(a) = msg.argument_list() {
+        a.set_int(0, id_to_int(id));
+        a.set_string(1, Some(&CefString::from(query)));
+        a.set_string(2, Some(&CefString::from(dir_s)));
+        a.set_bool(3, match_case as i32);
+        a.set_bool(4, screen_top as i32);
+        a.set_bool(5, regex as i32);
+        a.set_string(6, Some(&CefString::from(flags)));
+        a.set_bool(7, again as i32);
+        a.set_bool(8, preview as i32);
+    }
+    frame.send_process_message(ProcessId::RENDERER, Some(&mut msg));
+}
+
+/// Browser: starts or steps a find (or live preview) on `tab`.
 #[allow(clippy::too_many_arguments)]
 pub fn start(
     tab: TabId,
@@ -349,44 +500,32 @@ pub fn start(
     screen_top: bool,
     regex: bool,
     flags: String,
+    preview: bool,
 ) {
     let plan = STATE.with(|s| {
         s.borrow_mut()
-            .start(tab, id, query.clone(), dir, match_case, screen_top, regex, flags.clone())
+            .start(tab, id, query.clone(), dir, match_case, screen_top, regex, flags.clone(), preview)
     });
     match plan {
+        StartPlan::Queued => {}
         StartPlan::NativePdfStep => {
             crate::page::start_native_find(tab, browser, id, &query, dir, match_case, true);
         }
         StartPlan::Renderer { again } => {
-            let msg = process_message_create(Some(&CefString::from(FIND_MSG)));
-            let (Some(frame), Some(mut msg)) = (browser.main_frame(), msg) else {
-                crate::control::emit(Event::FindResult {
-                    tab,
-                    id,
-                    index: 0,
-                    count: 0,
-                    wrapped: false,
-                    error: None,
-                });
-                return;
-            };
-            let dir_s = match dir {
-                FindDir::Next => "next",
-                FindDir::Prev => "prev",
-            };
-            if let Some(a) = msg.argument_list() {
-                a.set_int(0, id_to_int(id));
-                a.set_string(1, Some(&CefString::from(query.as_str())));
-                a.set_string(2, Some(&CefString::from(dir_s)));
-                a.set_bool(3, match_case as i32);
-                a.set_bool(4, screen_top as i32);
-                a.set_bool(5, regex as i32);
-                a.set_string(6, Some(&CefString::from(flags.as_str())));
-                a.set_bool(7, again as i32);
-            }
-            frame.send_process_message(ProcessId::RENDERER, Some(&mut msg));
+            send_renderer_find(tab, browser, id, &query, dir, match_case, screen_top, regex, &flags, again, preview);
         }
+    }
+}
+
+/// Browser: cancels an active live preview on `tab`, restoring scroll and any prior highlights
+/// without focusing any element (C-INCSEARCH).
+pub fn cancel_preview(tab: TabId, browser: &Browser) {
+    STATE.with(|s| s.borrow_mut().cancel_preview(tab));
+    if let (Some(frame), Some(mut msg)) = (
+        browser.main_frame(),
+        process_message_create(Some(&CefString::from(FIND_CANCEL_MSG))),
+    ) {
+        frame.send_process_message(ProcessId::RENDERER, Some(&mut msg));
     }
 }
 
@@ -419,8 +558,8 @@ pub fn result_message(tab: Option<TabId>, browser: Option<&Browser>, msg: &Proce
     let req_id_low = id_from_int(a.int(0));
     let json = CefString::from(&a.string(1)).to_string();
     let reply = parse_renderer_reply(&json);
-    let action = STATE.with(|s| s.borrow_mut().result(tab, req_id_low, reply));
-    match action {
+    let outcome = STATE.with(|s| s.borrow_mut().result(tab, req_id_low, reply));
+    match outcome.action {
         ResultAction::Ignore => {}
         ResultAction::Emit(ev) => crate::control::emit(ev),
         ResultAction::NativePdfFallback(p) => {
@@ -436,6 +575,25 @@ pub fn result_message(tab: Option<TabId>, browser: Option<&Browser>, msg: &Proce
                     error: None,
                 });
             }
+        }
+    }
+    if let Some(next) = outcome.next_preview {
+        if let Some(b) = browser {
+            send_renderer_find(
+                tab,
+                b,
+                next.id,
+                &next.query,
+                next.dir,
+                next.match_case,
+                next.screen_top,
+                next.regex,
+                &next.flags,
+                next.again,
+                next.preview,
+            );
+        } else {
+            STATE.with(|s| s.borrow_mut().clear_in_flight(tab));
         }
     }
     true
@@ -478,12 +636,12 @@ mod tests {
     fn find_state_tracks_again_stale_and_pdf_fallback() {
         let mut s = FindState::default();
         assert_eq!(
-            s.start(1, 10, "foo".into(), FindDir::Next, false, true, false, String::new()),
+            s.start(1, 10, "foo".into(), FindDir::Next, false, true, false, String::new(), false),
             StartPlan::Renderer { again: false }
         );
         // Same query without screen_top is a step (`again: true`).
         assert_eq!(
-            s.start(1, 11, "foo".into(), FindDir::Next, false, false, false, String::new()),
+            s.start(1, 11, "foo".into(), FindDir::Next, false, false, false, String::new(), false),
             StartPlan::Renderer { again: true }
         );
         // Stale reply for id 10 is ignored.
@@ -497,7 +655,10 @@ mod tests {
                     ..Default::default()
                 }
             ),
-            ResultAction::Ignore
+            ResultOutcome {
+                action: ResultAction::Ignore,
+                next_preview: None,
+            }
         );
         // Latest reply for id 11 emits.
         assert_eq!(
@@ -510,19 +671,22 @@ mod tests {
                     ..Default::default()
                 }
             ),
-            ResultAction::Emit(Event::FindResult {
-                tab: 1,
-                id: 11,
-                index: 2,
-                count: 3,
-                wrapped: false,
-                error: None,
-            })
+            ResultOutcome {
+                action: ResultAction::Emit(Event::FindResult {
+                    tab: 1,
+                    id: 11,
+                    index: 2,
+                    count: 3,
+                    wrapped: false,
+                    error: None,
+                }),
+                next_preview: None,
+            }
         );
         // Clearing resets session so next find is fresh.
         assert!(!s.clear(1));
         assert_eq!(
-            s.start(1, 12, "foo".into(), FindDir::Next, false, false, false, String::new()),
+            s.start(1, 12, "foo".into(), FindDir::Next, false, false, false, String::new(), false),
             StartPlan::Renderer { again: false }
         );
         // PDF reply for literal falls back to native find and marks native_pdf.
@@ -535,16 +699,19 @@ mod tests {
                     ..Default::default()
                 }
             ),
-            ResultAction::NativePdfFallback(PendingFind { id: 12, .. })
+            ResultOutcome {
+                action: ResultAction::NativePdfFallback(PendingFind { id: 12, .. }),
+                next_preview: None,
+            }
         ));
         assert_eq!(
-            s.start(1, 13, "foo".into(), FindDir::Next, false, false, false, String::new()),
+            s.start(1, 13, "foo".into(), FindDir::Next, false, false, false, String::new(), false),
             StartPlan::NativePdfStep
         );
         assert!(s.clear(1), "clearing a native PDF session reports native=true");
         // PDF reply for regex returns a clear error instead of falling back.
         assert_eq!(
-            s.start(1, 14, r"\d+".into(), FindDir::Next, false, true, true, "i".into()),
+            s.start(1, 14, r"\d+".into(), FindDir::Next, false, true, true, "i".into(), false),
             StartPlan::Renderer { again: false }
         );
         assert_eq!(
@@ -556,14 +723,174 @@ mod tests {
                     ..Default::default()
                 }
             ),
+            ResultOutcome {
+                action: ResultAction::Emit(Event::FindResult {
+                    tab: 1,
+                    id: 14,
+                    index: 0,
+                    count: 0,
+                    wrapped: false,
+                    error: Some("regex search is not supported on PDFs".into()),
+                }),
+                next_preview: None,
+            }
+        );
+    }
+
+    #[test]
+    fn find_state_preview_coalesces_preserves_last_key_and_skips_pdf_fallback() {
+        let mut s = FindState::default();
+        // Committed find establishes last_key = "old".
+        assert_eq!(
+            s.start(1, 1, "old".into(), FindDir::Next, false, true, false, String::new(), false),
+            StartPlan::Renderer { again: false }
+        );
+        assert!(matches!(
+            s.result(
+                1,
+                1,
+                RendererReply {
+                    index: 1,
+                    count: 2,
+                    ..Default::default()
+                }
+            )
+            .action,
             ResultAction::Emit(Event::FindResult {
-                tab: 1,
-                id: 14,
-                index: 0,
-                count: 0,
-                wrapped: false,
-                error: Some("regex search is not supported on PDFs".into()),
+                id: 1,
+                index: 1,
+                count: 2,
+                ..
             })
+        ));
+
+        // First preview sends immediately; while it is in flight, later previews coalesce.
+        assert_eq!(
+            s.start(1, 2, "n".into(), FindDir::Next, false, true, false, String::new(), true),
+            StartPlan::Renderer { again: false }
+        );
+        assert_eq!(
+            s.start(1, 3, "ne".into(), FindDir::Next, false, true, false, String::new(), true),
+            StartPlan::Queued
+        );
+        assert_eq!(
+            s.start(1, 4, "new".into(), FindDir::Next, false, true, false, String::new(), true),
+            StartPlan::Queued
+        );
+        // When id 2 returns, it is superseded by coalesced id 4 (id 3 was dropped).
+        let out = s.result(
+            1,
+            2,
+            RendererReply {
+                index: 1,
+                count: 9,
+                ..Default::default()
+            },
+        );
+        assert_eq!(out.action, ResultAction::Ignore);
+        assert_eq!(out.next_preview.as_ref().map(|p| (p.id, p.query.as_str())), Some((4, "new")));
+
+        // Cancelling preview drops in-flight preview and preserves committed `last_key = "old"`.
+        s.cancel_preview(1);
+        assert_eq!(
+            s.result(
+                1,
+                4,
+                RendererReply {
+                    index: 1,
+                    count: 1,
+                    ..Default::default()
+                }
+            ),
+            ResultOutcome {
+                action: ResultAction::Ignore,
+                next_preview: None,
+            }
+        );
+        // Stepping `n` on "old" still sees `again: true`.
+        assert_eq!(
+            s.start(1, 5, "old".into(), FindDir::Next, false, false, false, String::new(), false),
+            StartPlan::Renderer { again: true }
+        );
+        s.result(
+            1,
+            5,
+            RendererReply {
+                index: 2,
+                count: 2,
+                ..Default::default()
+            },
+        );
+
+        // PDF reply during preview is ignored (never triggers native PDF fallback).
+        assert_eq!(
+            s.start(1, 6, "pdf".into(), FindDir::Next, false, true, false, String::new(), true),
+            StartPlan::Renderer { again: false }
+        );
+        assert_eq!(
+            s.result(
+                1,
+                6,
+                RendererReply {
+                    pdf: true,
+                    ..Default::default()
+                }
+            ),
+            ResultOutcome {
+                action: ResultAction::Ignore,
+                next_preview: None,
+            }
+        );
+
+        // Committed find drops any queued preview and supersedes an in-flight preview.
+        assert_eq!(
+            s.start(1, 7, "a".into(), FindDir::Next, false, true, false, String::new(), true),
+            StartPlan::Renderer { again: false }
+        );
+        assert_eq!(
+            s.start(1, 8, "ab".into(), FindDir::Next, false, true, false, String::new(), true),
+            StartPlan::Queued
+        );
+        assert_eq!(
+            s.start(1, 9, "abc".into(), FindDir::Next, false, true, false, String::new(), false),
+            StartPlan::Renderer { again: false }
+        );
+        assert_eq!(
+            s.result(
+                1,
+                7,
+                RendererReply {
+                    index: 1,
+                    count: 5,
+                    ..Default::default()
+                }
+            ),
+            ResultOutcome {
+                action: ResultAction::Ignore,
+                next_preview: None,
+            }
+        );
+        assert_eq!(
+            s.result(
+                1,
+                9,
+                RendererReply {
+                    index: 1,
+                    count: 1,
+                    ..Default::default()
+                }
+            ),
+            ResultOutcome {
+                action: ResultAction::Emit(Event::FindResult {
+                    tab: 1,
+                    id: 9,
+                    index: 1,
+                    count: 1,
+                    wrapped: false,
+                    error: None,
+                }),
+                next_preview: None,
+            }
         );
     }
 }
