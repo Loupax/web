@@ -680,21 +680,35 @@ impl State {
             self.notified(tab, crate::notify::Note { title, body, tag, origin });
             return;
         }
-        // C-AUTOFOCUS (KEYS.md T29, T32; user, 2026-11-24): a field focus the user caused switches to
-        // INPUT; the page's own (or a background buffer's) leaves the mode and parks the field. A blur
-        // (`focused: false`) never changes the mode.
-        if let Event::EditableFocused { tab, focused: true } = ev {
+        // C-AUTOFOCUS / C-INPUT-BLUR (KEYS.md T29, T32): a user-caused field focus enters field-bound
+        // INPUT; page-caused focus stays NORMAL and parks the field. A blur (`focused: false`) returns
+        // field-entered INPUT to NORMAL (immediately after a click, after BLUR_RETURN_MS otherwise, or
+        // stays in FormTab after Tab/Shift-Tab); explicit sticky INPUT is unchanged.
+        if let Event::EditableFocused { tab, focused } = ev {
             let now = Instant::now();
-            let after_click = crate::keys::click_recent(self.last_click, now);
-            let outcome = match self.keys.editable_focused(tab, after_click, now) {
-                crate::keys::FocusOutcome::Input => "INPUT",
-                crate::keys::FocusOutcome::AlreadyInput => "already INPUT",
-                crate::keys::FocusOutcome::Parked => "the page's own: parked (blur-field), mode stays",
-                crate::keys::FocusOutcome::Kept => "the page's own again: kept (refocus guard), mode stays",
-                crate::keys::FocusOutcome::Ignored => "no buffer has the page: ignored",
-            };
-            self.log(&format!("editable focused: {outcome} (tab {tab})"));
-            self.apply_key_effects(0);
+            if focused {
+                let after_click = crate::keys::click_recent(self.last_click, now);
+                let outcome = match self.keys.editable_focused(tab, after_click, now) {
+                    crate::keys::FocusOutcome::Input => "INPUT",
+                    crate::keys::FocusOutcome::AlreadyInput => "already INPUT",
+                    crate::keys::FocusOutcome::Parked => "the page's own: parked (blur-field), mode stays",
+                    crate::keys::FocusOutcome::Kept => "the page's own again: kept (refocus guard), mode stays",
+                    crate::keys::FocusOutcome::Ignored => "no buffer has the page: ignored",
+                };
+                self.log(&format!("editable focused: {outcome} (tab {tab})"));
+                self.apply_key_effects(0);
+            } else {
+                let outcome = match self.keys.editable_blurred(tab, now) {
+                    crate::keys::BlurOutcome::Normal => "NORMAL",
+                    crate::keys::BlurOutcome::BlurWait => "debounce",
+                    crate::keys::BlurOutcome::FormTab => "form tab (stays INPUT)",
+                    crate::keys::BlurOutcome::Unchanged => "unchanged",
+                    crate::keys::BlurOutcome::Ignored => "no buffer has the page: ignored",
+                };
+                self.log(&format!("editable blurred: {outcome} (tab {tab})"));
+                self.apply_key_effects(0);
+                self.arm_map_timer();
+            }
             return;
         }
         if let Event::FieldResult { tab, ref op, ok } = ev {
