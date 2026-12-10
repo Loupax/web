@@ -588,7 +588,7 @@ wrap_client! {
             let Some(msg) = message else { return 0 };
             if crate::notify::handle_message(page_of(&browser), msg)
                 || crate::field::result_message(page_of(&browser), msg)
-                || crate::selection::result_message(page_of(&browser), msg)
+                || crate::selection::result_message(page_of(&browser), browser.as_deref(), frame.as_deref(), msg)
                 || crate::field_edit::result_message(page_of(&browser), msg)
                 || crate::bufsearch::result_message(page_of(&browser), msg)
                 || crate::ctxmenu::result_message(page_of(&browser), browser.as_deref(), msg)

@@ -163,7 +163,7 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 | `load-error <id> <code> <text>` | `{"event":"load-error","tab":1,"code":-105,"name":"ERR_NAME_NOT_RESOLVED","text":"ERR_NAME_NOT_RESOLVED"}` |
 | `editable-focused <id> true\|false` | `{"event":"editable-focused","tab":1,"focused":true}` |
 | `field-result <id> <op> <ok>` | `{"event":"field-result","tab":1,"op":"last","ok":true}` |
-| `selection <tab> <req> <n> chars` | `{"event":"selection","tab":4,"req":7,"text":"..."}` (the text form never holds the text, "Selection (C-YANK)") |
+| `selection <tab> <req> <n> chars [fallback]` | `{"event":"selection","tab":4,"req":7,"text":"..."}`, optional `"fallback":true` when empty and the host triggered a native copy (the text form never holds the text, "Selection (C-YANK)") |
 | `context-menu <tab> <req> id=<id> <n> items` | `{"event":"context-menu","tab":1,"req":1,"id":1,"items":[{"id":113,"label":"Copy"}]}` (`id` 0 when empty; the text form never holds labels, "Context menu (C-CTXMENU)") |
 | `field-read-result <tab> <id> ok <kind> <n> chars`, `field-read-result <tab> <id> failed <reason>` | `{"event":"field-read-result","tab":1,"id":1,"ok":true,"kind":"textarea","text":"..."}`, `{"event":"field-read-result","tab":1,"id":1,"ok":false,"reason":"password"}` (the text form never holds the text, "Field edit") |
 | `field-write-result <tab> <id> ok`, `field-write-result <tab> <id> failed <reason>` | `{"event":"field-write-result","tab":1,"id":1,"ok":true}`, `{"event":"field-write-result","tab":1,"id":1,"ok":false,"reason":"disconnected"}` |
@@ -275,18 +275,27 @@ with the same `req` answers it, once.
   seen.
 - **Text:** in that frame, the focused element (through open shadow roots), if it is an `<input>` or
   `<textarea>` with a non-empty selection: its selected part (`value.slice(selectionStart,
-  selectionEnd)`); an `<input type="password">` gives `""` (Chromium does not copy from password
-  fields either). Otherwise the document's selection as `String(getSelection())` (newlines kept),
-  `""` when there is none; any exception `""`. Chromium keeps a find's active match selected after
-  `find-clear`, so `/foo` Esc then `selection` gives the match. No size cap (the shell's line reader
-  has no line-length limit; the JSON line escapes newlines, so one event stays one line).
+  selectionEnd)`); an `<input type="password">` gives `""` with no fallback (Chromium does not copy
+  from password fields either). Otherwise the document's selection as `String(getSelection())`
+  (newlines kept), `""` when there is none; any exception `""`. Chromium keeps a find's active match
+  selected after `find-clear`, so `/foo` Esc then `selection` gives the match. No size cap (the
+  shell's line reader has no line-length limit; the JSON line escapes newlines, so one event stays
+  one line).
+- **Native-copy fallback (2026-12-09):** when the DOM selection is empty and the focused element is
+  not `<input type="password">`, the host triggers Chromium's native copy (`CefFrame::Copy`) on that
+  frame and includes `"fallback":true` in the `selection` event (omitted when `false`). This fires a
+  trusted `copy` event so canvas/custom-selection pages (Google Docs, Sheets, Figma, …) can write
+  their clipboard data (including rich MIME types) directly through the engine's Wayland clipboard
+  bridge. The shell then waits briefly (`YANK_FALLBACK_TIMEOUT_MS`, 200 ms) for the clipboard write
+  before reporting `web: nothing selected`.
 - **Not forgeable:** web-host-cef installs `selection.js` in every frame's main world before any page
   script. It keeps its own references to `getSelection` and the getters it reads, so a page that
   replaces `window.getSelection` later does not change the answer, and returns a function only the
   renderer holds (`selection.rs`), as `field.js` does.
 - **Log:** the text form, which is what the host's log shows (`event_text`), is `selection <tab> <req>
-  <n> chars`, with `n` the text's length in characters, never the text: a copied password or message
-  must not land in a log. The shell logs the same form for the event it receives.
+  <n> chars` (or `selection <tab> <req> 0 chars fallback` when `fallback` is `true`), with `n` the
+  text's length in characters, never the text: a copied password or message must not land in a log.
+  The shell logs the same form for the event it receives.
 
 ## Context menu (C-CTXMENU)
 

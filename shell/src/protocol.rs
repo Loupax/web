@@ -112,11 +112,14 @@ pub enum Event {
         ok: bool,
     },
     /// C-YANK: the answer to `selection` `req`: page `tab`'s selected text ("" when nothing is
-    /// selected). Never logged as is (`log_text`).
+    /// selected). `fallback` is true when the DOM selection was empty and the host fell back to the
+    /// engine's native copy (`frame.copy()`). Never logged as is (`log_text`).
     Selection {
         tab: u64,
         req: u64,
         text: String,
+        #[serde(default)]
+        fallback: bool,
     },
     /// C-CTXMENU: the answer to `context-menu` `req`: open handle `id` (0 when empty) and the
     /// engine's actionable menu items. Never logged as is (`log_text`).
@@ -456,7 +459,10 @@ impl Event {
     /// contents) only as its length. None: log the line as received.
     pub fn log_text(&self) -> Option<String> {
         match self {
-            Event::Selection { tab, req, text } => Some(format!("selection {tab} {req} {} chars", text.chars().count())),
+            Event::Selection { tab, req, text, fallback } => {
+                let fb = if *fallback { " fallback" } else { "" };
+                Some(format!("selection {tab} {req} {} chars{fb}", text.chars().count()))
+            }
             Event::ContextMenu { tab, req, id, items } => Some(format!("context-menu {tab} {req} id={id} {} items", items.len())),
             Event::FieldReadResult {
                 tab,
@@ -646,6 +652,16 @@ mod tests {
                     tab: 4,
                     req: 7,
                     text: "hello\nwörld".into(),
+                    fallback: false,
+                },
+            ),
+            (
+                r#"{"event":"selection","tab":4,"req":8,"text":"","fallback":true}"#,
+                Event::Selection {
+                    tab: 4,
+                    req: 8,
+                    text: String::new(),
+                    fallback: true,
                 },
             ),
             (

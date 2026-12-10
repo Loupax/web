@@ -703,8 +703,14 @@ impl State {
             return;
         }
         // C-YANK: the answer to `:yank` / `y`.
-        if let Event::Selection { tab, req, ref text } = ev {
-            self.keys.selection_result(tab, req, text);
+        if let Event::Selection {
+            tab,
+            req,
+            ref text,
+            fallback,
+        } = ev
+        {
+            self.keys.selection_result(tab, req, text, fallback);
             self.apply_key_effects(0);
             return;
         }
