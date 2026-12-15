@@ -87,6 +87,10 @@ impl State {
                 .float_overlays
                 .elements(renderer, &self.keys, &self.layout, &mut self.bar, &pages, &mut float_log);
             elements.extend(floats);
+            // C-HINTS: lightweight badge overlay above the page and below floating windows / picker / bar.
+            if let Some(badges) = self.badge_layer.element(renderer, &self.keys.overlay, &self.layout, &mut self.bar) {
+                elements.push(badges);
+            }
             let tracker = self.damage_tracker.as_mut().unwrap();
             match smithay::desktop::space::render_output(
                 &self.output,

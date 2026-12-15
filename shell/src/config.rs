@@ -317,6 +317,25 @@ pub const PREVIEW_SCALE: f64 = 0.5;
 /// The largest `preview.scale` a script may give.
 pub const PREVIEW_MAX_SCALE: f64 = 4.0;
 
+// ---------- badge overlay & target hints (C-HINTS, SCRIPTING.md `web.overlay` / `web.page`) ----------
+
+/// Maximum number of badges a script may draw at once via `web.overlay.set`.
+pub const OVERLAY_MAX_BADGES: usize = 512;
+/// Default badge background colour, RGB.
+pub const OVERLAY_BADGE_BG: (u8, u8, u8) = (255, 221, 85);
+/// Default badge text colour, RGB.
+pub const OVERLAY_BADGE_FG: (u8, u8, u8) = (24, 24, 24);
+/// Default colour for already-matched prefix characters inside a badge, RGB.
+pub const OVERLAY_BADGE_MATCH_FG: (u8, u8, u8) = (140, 115, 30);
+/// Default 1 px badge border colour, RGB.
+pub const OVERLAY_BADGE_BORDER: (u8, u8, u8) = (32, 32, 32);
+/// Horizontal padding inside a badge, logical px.
+pub const OVERLAY_BADGE_PAD_X: f32 = 4.0;
+/// Vertical padding inside a badge, logical px.
+pub const OVERLAY_BADGE_PAD_Y: f32 = 2.0;
+/// How long (ms) `web.page.queryTargets` waits for the host before settling with a timeout error.
+pub const TARGETS_TIMEOUT_MS: u64 = 500;
+
 // ---------- command line and completion ----------
 
 /// Arguments `:refresh` completes (`hard` bypasses the cache).

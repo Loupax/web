@@ -309,8 +309,10 @@ fn fire_trigger(tab: TabId, browser: &Browser, target: TriggerTarget) {
     }
 }
 
-/// Browser: handles `Command::ContextMenu { req }` for `browser` (`tab`).
-pub fn request(tab: TabId, browser: &Browser, req: u64) {
+/// Browser: handles `Command::ContextMenu { req, x, y }` for `browser` (`tab`).
+/// When `point` is `Some((x, y))`, triggers the synthetic right-click directly at viewport `(x, y)`
+/// without querying `ctxmenu.js`.
+pub fn request(tab: TabId, browser: &Browser, req: u64, point: Option<(i32, i32)>) {
     let (seq, old_req, old_open) = STATE.with(|s| s.borrow_mut().arm(tab, req));
     for (id, cb) in old_open {
         log!("context menu {id}: superseded by new request, cancelled");
@@ -320,6 +322,10 @@ pub fn request(tab: TabId, browser: &Browser, req: u64) {
         emit_empty(tab, old_req);
     }
     post_delayed_task(ThreadId::UI, Some(&mut ArmTimeoutTask::new(tab, seq)), ARM_TIMEOUT_MS);
+
+    if let Some((x, y)) = point {
+        return fire_trigger(tab, browser, TriggerTarget::Point(x, y));
+    }
 
     let frame = browser.focused_frame().or_else(|| browser.main_frame());
     let msg = process_message_create(Some(&CefString::from(TARGET_MSG)));

@@ -138,6 +138,17 @@ pub enum Event {
         #[serde(default)]
         items: Vec<ContextMenuItem>,
     },
+    /// C-HINTS: the answer to `query-targets` `req`: visible viewport targets and viewport size.
+    Targets {
+        tab: u64,
+        req: u64,
+        #[serde(default)]
+        viewport: Viewport,
+        #[serde(default)]
+        targets: Vec<PageTarget>,
+        #[serde(default)]
+        error: Option<String>,
+    },
     /// C-FIELDEDIT: the answer to `field-read` `id`: the field's `kind` and `text`, or why not
     /// (`reason`). Never logged as is (`log_text`).
     FieldReadResult {
@@ -258,6 +269,48 @@ pub struct ContextMenuItem {
     pub kind: ContextMenuItemKind,
     #[serde(default)]
     pub checked: bool,
+}
+
+/// C-HINTS: which class of visible elements `query-targets` collects.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TargetKind {
+    #[default]
+    Images,
+    Links,
+    Inputs,
+    All,
+}
+
+impl TargetKind {
+    pub fn parse(s: &str) -> Option<TargetKind> {
+        match s {
+            "images" => Some(TargetKind::Images),
+            "links" => Some(TargetKind::Links),
+            "inputs" => Some(TargetKind::Inputs),
+            "all" => Some(TargetKind::All),
+            _ => None,
+        }
+    }
+}
+
+/// C-HINTS: CSS viewport dimensions of the page that answered `query-targets`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct Viewport {
+    pub width: i32,
+    pub height: i32,
+}
+
+/// C-HINTS: one visible element target in CSS viewport pixels, plus an unoccluded hit point `(cx, cy)`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct PageTarget {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub cx: i32,
+    pub cy: i32,
+    pub tag: String,
 }
 
 /// C-BUFSEARCH: one matching snippet of a page's text (`search-result`).
@@ -414,10 +467,14 @@ pub enum Command {
         id: u64,
         paths: Vec<String>,
     },
-    /// C-CTXMENU: trigger the context menu on the current selection / caret / focused element;
-    /// answered by a `context-menu` event with the same `req`.
+    /// C-CTXMENU: trigger the context menu on the current selection / caret / focused element,
+    /// or directly at viewport `(x, y)` when given; answered by a `context-menu` event with `req`.
     ContextMenu {
         req: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        x: Option<i32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        y: Option<i32>,
     },
     /// C-CTXMENU: run item `item` of the open context menu `id`.
     ContextMenuPick {
@@ -427,6 +484,22 @@ pub enum Command {
     /// C-CTXMENU: cancel the open context menu `id` without running an item.
     ContextMenuCancel {
         id: u64,
+    },
+    /// C-HINTS: query visible targets of a page; answered by a `targets` event with `req`.
+    QueryTargets {
+        req: u64,
+        kind: TargetKind,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        selector: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        min_size: Option<u32>,
+    },
+    /// C-HINTS: send a synthetic pointer click at viewport `(x, y)`.
+    ClickAt {
+        x: i32,
+        y: i32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        middle: bool,
     },
 }
 
@@ -500,6 +573,14 @@ impl Event {
                 Some(format!("selection {tab} {req} {} chars{fb}", text.chars().count()))
             }
             Event::ContextMenu { tab, req, id, items } => Some(format!("context-menu {tab} {req} id={id} {} items", items.len())),
+            Event::Targets {
+                tab,
+                req,
+                targets,
+                error: Some(err),
+                ..
+            } => Some(format!("targets {tab} {req} {} targets ({err})", targets.len())),
+            Event::Targets { tab, req, targets, .. } => Some(format!("targets {tab} {req} {} targets", targets.len())),
             Event::FieldReadResult {
                 tab,
                 id,

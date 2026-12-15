@@ -586,6 +586,7 @@ wrap_client! {
                 || crate::ctxmenu::result_message(page_of(&browser), browser.as_deref(), msg)
                 || crate::audio::handle_message(page_of(&browser), msg)
                 || crate::find::result_message(page_of(&browser), browser.as_deref(), msg)
+                || crate::targets::result_message(page_of(&browser), msg)
             {
                 return 1;
             }
@@ -1600,6 +1601,7 @@ pub fn run_command(line: &str) {
             Command::FieldRead { id: edit, .. } => return crate::field_edit::read_failed(id, edit, "no-page"),
             Command::FieldWrite { id: edit, .. } => return crate::field_edit::write_failed(id, edit, "tab-closed"),
             Command::FieldCancel { .. } => return crate::field_edit::forget_tab(id),
+            Command::QueryTargets { req, .. } => return crate::targets::emit_empty(id, req, Some(format!("no tab {id}"))),
             _ => {}
         }
         return emit(Event::Error {
@@ -1665,8 +1667,18 @@ pub fn run_command(line: &str) {
         }
         // C-YANK: the focused frame's selection (else the main frame's).
         Command::Selection { req } => crate::selection::request(id, &browser, req),
-        // C-CTXMENU: trigger the context menu on the current selection / caret / focused element.
-        Command::ContextMenu { req } => crate::ctxmenu::request(id, &browser, req),
+        // C-CTXMENU: trigger the context menu on the current selection / caret / focused element,
+        // or directly at viewport `(x, y)` when both coordinates are supplied.
+        Command::ContextMenu { req, x, y } => crate::ctxmenu::request(id, &browser, req, x.zip(y)),
+        // C-HINTS: query visible viewport targets (images, links, inputs, all, or selector).
+        Command::QueryTargets {
+            req,
+            kind,
+            selector,
+            min_size,
+        } => crate::targets::request(id, &browser, req, kind, selector.as_deref(), min_size),
+        // C-HINTS: synthetic left/middle click at viewport `(x, y)`.
+        Command::ClickAt { x, y, middle } => crate::targets::click_at(&browser, x, y, middle),
         // C-FIELDEDIT: read from the focused frame; write/cancel to the frame the read went to.
         Command::FieldRead { id: edit, max_bytes } => crate::field_edit::read(id, &browser, edit, max_bytes),
         Command::FieldWrite { id: edit, text } => crate::field_edit::write(id, &browser, edit, Some(&text)),

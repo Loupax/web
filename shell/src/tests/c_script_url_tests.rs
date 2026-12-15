@@ -179,7 +179,7 @@ web.command("K", () => {
     type_line(&mut k, "K");
     assert_eq!(
         k.message,
-        "true,true,true,bookmarks+buffers+cmd+command+history+map+on+settings+win"
+        "true,true,true,bookmarks+buffers+cmd+command+history+map+on+overlay+page+settings+win"
     );
 }
 

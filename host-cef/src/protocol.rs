@@ -170,10 +170,14 @@ pub enum Command {
         paths: Vec<String>,
     },
     /// C-CTXMENU: trigger the engine's context menu on the current selection (or caret / focused
-    /// element) of this page and return all items without showing a native menu popup. Answered by
-    /// a `context-menu` event with the same `req`.
+    /// element) of this page — or directly at viewport `(x, y)` when given — and return all items
+    /// without showing a native menu popup. Answered by a `context-menu` event with the same `req`.
     ContextMenu {
         req: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        x: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y: Option<i32>,
     },
     /// C-CTXMENU: run item `item` of the open context menu `id` (ends that menu session). Unknown
     /// or already-ended `id` is ignored.
@@ -185,6 +189,25 @@ pub enum Command {
     /// already-ended `id` is ignored.
     ContextMenuCancel {
         id: u64,
+    },
+    /// C-HINTS: query visible interactive/media targets of this page (images, links, inputs, all,
+    /// or a CSS selector). Answered by a `targets` event with the same `req`.
+    QueryTargets {
+        req: u64,
+        #[serde(default)]
+        kind: TargetKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        selector: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_size: Option<u32>,
+    },
+    /// C-HINTS: send a synthetic pointer click at viewport `(x, y)` (left click by default, or
+    /// middle click when `middle` is true).
+    ClickAt {
+        x: i32,
+        y: i32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        middle: bool,
     },
 }
 
@@ -280,6 +303,47 @@ pub fn accept_list(filters: &[String], extensions: &[String], descriptions: &[St
             description: at(descriptions, i),
         })
         .collect()
+}
+
+/// C-HINTS: which class of visible elements `query-targets` collects.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TargetKind {
+    #[default]
+    Images,
+    Links,
+    Inputs,
+    All,
+}
+
+impl TargetKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            TargetKind::Images => "images",
+            TargetKind::Links => "links",
+            TargetKind::Inputs => "inputs",
+            TargetKind::All => "all",
+        }
+    }
+}
+
+/// C-HINTS: CSS viewport dimensions of the page that answered `query-targets`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Viewport {
+    pub width: i32,
+    pub height: i32,
+}
+
+/// C-HINTS: one visible element target in CSS viewport pixels, plus an unoccluded hit point `(cx, cy)`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageTarget {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub cx: i32,
+    pub cy: i32,
+    pub tag: String,
 }
 
 /// C-CTXMENU: whether a context menu item is a plain action, a checkbox, or a radio option.
@@ -500,6 +564,15 @@ pub enum Event {
         req: u64,
         id: u64,
         items: Vec<ContextMenuItem>,
+    },
+    /// C-HINTS: the answer to `query-targets` `req`: visible viewport targets and viewport size.
+    Targets {
+        tab: TabId,
+        req: u64,
+        viewport: Viewport,
+        targets: Vec<PageTarget>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     /// C-FIELDEDIT: the answer to `field-read`: the field's `kind` (`input`, `textarea`) and `text`,
     /// or `reason` (`no-field`, `password`, `type`, `disabled`, `read-only`, `too-large`, ...). Its
@@ -738,6 +811,14 @@ pub fn event_text(ev: &Event) -> String {
         Event::ContextMenu { tab, req, id, items } => {
             format!("context-menu {tab} {req} id={id} {} items", items.len())
         }
+        Event::Targets {
+            tab,
+            req,
+            targets,
+            error: Some(err),
+            ..
+        } => format!("targets {tab} {req} {} targets ({err})", targets.len()),
+        Event::Targets { tab, req, targets, .. } => format!("targets {tab} {req} {} targets", targets.len()),
         // C-FIELDEDIT: as `selection`, never the field's text.
         Event::FieldReadResult {
             tab,
@@ -2214,7 +2295,18 @@ mod tests {
     fn context_menu_commands_and_event() {
         assert_eq!(
             parse_command_tab(r#"{"cmd":"context-menu","tab":2,"req":5}"#).unwrap(),
-            (Command::ContextMenu { req: 5 }, Some(2))
+            (Command::ContextMenu { req: 5, x: None, y: None }, Some(2))
+        );
+        assert_eq!(
+            parse_command_tab(r#"{"cmd":"context-menu","tab":2,"req":6,"x":120,"y":80}"#).unwrap(),
+            (
+                Command::ContextMenu {
+                    req: 6,
+                    x: Some(120),
+                    y: Some(80)
+                },
+                Some(2)
+            )
         );
         assert_eq!(
             parse_command(r#"{"cmd":"context-menu-pick","id":9,"item":113}"#).unwrap(),
@@ -2292,5 +2384,73 @@ mod tests {
         let logged = event_text(&ev);
         assert_eq!(logged, "context-menu 2 5 id=9 6 items");
         assert!(!logged.contains("hunter2"));
+    }
+
+    #[test]
+    fn query_targets_and_click_at_protocol() {
+        assert_eq!(
+            parse_command_tab(r#"{"cmd":"query-targets","tab":3,"req":1,"kind":"images"}"#).unwrap(),
+            (
+                Command::QueryTargets {
+                    req: 1,
+                    kind: TargetKind::Images,
+                    selector: None,
+                    min_size: None,
+                },
+                Some(3)
+            )
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"query-targets","req":2,"kind":"links","selector":"img.hero","min_size":24}"#).unwrap(),
+            Command::QueryTargets {
+                req: 2,
+                kind: TargetKind::Links,
+                selector: Some("img.hero".into()),
+                min_size: Some(24),
+            }
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"click-at","x":100,"y":200}"#).unwrap(),
+            Command::ClickAt {
+                x: 100,
+                y: 200,
+                middle: false,
+            }
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"click-at","x":10,"y":20,"middle":true}"#).unwrap(),
+            Command::ClickAt {
+                x: 10,
+                y: 20,
+                middle: true,
+            }
+        );
+        let ev = Event::Targets {
+            tab: 3,
+            req: 1,
+            viewport: Viewport { width: 1280, height: 720 },
+            targets: vec![PageTarget {
+                x: 10,
+                y: 20,
+                width: 200,
+                height: 150,
+                cx: 110,
+                cy: 95,
+                tag: "img".into(),
+            }],
+            error: None,
+        };
+        let encoded = encode_event(&ev);
+        let back: Event = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(back, ev);
+        assert_eq!(event_text(&ev), "targets 3 1 1 targets");
+        let err_ev = Event::Targets {
+            tab: 3,
+            req: 2,
+            viewport: Viewport::default(),
+            targets: vec![],
+            error: Some("bad selector".into()),
+        };
+        assert_eq!(event_text(&err_ev), "targets 3 2 0 targets (bad selector)");
     }
 }

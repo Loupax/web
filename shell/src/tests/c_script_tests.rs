@@ -273,7 +273,7 @@ fn c_script_only_web_is_exposed() {
         if (typeof std !== "undefined" || typeof os !== "undefined" || typeof setTimeout !== "undefined"
             || typeof require !== "undefined" || typeof print !== "undefined") throw new Error("leak");
         const keys = Object.keys(web).sort().join(",");
-        if (keys !== "bookmarks,buffers,cmd,command,history,map,on,settings,win") throw new Error(keys);
+        if (keys !== "bookmarks,buffers,cmd,command,history,map,on,overlay,page,settings,win") throw new Error(keys);
         const bk = Object.keys(web.buffers).sort().join(",");
         if (bk !== "create,focusExisting,list,search,searchContents") throw new Error(bk);
         if (Object.keys(web.history).sort().join() !== "deleteConfirmation,search") throw new Error("history");

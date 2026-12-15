@@ -138,6 +138,8 @@ pub struct State {
     pub bar: crate::statusbar::Bar,
     /// The floating windows' pixels (C-FLOATWIN; C-PICK-MIGRATE: the picker's list too).
     pub float_overlays: crate::float::Overlays,
+    /// C-HINTS: lightweight badge overlay (`web.overlay`).
+    pub badge_layer: crate::overlay::BadgeLayer,
     /// C-FLOATPAGE: the pages the host was asked to keep drawing for a floating window (`set-visible`).
     pub preview_tabs: std::collections::BTreeSet<u64>,
     /// T66: a mouse button whose press closed the picker over its list: neither it nor its
@@ -731,6 +733,19 @@ impl State {
         // C-CTXMENU: the answer to `:contextMenu`.
         if let Event::ContextMenu { tab, req, id, items } = ev {
             self.keys.context_menu_result(tab, req, id, items);
+            self.apply_key_effects(0);
+            return;
+        }
+        // C-HINTS: the answer to `web.page.queryTargets`.
+        if let Event::Targets {
+            tab,
+            req,
+            viewport,
+            targets,
+            error,
+        } = ev
+        {
+            self.keys.targets_result(tab, req, viewport, targets, error);
             self.apply_key_effects(0);
             return;
         }

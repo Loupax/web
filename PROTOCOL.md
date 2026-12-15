@@ -136,14 +136,16 @@ C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4
 | `search-text <tab\|-> <req> <mode> max <n>` | `{"cmd":"search-text","req":7,"query":"deploy","mode":"literal","max_per_tab":1,"snippet_len":120}`, optional `"tab":4` | C-BUFSEARCH: search the visible text of page `tab`, without `tab` of **every** page (shown or hidden). Each page searched answers with one `search-result` with the same `req` ("Searching page text"). `mode` `literal` (default), `case`, `fuzzy`; `max_per_tab` default 1, at most 100; `snippet_len` default 120, kept within 16-1000. The text form (the host's log) never holds the query |
 | `popup-open <id> <n>` | `{"cmd":"popup-open","tab":1,"popup":7}` | open blocked popup `n` of page `id` ("Popups"); answered by a `tab-created` with `opener` (`cause` `popup-open` or `popup-fresh`); an unknown page or popup (already opened, or forgotten at a new document): `error` |
 | `file-dialog-result <id> <path>...` | `{"cmd":"file-dialog-result","id":3,"paths":["/home/u/a.png"]}` | C-FILEPICK: the answer to a `file-dialog` event; no `paths` (or an empty list) = cancelled. Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
-| `context-menu <req>` | `{"cmd":"context-menu","req":1}`, optional `"tab":4` | C-CTXMENU: trigger the engine's context menu on the current selection (or caret / focused element) and return its items without showing a native menu popup ("Context menu (C-CTXMENU)"). Answered by `context-menu` with the same `req` |
+| `context-menu <req>` | `{"cmd":"context-menu","req":1}`, optional `"tab":4`, optional `"x":240,"y":180` | C-CTXMENU: trigger the engine's context menu on the current selection (or caret / focused element) — or directly at viewport `(x, y)` when both are given — and return its items without showing a native menu popup ("Context menu (C-CTXMENU)"). Answered by `context-menu` with the same `req` |
 | `context-menu-pick <id> <item>` | `{"cmd":"context-menu-pick","id":1,"item":113}` | C-CTXMENU: run item `item` of the open context menu `id` (ends that menu session). Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
 | `context-menu-cancel <id>` | `{"cmd":"context-menu-cancel","id":1}` | C-CTXMENU: cancel the open context menu `id` without running an item. Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
+| `query-targets <req>` | `{"cmd":"query-targets","req":1,"kind":"images"}`, optional `"tab":4`, `"selector":"..."`, `"min_size":16` | C-HINTS: query visible viewport targets (`images`, `links`, `inputs`, `all`, or a CSS `selector`) and return their viewport rects and unoccluded hit points ("Target queries (C-HINTS)"). Answered by `targets` with the same `req` |
+| `click-at <x> <y>` | `{"cmd":"click-at","x":240,"y":180}`, optional `"tab":4`, `"middle":true` | C-HINTS: send a synthetic left (or middle) pointer click at CSS viewport `(x, y)` |
 | `close-all` | `{"cmd":"close-all"}` | C-CLOSE-POLITE: close **every** page politely: each runs its `beforeunload` (CEF `CloseBrowser(false)`), so a page may show its "Leave site?" dialog; a page whose user chooses to stay stays open and the host keeps running normally (`new-tab` etc. still work). `tab-closed` is sent for each page that closes; the host exits after the last one has closed. Sent again, it asks the remaining pages again |
 | `quit` | `{"cmd":"quit"}` | close **every** page, forced (CEF `CloseBrowser(true)`). CEF 156 still runs `beforeunload` then and would show the dialog: the host answers it "Leave" itself while quitting (`beforeunload answered Leave without a dialog`). If a page still has not closed 2 s later (a dialog that was already on screen), the host ends anyway (`quit: N page(s) did not close; ending anyway`, then it exits with status 0 without CEF's shutdown). **SIGTERM to the host is the same as `quit`** (it logs `SIGTERM: forced quit`) |
 
 **`tab` on page commands.** `open`, `back`, `forward`, `reload`, `stop`, `find`, `find-clear`, `find-cancel`,
-`blur-field`, `focus-field`, `selection`, `context-menu`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
+`blur-field`, `focus-field`, `selection`, `context-menu`, `query-targets`, `click-at`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
 hidden; without it on the shown page. An unknown `tab` is an `error`, except for the field commands
 ("Field edit"). `forget-site`, `caret` and `set-focus-existing` are host-wide. `search-text` without `tab` means every page,
 not the shown one; with an unknown `tab` it is answered `skipped: closed` ("Searching page text").
@@ -167,6 +169,7 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 | `field-result <id> <op> <ok>` | `{"event":"field-result","tab":1,"op":"last","ok":true}` |
 | `selection <tab> <req> <n> chars [fallback]` | `{"event":"selection","tab":4,"req":7,"text":"..."}`, optional `"fallback":true` when empty and the host triggered a native copy (the text form never holds the text, "Selection (C-YANK)") |
 | `context-menu <tab> <req> id=<id> <n> items` | `{"event":"context-menu","tab":1,"req":1,"id":1,"items":[{"id":113,"label":"Copy"},{"id":50200,"label":"Spellcheck > Check spelling","kind":"check","checked":true}]}` (`id` 0 when empty; optional `"kind":"check"\|"radio"` and `"checked":true`, omitted for plain commands / unchecked; the text form never holds labels, "Context menu (C-CTXMENU)") |
+| `targets <tab> <req> <n> targets [(<err>)]` | `{"event":"targets","tab":1,"req":1,"viewport":{"width":1280,"height":720},"targets":[{"x":120,"y":80,"width":300,"height":200,"cx":270,"cy":180,"tag":"img"}]}`, optional `"error":"..."` ("Target queries (C-HINTS)") |
 | `field-read-result <tab> <id> ok <kind> <n> chars`, `field-read-result <tab> <id> failed <reason>` | `{"event":"field-read-result","tab":1,"id":1,"ok":true,"kind":"textarea","text":"..."}`, `{"event":"field-read-result","tab":1,"id":1,"ok":false,"reason":"password"}` (the text form never holds the text, "Field edit") |
 | `field-write-result <tab> <id> ok`, `field-write-result <tab> <id> failed <reason>` | `{"event":"field-write-result","tab":1,"id":1,"ok":true}`, `{"event":"field-write-result","tab":1,"id":1,"ok":false,"reason":"disconnected"}` |
 | `search-result <tab> <req> <n> matches`, `search-result <tab> <req> skipped <reason>` | `{"event":"search-result","tab":4,"req":7,"matches":[{"snippet":"...","score":42}],"total":3}`, `{"event":"search-result","tab":5,"req":7,"matches":[],"total":0,"skipped":"crashed"}` (the text form never holds a snippet, "Searching page text") |
@@ -329,6 +332,26 @@ with their own `contextmenu` handlers keep working.
   host quit cancel any open menu for that tab automatically.
 - **Log:** both host and shell log `context-menu <tab> <req> id=<id> <n> items` only, never item
   labels (Chromium embeds selected text in items such as `"Search Google for ..."`).
+
+## Target queries (C-HINTS)
+
+`query-targets <req>` discovers visible viewport targets on a page (`images`, `links`, `inputs`,
+`all`, or a custom CSS `selector`), returning their clipped viewport rectangles and an unoccluded
+hit point `(cx, cy)` so script plugins (such as `plugins/hints.js`) can render compositor hint
+badges and act on the chosen target via `context-menu` with `(x, y)` or `click-at`.
+
+- **Discovery (`web-host-cef`):** `targets.js` runs in every main frame's V8 context before any
+  page script (keeping clean built-in references, never exposed on `window`). It walks the main
+  document, open shadow roots, and same-origin iframes (translating coordinates to top-level CSS
+  viewport pixels), filters hidden/off-screen/broken elements and elements whose visible area is
+  smaller than `min_size` (default `16` px for `images`, `1` px otherwise), samples `elementFromPoint`
+  across the visible rect to choose an unoccluded `(cx, cy)`, sorts in reading order, and caps at
+  500 targets.
+- **Reply:** `targets` carries `viewport: { width, height }`, `targets: [{ x, y, width, height, cx, cy, tag }]`,
+  and an optional `error` string (for example on an invalid CSS selector or closed tab).
+- **Actions:** `context-menu` with optional `"x"` and `"y"` skips `ctxmenu.js` and sends a synthetic
+  right-click directly at `(x, y)`. `click-at` sends a synthetic left (or middle, with `"middle": true`)
+  click at `(x, y)`.
 
 ## Field edit (C-FIELDEDIT)
 

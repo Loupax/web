@@ -32,7 +32,9 @@ mod keys;
 mod layout;
 mod lock;
 mod notify;
+mod overlay;
 mod pacing;
+mod page_api;
 mod pairing;
 mod picker;
 mod popups;
@@ -378,6 +380,7 @@ fn main() {
         exit_code: 0,
         bar: statusbar::Bar::new(),
         float_overlays: float::Overlays::new(),
+        badge_layer: overlay::BadgeLayer::new(),
         preview_tabs: Default::default(),
         swallowed_button: None,
         click_mods_out: 0,

@@ -407,6 +407,18 @@ impl State {
                         self.redraw();
                     }
                 }
+                // C-HINTS: timeout for an unanswered `web.page.queryTargets` request.
+                Effect::TargetsTimeout { req, ms } => {
+                    let timer = Timer::from_duration(Duration::from_millis(ms));
+                    let armed = self.loop_handle.insert_source(timer, move |_, _, state| {
+                        state.keys.targets_timeout(req);
+                        state.apply_key_effects(0);
+                        TimeoutAction::Drop
+                    });
+                    if armed.is_err() {
+                        self.keys.targets_timeout(req);
+                    }
+                }
             }
         }
     }
