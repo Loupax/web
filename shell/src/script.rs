@@ -542,6 +542,8 @@ pub struct Scripts {
     search: Rc<RefCell<crate::script_search::Streams>>,
     /// C-FLOATWIN: the callbacks of the text buffers and floating windows (`float.rs`).
     float_cbs: Rc<RefCell<crate::float::Callbacks>>,
+    /// C-HINTS: pending `web.page.*` actions and target queries (`page_api.rs`).
+    page_api: crate::page_api::SharedPageApi,
     ctx: Context,
     rt: Runtime,
 }
@@ -552,6 +554,7 @@ impl Drop for Scripts {
         self.module_promise.borrow_mut().take();
         // C-SEARCH-API: their workers end, their waiting `next()`s stay pending and go with the runtime.
         self.search.borrow_mut().clear();
+        self.page_api.borrow_mut().clear();
         self.ctx.with(|ctx| {
             let _ = ctx.remove_userdata::<WebObject>();
         });
@@ -577,8 +580,14 @@ pub fn valid_command_name(name: &str) -> bool {
 
 impl Scripts {
     /// A runtime with `web` installed and nothing else beyond the language itself; its imports
-    /// come from `dirs` only. C-FLOATWIN: `floats` is the shell's (`Keys::floats`).
-    pub fn new(budget: Duration, dirs: ModuleDirs, floats: Rc<RefCell<crate::float::Floats>>) -> Result<Scripts, String> {
+    /// come from `dirs` only. C-FLOATWIN: `floats` is the shell's (`Keys::floats`); C-HINTS:
+    /// `overlay` is the shell's (`Keys::overlay`).
+    pub fn new(
+        budget: Duration,
+        dirs: ModuleDirs,
+        floats: Rc<RefCell<crate::float::Floats>>,
+        overlay: crate::overlay::SharedOverlay,
+    ) -> Result<Scripts, String> {
         let rt = Runtime::new().map_err(|e| format!("script runtime: {e}"))?;
         let dirs = Rc::new(dirs);
         rt.set_loader(WebModules(dirs.clone()), WebModules(dirs));
@@ -614,7 +623,8 @@ impl Scripts {
         let reg: Rc<RefCell<Registry>> = Rc::default();
         let search: Rc<RefCell<crate::script_search::Streams>> = Rc::default();
         let float_cbs: Rc<RefCell<crate::float::Callbacks>> = Rc::default();
-        ctx.with(|ctx| install_web(&ctx, &reg, &search, (&floats, &float_cbs)))
+        let page_api: crate::page_api::SharedPageApi = Rc::default();
+        ctx.with(|ctx| install_web(&ctx, &reg, &search, (&floats, &float_cbs), &overlay, &page_api))
             .map_err(|e| format!("script setup: {e}"))?;
         Ok(Scripts {
             reg,
@@ -634,6 +644,7 @@ impl Scripts {
             overflow: false,
             search,
             float_cbs,
+            page_api,
             ctx,
             rt,
         })
@@ -883,6 +894,26 @@ impl Scripts {
     /// C-FLOATWIN: the text buffers' and floating windows' callbacks.
     pub(crate) fn float_callbacks(&self) -> &Rc<RefCell<crate::float::Callbacks>> {
         &self.float_cbs
+    }
+
+    /// C-HINTS: `web.page.*` pending requests and outbox.
+    pub(crate) fn page_api(&self) -> &crate::page_api::SharedPageApi {
+        &self.page_api
+    }
+
+    /// C-HINTS: settles a `web.page.queryTargets` promise in a budgeted JS call.
+    pub(crate) fn targets_deliver(
+        &mut self,
+        resolve: Persistent<Function<'static>>,
+        viewport: crate::protocol::Viewport,
+        targets: Vec<crate::protocol::PageTarget>,
+        error: Option<String>,
+    ) -> CallResult {
+        let label = self.fallback.clone();
+        self.call(&label, move |ctx| {
+            let obj = crate::page_api::targets_object(ctx, viewport, targets, error)?;
+            resolve.restore(ctx)?.call::<_, Value>((obj,)).map(|_| ())
+        })
     }
 
     /// C-FLOATWIN: calls a buffer's or window's callback with `arg` (a key, the prompt's text) or nothing;
@@ -1156,6 +1187,8 @@ fn install_web<'js>(
     reg: &Rc<RefCell<Registry>>,
     search: &Rc<RefCell<crate::script_search::Streams>>,
     floats: FloatShared,
+    overlay: &crate::overlay::SharedOverlay,
+    page_api: &crate::page_api::SharedPageApi,
 ) -> rquickjs::Result<()> {
     let web = Object::new(ctx.clone())?;
     let r = reg.clone();
@@ -1378,6 +1411,9 @@ fn install_web<'js>(
     }
     // C-FLOATWIN: `web.win`, floating windows (`float.rs`).
     crate::float::install_win(ctx, &web, floats.0, floats.1)?;
+    // C-HINTS: `web.overlay` (lightweight badge overlay) and `web.page` (target query / actions).
+    crate::overlay::install(ctx, &web, overlay)?;
+    crate::page_api::install(ctx, &web, page_api)?;
     // Nothing else: `web` itself is frozen so a script cannot mistake an addition for an API.
     freeze.call::<_, Value>((web.clone(),))?;
     // C-SCRIPT-URL: the same object is `web:api`'s default export, whatever happens to the global.
@@ -1585,7 +1621,7 @@ impl Keys {
     /// imports come from `dirs` if there is none yet. False when it failed.
     fn run_init(&mut self, name: &str, label: &str, dirs: ModuleDirs, source: &str, budget: Duration) -> bool {
         if self.scripts.is_none() {
-            match Scripts::new(budget, dirs, self.floats.clone()) {
+            match Scripts::new(budget, dirs, self.floats.clone(), self.overlay.clone()) {
                 Ok(mut s) => {
                     s.search_env(self.state_dir(), self.search_sink.clone());
                     self.scripts = Some(s);
@@ -1630,6 +1666,8 @@ impl Keys {
         let ready_fired = self.scripts.as_ref().is_none_or(|s| s.ready_fired);
         // C-FLOATWIN: the scripts' text buffers and floating windows go with them (no onClose).
         self.floats.borrow_mut().close_script_owned();
+        // C-HINTS: clear any badges drawn by the old runtime.
+        self.overlay.borrow_mut().clear();
         self.scripts = None;
         // Keys waiting for a mapping are matched again against the new mappings (the loop that
         // called us may still be draining them); with none waiting, no timer is left running.
@@ -1734,6 +1772,8 @@ impl Keys {
         self.run_script_lines(r.lines);
         // C-FLOATWIN: the onClose of windows the call closed, and the mode a focused window wants.
         self.float_sync();
+        // C-HINTS: page actions queued by the script (`queryTargets`, `contextMenu`, `click`).
+        self.page_api_flush();
         self.sync_focus_existing();
     }
 

@@ -120,7 +120,11 @@ script can make web run any executable with arguments of its choosing, once the 
 field or runs `:fieldEdit`; it also sees the field's text in that program.) (2026-12-04, C-BUFSEARCH:
 `web.buffers.searchContents()` searches the visible text of every open page, hidden ones included: a script
 can now read what your open pages say (a mail, a private document), a snippet at a time, and send it out
-the same way.)
+the same way.) (2026-12-15, C-HINTS: `web.page.queryTargets(selector)` runs a CSS selector — including
+attribute selectors and `:has()` — on the current page's DOM, so a script can probe HTML attributes on the
+page (such as `href`, `src`, `data-*`, hidden `<input value>` attributes, or `<meta>` tags) via whether
+matches are returned, and send what it learns out the same way. It still runs no JS in the page and does
+not cross origin boundaries into cross-origin iframes.)
 
 ## API (2026-11-24, user)
 
@@ -128,7 +132,7 @@ Everything lives on one global object, `web`.
 
 `web` is also the default export of the built-in module `web:api` (2026-11-26, user; C-SCRIPT-URL),
 with one named export per key of `web` (`bookmarks`, `buffers`, `cmd`, `command`, `history`, `map`,
-`on`, `settings`, `win`). It is the very same object (`===` the global) and the same values, not a copy: commands, mappings
+`on`, `overlay`, `page`, `settings`, `win`). It is the very same object (`===` the global) and the same values, not a copy: commands, mappings
 and settings made through either are the same. The global is a plain writable property, so a script can
 overwrite or delete it (`globalThis.web = null`) for every module; the import always gives the original
 back (user: "We should still be able to import it in case the user overwrites it and wants to
@@ -802,6 +806,39 @@ reaches the page. The wheel and pointer motion still go to the page under the po
 
 `:source` closes every window and buffer the scripts made, without calling `onClose` (the runtime that would
 run it is the one being replaced), and the keyboard goes back to the page.
+
+### Badge overlay: `web.overlay` (2026-12-15, user; C-HINTS)
+
+A single lightweight transparent compositor layer for drawing compact hint badges over the page area
+(above the page, below floating windows, the picker, and the status bar). Coordinates are `0..1` ratios
+of the page area, matching `web.win.open` so badges track resizes and HiDPI scales automatically.
+
+- **`web.overlay.set(badges)`**: replaces all badges (at most `OVERLAY_MAX_BADGES`, 512; `RangeError`
+  above it). Each entry is `{ x, y, text, matched?, fg?, bg?, matchFg?, border? }`:
+  - `x`, `y`: numbers in `0..1` (ratios of the page area; badges are clamped inside the page edge).
+  - `text`: single-line string (control characters become spaces).
+  - `matched`: optional non-negative integer — how many leading characters are drawn in `matchFg`
+    (to dim an already-typed hint prefix).
+  - `fg`, `bg`, `matchFg`, `border`: optional colours (`[r, g, b]` or `"#rrggbb"`).
+- **`web.overlay.clear()`**: removes all badges (also cleared automatically on `:source`).
+
+### Page targets and actions: `web.page` (2026-12-15, user; C-HINTS)
+
+Primitives for building hint plugins (see `plugins/hints.js`) on the current page buffer:
+
+- **`web.page.queryTargets(selector, opts?)`**: returns a `Promise` that settles with a frozen
+  `{ viewport: { width, height }, targets: [{ x, y, width, height, cx, cy, tag }], error }`
+  (`error` is `null` on success, or a string on timeout / invalid selector / no page).
+  - `selector`: **required** non-empty CSS selector string (matched across the main document,
+    open shadow roots, and same-origin iframes; broken `<img>` elements are skipped automatically).
+  - `opts` (optional): `{ minSize? }`, where `minSize` is an integer (`0..10000`, minimum visible
+    width/height in CSS px; default `1`).
+- **`web.page.contextMenu(opts?)`**: opens the shell's `:contextMenu` picker on the current page.
+  `opts` (optional): `{ x?, y?, filter? }`. When both integer `x` and `y` (CSS viewport px) are given,
+  triggers Chromium's context menu directly at `(x, y)` (skipping DOM selection lookup); `filter`
+  prefills the picker filter (e.g. `"copy image"`).
+- **`web.page.click(x, y, opts?)`**: sends a synthetic left click (or middle click with `{ middle: true }`)
+  at CSS viewport `(x, y)` on the current page.
 
 ### `web:url` (2026-11-26, user; C-SCRIPT-URL)
 

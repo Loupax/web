@@ -908,6 +908,8 @@ pub enum Effect {
     /// C-YANK: after `ms`, end the native-copy fallback wait for `:yank` request `req`
     /// (`Keys::yank_timeout`); if the page set no clipboard selection by then, report nothing selected.
     YankTimeout { req: u64, ms: u64 },
+    /// C-HINTS: after `ms`, end an unanswered `web.page.queryTargets` request (`Keys::targets_timeout`).
+    TargetsTimeout { req: u64, ms: u64 },
 }
 
 /// C-INPUTMAP: the modifiers a key press was typed with (`Effect::KeyDownMods`).
@@ -1416,6 +1418,8 @@ pub struct Keys {
     pub map_armed: bool,
     /// C-FLOATWIN: text buffers and floating windows (`float.rs`), shared with the script runtime.
     pub floats: std::rc::Rc<std::cell::RefCell<crate::float::Floats>>,
+    /// C-HINTS: lightweight badge overlay (`overlay.rs`), shared with the script runtime.
+    pub overlay: crate::overlay::SharedOverlay,
     /// C-PICK-MIGRATE: the open picker's floating window and text buffer (`Keys::pick_float_sync`).
     pub(crate) pick_win: Option<(u64, u64)>,
     /// C-PICK-MIGRATE: `:help`'s floating window and its unlisted page buffer.
@@ -1474,6 +1478,7 @@ impl Keys {
             map_deadline: None,
             map_armed: false,
             floats: Default::default(),
+            overlay: Default::default(),
             pick_win: None,
             help: None,
             view: None,

@@ -73,6 +73,12 @@ impl Keys {
     /// `:contextMenu [filter]`: asks the current page for its context menu at the current
     /// selection (or caret / focused element).
     pub fn context_menu(&mut self, filter: &str) {
+        self.context_menu_at(filter, None);
+    }
+
+    /// Asks the current page for its context menu, either at the current selection/caret (`None`)
+    /// or directly at viewport `(x, y)` (`Some((x, y))`).
+    pub fn context_menu_at(&mut self, filter: &str, point: Option<(i32, i32)>) {
         let Some(tab) = self.buffers.current_tab() else {
             self.fail("web: no page".to_string());
             return;
@@ -88,7 +94,11 @@ impl Keys {
             filter: filter.to_string(),
             return_mode: self.key_mode,
         });
-        self.effects.push(Effect::SendTo(tab, Command::ContextMenu { req }));
+        let (x, y) = match point {
+            Some((x, y)) => (Some(x), Some(y)),
+            None => (None, None),
+        };
+        self.effects.push(Effect::SendTo(tab, Command::ContextMenu { req, x, y }));
     }
 
     /// The host's `context-menu` event: opens the picker over the engine's items, or cancels at

@@ -57,6 +57,7 @@ mod page;
 mod protocol;
 mod renderer;
 mod selection;
+mod targets;
 mod term;
 
 use protocol::{host_options, normalize_argv};

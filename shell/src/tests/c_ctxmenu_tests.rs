@@ -58,7 +58,7 @@ fn context_menu_command_is_completed_and_sends_request() {
     assert!(COMMAND_NAMES.contains(&"contextMenu"));
     let mut k = keys_with_tab(3);
     type_line(&mut k, "contextMenu");
-    assert_eq!(sent(&mut k), vec![(Some(3), Command::ContextMenu { req: 1 })]);
+    assert_eq!(sent(&mut k), vec![(Some(3), Command::ContextMenu { req: 1, x: None, y: None })]);
     assert!(k.picker.is_none());
 }
 
@@ -74,7 +74,7 @@ fn context_menu_with_no_page_fails() {
 fn enter_picks_selected_item_without_cancelling() {
     let mut k = keys_with_tab(1);
     type_line(&mut k, "contextMenu");
-    assert_eq!(sent(&mut k), vec![(Some(1), Command::ContextMenu { req: 1 })]);
+    assert_eq!(sent(&mut k), vec![(Some(1), Command::ContextMenu { req: 1, x: None, y: None })]);
 
     k.context_menu_result(1, 1, 7, sample_items());
     assert_eq!(k.vim_mode, VimMode::Pick);
@@ -344,8 +344,17 @@ fn protocol_parses_event_serializes_commands_and_hides_labels_from_logs() {
     assert_eq!(logged, "context-menu 2 5 id=9 7 items");
     assert!(!logged.contains("hunter2"));
     assert_eq!(
-        Command::ContextMenu { req: 5 }.line_for(2),
+        Command::ContextMenu { req: 5, x: None, y: None }.line_for(2),
         "{\"cmd\":\"context-menu\",\"req\":5,\"tab\":2}\n"
+    );
+    assert_eq!(
+        Command::ContextMenu {
+            req: 6,
+            x: Some(120),
+            y: Some(80)
+        }
+        .line_for(2),
+        "{\"cmd\":\"context-menu\",\"req\":6,\"tab\":2,\"x\":120,\"y\":80}\n"
     );
     assert_eq!(
         Command::ContextMenuPick { id: 9, item: 113 }.line(),
