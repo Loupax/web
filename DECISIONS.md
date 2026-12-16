@@ -2,6 +2,19 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-16 Default download directory is the user's Downloads folder
+
+User (2026-12-16): store downloads in the user's `Downloads` folder by default rather than inside
+`~/.local/state/web/...`.
+
+- **Resolution order** (`shell/src/host.rs` `downloads_dir`): `$XDG_DOWNLOAD_DIR` (if absolute),
+  else `XDG_DOWNLOAD_DIR` from `$XDG_CONFIG_HOME/user-dirs.dirs` (default
+  `~/.config/user-dirs.dirs`), else `$HOME/Downloads`.
+- **Host handoff**: `shell` passes `--downloads=<dir>` to the engine host unless `--downloads` is
+  already given after `--` (`web -- --downloads DIR`). When none of the above yield an absolute path
+  (or when `web-host-cef` runs standalone without `--downloads`), the engine host still falls back
+  to `<profile>/downloads`.
+
 ## 2026-12-10 No confirmation prompt when deleting buffers from `:ls`
 
 User (2026-12-10): "I find the confirmation prompt when deleting buffers from the ls output annoying,

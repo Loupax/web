@@ -710,8 +710,9 @@ stop early on a hard failure.
       that a drive.py run shows only page traffic. Keep what Widevine needs (component updater) or say
       what is lost.
 - [ ] C-DL (from C1 #668) Downloads, JS dialogs and permission prompts as protocol events (today:
-      downloads save without asking to <profile>/downloads; dialogs/prompts are the engine default).
-      One item each when picked up; download directory and UI need the user's say.
+      downloads save without asking to the user's Downloads dir — `$XDG_DOWNLOAD_DIR` /
+      `user-dirs.dirs` / `~/Downloads`, host standalone fallback `<profile>/downloads`;
+      dialogs/prompts are the engine default). One item each when picked up; download UI needs the user's say.
 - [-] C1-INPUT [S] SUPERSEDED (2026-11-23: #704 reverses the same-page popup rule; C-POPUPS re-tests popups
       with real clicks) (after C2; from C1 #668) Real-input version of the C1 check: click target=_blank
       and window.open with a user gesture (tools/inject), without --disable-popup-blocking.

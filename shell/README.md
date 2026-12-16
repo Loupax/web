@@ -222,6 +222,9 @@ layout group of its `modifiers`), on X11 the XKB extension and libxkbcommon-x11 
 - `--host-bin`: default `$WEB_HOST_CEF`, else `web-host-cef` next to `web`, else on PATH.
   For development: `--host-bin host-cef/target/debug/web-host-cef`.
 - `--proxy` is optional and passed to the host; without it the engine connects directly.
+- Downloads go to `$XDG_DOWNLOAD_DIR`, else `XDG_DOWNLOAD_DIR` from
+  `$XDG_CONFIG_HOME/user-dirs.dirs` (default `~/.config/user-dirs.dirs`), else `~/Downloads`
+  (override with `-- --downloads DIR`).
 - After `--`: passed to the host unchanged (Chromium switches).
 - The control socket is `$XDG_RUNTIME_DIR/web-<pid>/control.sock`, removed at exit.
 - `--forget-site SITE` (P-FORGET-SHELL, `src/forget.rs`): no window. If a web runs on the
