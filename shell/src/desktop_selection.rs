@@ -7,16 +7,21 @@
 //! (`wl_data_offer.receive`), and a desktop client that reads the page's selection gets the
 //! page's source with that client's fd (`request_data_device_client_selection`).
 //!
-//! Every source the shell sets on the desktop also offers `MARKER`: an offer that carries it is
-//! the page's own selection coming back, and is not carried to the page again.
+//! Every source the shell sets on the desktop also offers this instance's private marker
+//! (`own_marker()`): an offer that carries this instance's marker is this shell's own page
+//! selection coming back, and is not carried to the page again. Another `web` instance has a
+//! different marker, so its selections are carried across normally (with every marker stripped
+//! before reaching the page).
 //!
 //! Requests are sent from the main thread on the proxies (`Outer`), then flushed; events reach
 //! the main loop through a calloop channel (`FromDesktop`, `State::desktop_selection` in
 //! `selection.rs`).
 
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 use std::os::fd::{BorrowedFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use wayland_backend::client::Backend;
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
@@ -38,32 +43,60 @@ use wayland_protocols::wp::primary_selection::zv1::client::{
 
 use crate::clipboard::Which;
 
-/// The private type every source the shell sets on the desktop offers.
-pub const MARKER: &str = "application/x-web-shell-own";
+/// Prefix of the private type every source a `web` shell sets on the desktop offers.
+pub const MARKER_PREFIX: &str = "application/x-web-shell-own-";
+const LEGACY_MARKER: &str = "application/x-web-shell-own";
 
-/// Whether an offer with these types is the shell's own selection coming back.
+/// This shell instance's private marker MIME type (unique per running `web` process).
+pub fn own_marker() -> &'static str {
+    static MARKER: OnceLock<String> = OnceLock::new();
+    MARKER.get_or_init(|| {
+        let pid = std::process::id();
+        let token = RandomState::new().hash_one(pid);
+        format!("{MARKER_PREFIX}{pid}-{token:016x}")
+    })
+}
+
+/// Whether `mime` is any `web` shell's private marker type (this instance's or another's).
+pub fn is_marker(mime: &str) -> bool {
+    mime == LEGACY_MARKER || mime.starts_with(MARKER_PREFIX)
+}
+
+/// Whether an offer with these types carries `marker`.
+pub fn is_own_marker(mimes: &[String], marker: &str) -> bool {
+    mimes.iter().any(|m| m == marker)
+}
+
+/// Whether an offer with these types is this shell instance's own selection coming back.
 pub fn is_own(mimes: &[String]) -> bool {
-    mimes.iter().any(|m| m == MARKER)
+    is_own_marker(mimes, own_marker())
 }
 
 /// The types the desktop is offered for a page selection with `page_mimes`: the page's, in its
-/// order, without duplicates, then the marker (once).
-pub fn mimes_for_desktop(page_mimes: &[String]) -> Vec<String> {
+/// order, without duplicates or foreign markers, then `marker` (once).
+pub fn mimes_for_desktop_with(page_mimes: &[String], marker: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(page_mimes.len() + 1);
-    for m in page_mimes.iter().map(String::as_str).chain([MARKER]) {
+    for m in page_mimes.iter().map(String::as_str).filter(|m| !is_marker(m)) {
         if !out.iter().any(|o| o == m) {
             out.push(m.to_string());
         }
     }
+    out.push(marker.to_string());
     out
 }
 
+/// The types the desktop is offered for a page selection with `page_mimes`: the page's, in its
+/// order, without duplicates, then this shell instance's marker (once).
+pub fn mimes_for_desktop(page_mimes: &[String]) -> Vec<String> {
+    mimes_for_desktop_with(page_mimes, own_marker())
+}
+
 /// The types the page is offered for a desktop selection with `desktop_mimes`: the desktop's, in
-/// its order, without duplicates and without the marker.
+/// its order, without duplicates and without any `web` shell marker.
 pub fn mimes_for_page(desktop_mimes: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(desktop_mimes.len());
     for m in desktop_mimes {
-        if m != MARKER && !out.contains(m) {
+        if !is_marker(m) && !out.contains(m) {
             out.push(m.clone());
         }
     }

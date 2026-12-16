@@ -176,7 +176,7 @@ impl State {
             }
             FromDesktop::Selection { which, offer } => self.desktop_offered(which, offer),
             FromDesktop::Send { which, mime, fd } => {
-                if mime == ds::MARKER {
+                if ds::is_marker(&mime) {
                     return; // the fd closes
                 }
                 self.log(&format!(
