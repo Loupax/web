@@ -1,6 +1,6 @@
-//! C-HINTS (`query-targets`, PROTOCOL.md "Target queries"): queries visible viewport targets
-//! (images, links, inputs, all, or a CSS selector) in a page's main frame and returns their
-//! viewport rects and unoccluded hit points to the shell.
+//! C-HINTS (`query-targets`, PROTOCOL.md "Target queries"): queries visible viewport elements
+//! matching a CSS selector in a page's main frame and returns their viewport rects and unoccluded
+//! hit points to the shell.
 
 use std::cell::RefCell;
 
@@ -8,10 +8,9 @@ use cef::*;
 use serde::Deserialize;
 
 use crate::control::emit;
-use crate::protocol::{Event, PageTarget, TabId, TargetKind, Viewport};
+use crate::protocol::{Event, PageTarget, TabId, Viewport};
 
-/// Browser -> renderer: arg 0 = req (int), arg 1 = kind name, arg 2 = selector ("" if none),
-/// arg 3 = min_size (-1 for default).
+/// Browser -> renderer: arg 0 = req (int), arg 1 = CSS selector, arg 2 = min_size (-1 for default).
 pub const QUERY_MSG: &str = "web-host.targets-query";
 /// Renderer -> browser: arg 0 = req (int), arg 1 = JSON payload from `targets.js`.
 pub const RESULT_MSG: &str = "web-host.targets-result";
@@ -84,28 +83,22 @@ pub fn renderer_message(frame: Option<&mut Frame>, msg: &ProcessMessage) -> bool
         return false;
     }
     let Some(frame) = frame else { return true };
-    let (req, kind, selector, min_size) = match msg.argument_list() {
-        Some(a) => (
-            a.int(0),
-            CefString::from(&a.string(1)).to_string(),
-            CefString::from(&a.string(2)).to_string(),
-            a.int(3),
-        ),
-        None => (0, "images".to_string(), String::new(), -1),
+    let (req, selector, min_size) = match msg.argument_list() {
+        Some(a) => (a.int(0), CefString::from(&a.string(1)).to_string(), a.int(2)),
+        None => (0, String::new(), -1),
     };
     let id = frame_id(frame);
     let found = QUERIES.with(|v| v.borrow().iter().find(|(i, _, _)| *i == id).map(|(_, c, f)| (c.clone(), f.clone())));
     let json = match found {
         Some((context, f)) => {
             if context.enter() != 0 {
-                let a_kind = v8_value_create_string(Some(&CefString::from(kind.as_str())));
                 let a_sel = v8_value_create_string(Some(&CefString::from(selector.as_str())));
                 let a_min = if min_size >= 0 {
                     v8_value_create_int(min_size)
                 } else {
                     v8_value_create_undefined()
                 };
-                let args = [a_kind, a_sel, a_min];
+                let args = [a_sel, a_min];
                 let res = f
                     .execute_function(None, Some(&args))
                     .filter(|r| r.is_string() != 0)
@@ -141,7 +134,7 @@ pub fn emit_empty(tab: TabId, req: u64, error: Option<String>) {
     });
 }
 
-pub fn request(tab: TabId, browser: &Browser, req: u64, kind: TargetKind, selector: Option<&str>, min_size: Option<u32>) {
+pub fn request(tab: TabId, browser: &Browser, req: u64, selector: &str, min_size: Option<u32>) {
     let Some(frame) = browser.main_frame() else {
         emit_empty(tab, req, Some("no main frame".to_string()));
         return;
@@ -152,9 +145,8 @@ pub fn request(tab: TabId, browser: &Browser, req: u64, kind: TargetKind, select
     };
     if let Some(a) = msg.argument_list() {
         a.set_int(0, req_to_int(req));
-        a.set_string(1, Some(&CefString::from(kind.name())));
-        a.set_string(2, Some(&CefString::from(selector.unwrap_or(""))));
-        a.set_int(3, min_size.map(|m| m.min(i32::MAX as u32) as i32).unwrap_or(-1));
+        a.set_string(1, Some(&CefString::from(selector)));
+        a.set_int(2, min_size.map(|m| m.min(i32::MAX as u32) as i32).unwrap_or(-1));
     }
     frame.send_process_message(ProcessId::RENDERER, Some(&mut msg));
 }

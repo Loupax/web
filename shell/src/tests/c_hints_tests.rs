@@ -9,7 +9,7 @@ use smithay::input::keyboard::Keysym;
 use crate::config::OVERLAY_MAX_BADGES;
 use crate::keys::{Effect, KeyInput, Keys, VimMode};
 use crate::overlay::{paint_badges, Badge};
-use crate::protocol::{Command, ContextMenuItem, ContextMenuItemKind, Event, PageTarget, TargetKind, Viewport};
+use crate::protocol::{Command, ContextMenuItem, ContextMenuItemKind, Event, PageTarget, Viewport};
 use crate::statusbar::Painter;
 
 use super::c_script_tests::{press, type_line};
@@ -36,15 +36,15 @@ fn targets_sent(k: &mut Keys) -> Vec<(Option<u64>, Command)> {
 
 struct TargetReq {
     req: u64,
-    kind: TargetKind,
-    selector: Option<String>,
+    selector: String,
+    min_size: Option<u32>,
 }
 
 fn target_reqs(k: &mut Keys) -> Vec<TargetReq> {
     let mut out = Vec::new();
     for e in k.effects.drain(..) {
-        if let Effect::SendTo(_, Command::QueryTargets { req, kind, selector, .. }) = e {
-            out.push(TargetReq { req, kind, selector });
+        if let Effect::SendTo(_, Command::QueryTargets { req, selector, min_size }) = e {
+            out.push(TargetReq { req, selector, min_size });
         }
     }
     out
@@ -174,11 +174,11 @@ fn page_query_targets_resolves_and_handles_timeout_and_no_page() {
     let mut k = shell_with_tab(
         r#"
         web.command("Q", async () => {
-            const r = await web.page.queryTargets({ kind: "images", minSize: 24 });
+            const r = await web.page.queryTargets("img, canvas", { minSize: 24 });
             web.cmd("echo " + r.viewport.width + "x" + r.viewport.height + ":" + r.targets.length + ":" + (r.error || "ok") + ":" + Object.isFrozen(r));
         });
         web.command("QSel", async () => {
-            const r = await web.page.queryTargets({ selector: "img.hero" });
+            const r = await web.page.queryTargets("img.hero");
             web.cmd("echo sel:" + r.targets.length);
         });
         "#,
@@ -195,11 +195,10 @@ fn page_query_targets_resolves_and_handles_timeout_and_no_page() {
                 7,
                 Command::QueryTargets {
                     req,
-                    kind: TargetKind::Images,
-                    selector: None,
+                    selector,
                     min_size: Some(24),
                 },
-            ) => got_req = Some(req),
+            ) if selector == "img, canvas" => got_req = Some(req),
             Effect::TargetsTimeout { req, ms } if Some(req) == got_req && ms > 0 => got_timeout = true,
             _ => {}
         }
@@ -223,11 +222,12 @@ fn page_query_targets_resolves_and_handles_timeout_and_no_page() {
     k.targets_timeout(reqs[0].req);
     assert_eq!(k.message, "0x0:0:timed out:true");
 
-    // Custom selector passes through.
+    // Custom selector passes through with no min_size.
     type_line(&mut k, "QSel");
     let reqs = target_reqs(&mut k);
     assert_eq!(reqs.len(), 1);
-    assert_eq!(reqs[0].selector.as_deref(), Some("img.hero"));
+    assert_eq!(reqs[0].selector, "img.hero");
+    assert_eq!(reqs[0].min_size, None);
 
     // No page: settles immediately with "no page".
     let mut k0 = Keys::new(None, String::new(), None);
@@ -235,7 +235,7 @@ fn page_query_targets_resolves_and_handles_timeout_and_no_page() {
         "init.js",
         r#"
         web.command("Q", async () => {
-            const r = await web.page.queryTargets();
+            const r = await web.page.queryTargets("img");
             web.cmd("echo " + r.error);
         });
         "#,
@@ -254,7 +254,10 @@ fn page_api_validates_options_and_dispatches_context_menu_and_click() {
         web.command("CmDef", () => web.page.contextMenu());
         web.command("Clk", () => web.page.click(42, 84));
         web.command("Mid", () => web.page.click(42, 84, { middle: true }));
-        web.command("BadKind", () => web.page.queryTargets({ kind: "videos" }));
+        web.command("MissingSel", () => web.page.queryTargets());
+        web.command("EmptySel", () => web.page.queryTargets("   "));
+        web.command("BadOpt", () => web.page.queryTargets("img", { kind: "images" }));
+        web.command("BadMin", () => web.page.queryTargets("img", { minSize: -1 }));
         web.command("BadHalf", () => web.page.contextMenu({ x: 10 }));
         web.command("BadClick", () => web.page.click(10, 20, { bogus: true }));
         "#,
@@ -334,8 +337,14 @@ fn page_api_validates_options_and_dispatches_context_menu_and_click() {
         )]
     );
 
-    type_line(&mut k, "BadKind");
-    assert!(k.message.contains("unknown kind"), "{}", k.message);
+    type_line(&mut k, "MissingSel");
+    assert!(k.message.contains("selector must be a non-empty string"), "{}", k.message);
+    type_line(&mut k, "EmptySel");
+    assert!(k.message.contains("selector must not be empty"), "{}", k.message);
+    type_line(&mut k, "BadOpt");
+    assert!(k.message.contains("unknown option"), "{}", k.message);
+    type_line(&mut k, "BadMin");
+    assert!(k.message.contains("minSize must be an integer"), "{}", k.message);
     type_line(&mut k, "BadHalf");
     assert!(k.message.contains("x and y must both be given"), "{}", k.message);
     type_line(&mut k, "BadClick");
@@ -364,12 +373,11 @@ fn targets_event_protocol_parses_and_logs_cleanly() {
     assert_eq!(
         Command::QueryTargets {
             req: 3,
-            kind: TargetKind::Images,
-            selector: None,
+            selector: "img, canvas".into(),
             min_size: Some(16),
         }
         .line_for(2),
-        "{\"cmd\":\"query-targets\",\"kind\":\"images\",\"min_size\":16,\"req\":3,\"tab\":2}\n"
+        "{\"cmd\":\"query-targets\",\"min_size\":16,\"req\":3,\"selector\":\"img, canvas\",\"tab\":2}\n"
     );
     assert_eq!(
         Command::ClickAt {
@@ -438,7 +446,8 @@ fn hints_plugin_image_copy_and_multichar_links_end_to_end() {
     type_line(&mut k, "HintImages");
     let reqs = target_reqs(&mut k);
     assert_eq!(reqs.len(), 1);
-    assert_eq!(reqs[0].kind, TargetKind::Images);
+    assert_eq!(reqs[0].selector, "img, canvas");
+    assert_eq!(reqs[0].min_size, Some(16));
     k.targets_result(
         5,
         reqs[0].req,
@@ -473,7 +482,8 @@ fn hints_plugin_image_copy_and_multichar_links_end_to_end() {
     type_line(&mut k, "HintLinks");
     let reqs = target_reqs(&mut k);
     assert_eq!(reqs.len(), 1);
-    assert_eq!(reqs[0].kind, TargetKind::Links);
+    assert!(reqs[0].selector.contains("a[href]"), "{}", reqs[0].selector);
+    assert_eq!(reqs[0].min_size, None);
     let many: Vec<PageTarget> = (0..30)
         .map(|i| PageTarget {
             x: (i % 5) * 150,

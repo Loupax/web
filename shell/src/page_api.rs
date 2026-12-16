@@ -17,28 +17,16 @@ use rquickjs::{Array, Ctx, Exception, Function, Object, Persistent, Promise, Val
 
 use crate::config::TARGETS_TIMEOUT_MS;
 use crate::keys::{Effect, Keys};
-use crate::protocol::{Command, PageTarget, TargetKind, Viewport};
+use crate::protocol::{Command, PageTarget, Viewport};
 
 static NEXT_TARGET_REQ: AtomicU64 = AtomicU64::new(1);
 
 /// Actions queued by `web.page.*` during a JS call, drained in `Keys::page_api_flush`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageAction {
-    QueryTargets {
-        req: u64,
-        kind: TargetKind,
-        selector: Option<String>,
-        min_size: Option<u32>,
-    },
-    ContextMenu {
-        point: Option<(i32, i32)>,
-        filter: String,
-    },
-    Click {
-        x: i32,
-        y: i32,
-        middle: bool,
-    },
+    QueryTargets { req: u64, selector: String, min_size: Option<u32> },
+    ContextMenu { point: Option<(i32, i32)>, filter: String },
+    Click { x: i32, y: i32, middle: bool },
 }
 
 /// Per-runtime state for `web.page.*` (owned by `Scripts`; cleared on `Drop` / `:source`).
@@ -137,51 +125,33 @@ pub fn targets_object<'js>(
 pub fn install<'js>(ctx: &Ctx<'js>, web: &Object<'js>, api: &SharedPageApi) -> rquickjs::Result<()> {
     let obj = Object::new(ctx.clone())?;
 
-    // web.page.queryTargets(opts?) -> Promise<{ viewport, targets, error }>
+    // web.page.queryTargets(selector, opts?) -> Promise<{ viewport, targets, error }>
     let p = api.clone();
     obj.set(
         "queryTargets",
         Function::new(
             ctx.clone(),
-            move |ctx: Ctx<'js>, opts: Opt<Value<'js>>| -> rquickjs::Result<Promise<'js>> {
+            move |ctx: Ctx<'js>, selector: Opt<Value<'js>>, opts: Opt<Value<'js>>| -> rquickjs::Result<Promise<'js>> {
                 const WHAT: &str = "web.page.queryTargets";
+                let selector_val = selector.0.unwrap_or_else(|| Value::new_undefined(ctx.clone()));
+                let Some(s) = selector_val.as_string() else {
+                    return Err(type_error(
+                        &ctx,
+                        &format!("{WHAT}: selector must be a non-empty string, not {}", selector_val.type_name()),
+                    ));
+                };
+                let selector = s.to_string()?;
+                if selector.trim().is_empty() {
+                    return Err(type_error(&ctx, &format!("{WHAT}: selector must not be empty")));
+                }
                 let o = plain_opts(&ctx, opts.0, WHAT)?;
-                let mut kind = TargetKind::Images;
-                let mut selector: Option<String> = None;
                 let mut min_size: Option<u32> = None;
                 if let Some(o) = &o {
                     for key in o.keys::<String>() {
                         let key = key?;
-                        if !matches!(key.as_str(), "kind" | "selector" | "minSize") {
-                            return Err(type_error(
-                                &ctx,
-                                &format!("{WHAT}: unknown option {key:?} (known: kind, selector, minSize)"),
-                            ));
+                        if key != "minSize" {
+                            return Err(type_error(&ctx, &format!("{WHAT}: unknown option {key:?} (known: minSize)")));
                         }
-                    }
-                    let kv: Value = o.get("kind")?;
-                    if !kv.is_undefined() {
-                        let Some(s) = kv.as_string() else {
-                            return Err(type_error(&ctx, &format!("{WHAT}: kind must be a string")));
-                        };
-                        let s = s.to_string()?;
-                        kind = TargetKind::parse(&s).ok_or_else(|| {
-                            type_error(
-                                &ctx,
-                                &format!("{WHAT}: unknown kind {s:?} (known: \"images\", \"links\", \"inputs\", \"all\")"),
-                            )
-                        })?;
-                    }
-                    let sv: Value = o.get("selector")?;
-                    if !sv.is_undefined() && !sv.is_null() {
-                        let Some(s) = sv.as_string() else {
-                            return Err(type_error(&ctx, &format!("{WHAT}: selector must be a string")));
-                        };
-                        let s = s.to_string()?;
-                        if s.trim().is_empty() {
-                            return Err(type_error(&ctx, &format!("{WHAT}: selector must not be empty")));
-                        }
-                        selector = Some(s);
                     }
                     let mv: Value = o.get("minSize")?;
                     if !mv.is_undefined() {
@@ -196,12 +166,7 @@ pub fn install<'js>(ctx: &Ctx<'js>, web: &Object<'js>, api: &SharedPageApi) -> r
                 let (promise, resolve, _reject) = ctx.promise()?;
                 let mut guard = p.borrow_mut();
                 guard.pending.insert(req, Persistent::save(&ctx, resolve));
-                guard.outbox.push(PageAction::QueryTargets {
-                    req,
-                    kind,
-                    selector,
-                    min_size,
-                });
+                guard.outbox.push(PageAction::QueryTargets { req, selector, min_size });
                 Ok(promise)
             },
         )?,
@@ -295,25 +260,13 @@ impl Keys {
         };
         for action in actions {
             match action {
-                PageAction::QueryTargets {
-                    req,
-                    kind,
-                    selector,
-                    min_size,
-                } => {
+                PageAction::QueryTargets { req, selector, min_size } => {
                     let Some(tab) = self.buffers.current_tab() else {
                         self.targets_result(0, req, Viewport::default(), Vec::new(), Some("no page".to_string()));
                         continue;
                     };
-                    self.effects.push(Effect::SendTo(
-                        tab,
-                        Command::QueryTargets {
-                            req,
-                            kind,
-                            selector,
-                            min_size,
-                        },
-                    ));
+                    self.effects
+                        .push(Effect::SendTo(tab, Command::QueryTargets { req, selector, min_size }));
                     self.effects.push(Effect::TargetsTimeout {
                         req,
                         ms: TARGETS_TIMEOUT_MS,

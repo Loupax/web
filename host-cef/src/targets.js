@@ -3,7 +3,7 @@
 // DOM built-ins so page scripts cannot tamper with it, and exposes nothing on `window`.
 //
 // Returns a function:
-//   f(kind, selector, minSize) -> JSON string:
+//   f(selector, minSize) -> JSON string:
 //     {"viewport":{"width":W,"height":H},"targets":[{"x":..,"y":..,"width":..,"height":..,"cx":..,"cy":..,"tag":"img"},...]}
 //   or on invalid selector:
 //     {"viewport":{"width":W,"height":H},"targets":[],"error":"..."}
@@ -53,14 +53,6 @@
 
   var MAX_TARGETS = 500;
   var MAX_DEPTH = 8;
-
-  var SELECTORS = {
-    images: "img, canvas",
-    links: 'a[href], button, [role="link"], [role="button"], summary, input[type="submit"], input[type="button"]',
-    inputs:
-      'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable=""], [contenteditable="true"]',
-    all: 'img, canvas, a[href], button, [role="link"], [role="button"], summary, input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable=""], [contenteditable="true"]',
-  };
 
   function isHidden(el, ownerWin) {
     try {
@@ -117,18 +109,18 @@
     return fallbackHit || [cx, cy];
   }
 
-  return function (kind, selector, minSize) {
+  return function (selector, minSize) {
     var vw = mathRound(win.innerWidth || 0);
     var vh = mathRound(win.innerHeight || 0);
     var viewport = { width: vw, height: vh };
     if (vw <= 0 || vh <= 0) {
       return jsonStringify({ viewport: viewport, targets: [] });
     }
+    if (!selector || !selector.length) {
+      return jsonStringify({ viewport: viewport, targets: [], error: "empty selector" });
+    }
 
-    var useSelector = selector && selector.length > 0 ? selector : SELECTORS[kind] || SELECTORS.images;
-    var minPx = typeof minSize === "number" && minSize >= 0 ? minSize : kind === "images" ? 16 : 1;
-    var checkImage = kind === "images" && (!selector || selector.length === 0);
-
+    var minPx = typeof minSize === "number" && minSize >= 0 ? minSize : 1;
     var out = [];
     var seen = new SetCtor();
 
@@ -138,7 +130,7 @@
       if (!qsa) return null;
       var nodes;
       try {
-        nodes = run(qsa, root, useSelector);
+        nodes = run(qsa, root, selector);
       } catch (e) {
         return String(e && e.message ? e.message : e);
       }
@@ -150,7 +142,7 @@
         try {
           tag = run(strLower, run(nodeTagName, el) || "");
         } catch (e) {}
-        if (checkImage && !isUsableImage(el, tag)) continue;
+        if (!isUsableImage(el, tag)) continue;
         if (isHidden(el, ownerWin)) continue;
         var r;
         try {

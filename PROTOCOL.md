@@ -139,7 +139,7 @@ C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4
 | `context-menu <req>` | `{"cmd":"context-menu","req":1}`, optional `"tab":4`, optional `"x":240,"y":180` | C-CTXMENU: trigger the engine's context menu on the current selection (or caret / focused element) — or directly at viewport `(x, y)` when both are given — and return its items without showing a native menu popup ("Context menu (C-CTXMENU)"). Answered by `context-menu` with the same `req` |
 | `context-menu-pick <id> <item>` | `{"cmd":"context-menu-pick","id":1,"item":113}` | C-CTXMENU: run item `item` of the open context menu `id` (ends that menu session). Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
 | `context-menu-cancel <id>` | `{"cmd":"context-menu-cancel","id":1}` | C-CTXMENU: cancel the open context menu `id` without running an item. Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
-| `query-targets <req>` | `{"cmd":"query-targets","req":1,"kind":"images"}`, optional `"tab":4`, `"selector":"..."`, `"min_size":16` | C-HINTS: query visible viewport targets (`images`, `links`, `inputs`, `all`, or a CSS `selector`) and return their viewport rects and unoccluded hit points ("Target queries (C-HINTS)"). Answered by `targets` with the same `req` |
+| `query-targets <req>` | `{"cmd":"query-targets","req":1,"selector":"img, canvas"}`, optional `"tab":4`, `"min_size":16` | C-HINTS: query visible viewport elements matching a CSS `selector` and return their viewport rects and unoccluded hit points ("Target queries (C-HINTS)"). Answered by `targets` with the same `req` |
 | `click-at <x> <y>` | `{"cmd":"click-at","x":240,"y":180}`, optional `"tab":4`, `"middle":true` | C-HINTS: send a synthetic left (or middle) pointer click at CSS viewport `(x, y)` |
 | `close-all` | `{"cmd":"close-all"}` | C-CLOSE-POLITE: close **every** page politely: each runs its `beforeunload` (CEF `CloseBrowser(false)`), so a page may show its "Leave site?" dialog; a page whose user chooses to stay stays open and the host keeps running normally (`new-tab` etc. still work). `tab-closed` is sent for each page that closes; the host exits after the last one has closed. Sent again, it asks the remaining pages again |
 | `quit` | `{"cmd":"quit"}` | close **every** page, forced (CEF `CloseBrowser(true)`). CEF 156 still runs `beforeunload` then and would show the dialog: the host answers it "Leave" itself while quitting (`beforeunload answered Leave without a dialog`). If a page still has not closed 2 s later (a dialog that was already on screen), the host ends anyway (`quit: N page(s) did not close; ending anyway`, then it exits with status 0 without CEF's shutdown). **SIGTERM to the host is the same as `quit`** (it logs `SIGTERM: forced quit`) |
@@ -335,20 +335,20 @@ with their own `contextmenu` handlers keep working.
 
 ## Target queries (C-HINTS)
 
-`query-targets <req>` discovers visible viewport targets on a page (`images`, `links`, `inputs`,
-`all`, or a custom CSS `selector`), returning their clipped viewport rectangles and an unoccluded
-hit point `(cx, cy)` so script plugins (such as `plugins/hints.js`) can render compositor hint
-badges and act on the chosen target via `context-menu` with `(x, y)` or `click-at`.
+`query-targets <req>` discovers visible viewport elements on a page matching a CSS `selector`,
+returning their clipped viewport rectangles and an unoccluded hit point `(cx, cy)` so script
+plugins (such as `plugins/hints.js`) can render compositor hint badges and act on the chosen
+target via `context-menu` with `(x, y)` or `click-at`.
 
 - **Discovery (`web-host-cef`):** `targets.js` runs in every main frame's V8 context before any
-  page script (keeping clean built-in references, never exposed on `window`). It walks the main
-  document, open shadow roots, and same-origin iframes (translating coordinates to top-level CSS
-  viewport pixels), filters hidden/off-screen/broken elements and elements whose visible area is
-  smaller than `min_size` (default `16` px for `images`, `1` px otherwise), samples `elementFromPoint`
-  across the visible rect to choose an unoccluded `(cx, cy)`, sorts in reading order, and caps at
-  500 targets.
+  page script (keeping clean built-in references, never exposed on `window`). It runs `selector`
+  across the main document, open shadow roots, and same-origin iframes (translating coordinates to
+  top-level CSS viewport pixels), filters hidden/off-screen elements, unloaded or empty-source `<img>`
+  elements, and elements whose visible area is smaller than
+  `min_size` (default `1` px), samples `elementFromPoint` across the visible rect to choose an
+  unoccluded `(cx, cy)`, sorts in reading order, and caps at 500 targets.
 - **Reply:** `targets` carries `viewport: { width, height }`, `targets: [{ x, y, width, height, cx, cy, tag }]`,
-  and an optional `error` string (for example on an invalid CSS selector or closed tab).
+  and an optional `error` string (for example on an empty/invalid CSS selector or closed tab).
 - **Actions:** `context-menu` with optional `"x"` and `"y"` skips `ctxmenu.js` and sends a synthetic
   right-click directly at `(x, y)`. `click-at` sends a synthetic left (or middle, with `"middle": true`)
   click at `(x, y)`.

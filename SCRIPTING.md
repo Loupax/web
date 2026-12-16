@@ -120,7 +120,11 @@ script can make web run any executable with arguments of its choosing, once the 
 field or runs `:fieldEdit`; it also sees the field's text in that program.) (2026-12-04, C-BUFSEARCH:
 `web.buffers.searchContents()` searches the visible text of every open page, hidden ones included: a script
 can now read what your open pages say (a mail, a private document), a snippet at a time, and send it out
-the same way.)
+the same way.) (2026-12-15, C-HINTS: `web.page.queryTargets(selector)` runs a CSS selector — including
+attribute selectors and `:has()` — on the current page's DOM, so a script can probe HTML attributes on the
+page (such as `href`, `src`, `data-*`, hidden `<input value>` attributes, or `<meta>` tags) via whether
+matches are returned, and send what it learns out the same way. It still runs no JS in the page and does
+not cross origin boundaries into cross-origin iframes.)
 
 ## API (2026-11-24, user)
 
@@ -822,14 +826,13 @@ of the page area, matching `web.win.open` so badges track resizes and HiDPI scal
 
 Primitives for building hint plugins (see `plugins/hints.js`) on the current page buffer:
 
-- **`web.page.queryTargets(opts?)`**: returns a `Promise` that settles with a frozen
+- **`web.page.queryTargets(selector, opts?)`**: returns a `Promise` that settles with a frozen
   `{ viewport: { width, height }, targets: [{ x, y, width, height, cx, cy, tag }], error }`
   (`error` is `null` on success, or a string on timeout / invalid selector / no page).
-  `opts` (optional): `{ kind?, selector?, minSize? }`:
-  - `kind`: `"images"` (default), `"links"`, `"inputs"`, or `"all"`.
-  - `selector`: optional non-empty CSS selector string (overrides `kind`).
-  - `minSize`: optional integer (`0..10000`, minimum visible width/height in CSS px; defaults to `16`
-    for `"images"`, `1` otherwise).
+  - `selector`: **required** non-empty CSS selector string (matched across the main document,
+    open shadow roots, and same-origin iframes; broken `<img>` elements are skipped automatically).
+  - `opts` (optional): `{ minSize? }`, where `minSize` is an integer (`0..10000`, minimum visible
+    width/height in CSS px; default `1`).
 - **`web.page.contextMenu(opts?)`**: opens the shell's `:contextMenu` picker on the current page.
   `opts` (optional): `{ x?, y?, filter? }`. When both integer `x` and `y` (CSS viewport px) are given,
   triggers Chromium's context menu directly at `(x, y)` (skipping DOM selection lookup); `filter`

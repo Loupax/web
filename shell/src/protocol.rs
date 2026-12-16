@@ -271,29 +271,6 @@ pub struct ContextMenuItem {
     pub checked: bool,
 }
 
-/// C-HINTS: which class of visible elements `query-targets` collects.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum TargetKind {
-    #[default]
-    Images,
-    Links,
-    Inputs,
-    All,
-}
-
-impl TargetKind {
-    pub fn parse(s: &str) -> Option<TargetKind> {
-        match s {
-            "images" => Some(TargetKind::Images),
-            "links" => Some(TargetKind::Links),
-            "inputs" => Some(TargetKind::Inputs),
-            "all" => Some(TargetKind::All),
-            _ => None,
-        }
-    }
-}
-
 /// C-HINTS: CSS viewport dimensions of the page that answered `query-targets`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 pub struct Viewport {
@@ -485,12 +462,10 @@ pub enum Command {
     ContextMenuCancel {
         id: u64,
     },
-    /// C-HINTS: query visible targets of a page; answered by a `targets` event with `req`.
+    /// C-HINTS: query visible elements matching CSS `selector` on a page; answered by `targets`.
     QueryTargets {
         req: u64,
-        kind: TargetKind,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        selector: Option<String>,
+        selector: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         min_size: Option<u32>,
     },

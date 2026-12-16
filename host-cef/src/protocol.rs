@@ -190,14 +190,11 @@ pub enum Command {
     ContextMenuCancel {
         id: u64,
     },
-    /// C-HINTS: query visible interactive/media targets of this page (images, links, inputs, all,
-    /// or a CSS selector). Answered by a `targets` event with the same `req`.
+    /// C-HINTS: query visible elements matching CSS `selector` on this page. Answered by a
+    /// `targets` event with the same `req`.
     QueryTargets {
         req: u64,
-        #[serde(default)]
-        kind: TargetKind,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        selector: Option<String>,
+        selector: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         min_size: Option<u32>,
     },
@@ -303,28 +300,6 @@ pub fn accept_list(filters: &[String], extensions: &[String], descriptions: &[St
             description: at(descriptions, i),
         })
         .collect()
-}
-
-/// C-HINTS: which class of visible elements `query-targets` collects.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum TargetKind {
-    #[default]
-    Images,
-    Links,
-    Inputs,
-    All,
-}
-
-impl TargetKind {
-    pub fn name(self) -> &'static str {
-        match self {
-            TargetKind::Images => "images",
-            TargetKind::Links => "links",
-            TargetKind::Inputs => "inputs",
-            TargetKind::All => "all",
-        }
-    }
 }
 
 /// C-HINTS: CSS viewport dimensions of the page that answered `query-targets`.
@@ -2389,26 +2364,25 @@ mod tests {
     #[test]
     fn query_targets_and_click_at_protocol() {
         assert_eq!(
-            parse_command_tab(r#"{"cmd":"query-targets","tab":3,"req":1,"kind":"images"}"#).unwrap(),
+            parse_command_tab(r#"{"cmd":"query-targets","tab":3,"req":1,"selector":"img, canvas"}"#).unwrap(),
             (
                 Command::QueryTargets {
                     req: 1,
-                    kind: TargetKind::Images,
-                    selector: None,
+                    selector: "img, canvas".into(),
                     min_size: None,
                 },
                 Some(3)
             )
         );
         assert_eq!(
-            parse_command(r#"{"cmd":"query-targets","req":2,"kind":"links","selector":"img.hero","min_size":24}"#).unwrap(),
+            parse_command(r#"{"cmd":"query-targets","req":2,"selector":"img.hero","min_size":24}"#).unwrap(),
             Command::QueryTargets {
                 req: 2,
-                kind: TargetKind::Links,
-                selector: Some("img.hero".into()),
+                selector: "img.hero".into(),
                 min_size: Some(24),
             }
         );
+        assert!(parse_command(r#"{"cmd":"query-targets","req":3}"#).is_err());
         assert_eq!(
             parse_command(r#"{"cmd":"click-at","x":100,"y":200}"#).unwrap(),
             Command::ClickAt {

@@ -1,4 +1,4 @@
-// Hints: keyboard-driven element hints (images -> :contextMenu, links -> click) for web.
+// Hints: keyboard-driven CSS-selector element hints (images -> :contextMenu, links -> click) for web.
 //
 // Install into ~/.config/web/lib/ with:
 //   plugins/install.sh
@@ -18,6 +18,14 @@
 import web from "web:api";
 
 export const DEFAULT_ALPHABET = "asdfghjklqwertyuiopzxcvbnm";
+
+export const SELECTORS = {
+  images: "img, canvas",
+  links: 'a[href], button, [role="link"], [role="button"], summary, input[type="submit"], input[type="button"]',
+  inputs:
+    'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable=""], [contenteditable="true"]',
+  all: 'img, canvas, a[href], button, [role="link"], [role="button"], summary, input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable=""], [contenteditable="true"]',
+};
 
 const STYLES = {
   images: { bg: "#ffdd55", fg: "#181818", matchFg: "#998020", border: "#202020" },
@@ -77,19 +85,16 @@ export async function openHints(opts = {}) {
   }
   const myGen = ++openGen;
 
-  const kind = opts.kind ?? "images";
-  const selector = opts.selector;
+  const selector = opts.selector ?? SELECTORS.images;
+  const label = opts.label ?? "targets";
   const minSize = opts.minSize;
-  const action = opts.action ?? (kind === "images" ? "contextMenu" : "click");
+  const action = opts.action ?? "contextMenu";
   const alphabet = opts.alphabet ?? DEFAULT_ALPHABET;
-  const style = opts.style ?? STYLES[kind] ?? STYLES.images;
+  const style = opts.style ?? STYLES.images;
   const validChars = new Set([...alphabet.toLowerCase()]);
 
-  const queryOpts = { kind };
-  if (selector !== undefined) queryOpts.selector = selector;
-  if (minSize !== undefined) queryOpts.minSize = minSize;
-
-  const res = await web.page.queryTargets(queryOpts);
+  const queryOpts = minSize !== undefined ? { minSize } : undefined;
+  const res = await web.page.queryTargets(selector, queryOpts);
   if (myGen !== openGen || activeClose) return;
   if (res.error) {
     web.cmd("echo hints: " + res.error);
@@ -98,7 +103,7 @@ export async function openHints(opts = {}) {
   const targets = res.targets || [];
   const vp = res.viewport || { width: 0, height: 0 };
   if (targets.length === 0 || vp.width <= 0 || vp.height <= 0) {
-    web.cmd("echo hints: no visible " + kind);
+    web.cmd("echo hints: no visible " + label);
     return;
   }
 
@@ -129,7 +134,7 @@ export async function openHints(opts = {}) {
         border: style.border,
       })),
     );
-    const labelName = typeof action === "string" ? `${kind} -> ${action}` : kind;
+    const labelName = typeof action === "string" ? `${label} -> ${action}` : label;
     const promptText = typed ? ` [${typed}]` : "";
     statusBuf.setLines([
       [
@@ -200,21 +205,54 @@ export async function openHints(opts = {}) {
 export function setupHints(opts = {}) {
   const alphabet = opts.alphabet ?? DEFAULT_ALPHABET;
   const minImageSize = opts.minImageSize ?? 16;
+  const selectors = { ...SELECTORS, ...(opts.selectors || {}) };
 
   web.command("HintImages", () => {
-    openHints({ kind: "images", action: "contextMenu", minSize: minImageSize, alphabet }).catch(() => {});
+    openHints({
+      selector: selectors.images,
+      label: "images",
+      action: "contextMenu",
+      minSize: minImageSize,
+      style: STYLES.images,
+      alphabet,
+    }).catch(() => {});
   });
   web.command("HintCopyImage", () => {
-    openHints({ kind: "images", action: "copyImage", minSize: minImageSize, alphabet }).catch(() => {});
+    openHints({
+      selector: selectors.images,
+      label: "images",
+      action: "copyImage",
+      minSize: minImageSize,
+      style: STYLES.images,
+      alphabet,
+    }).catch(() => {});
   });
   web.command("HintLinks", () => {
-    openHints({ kind: "links", action: "click", alphabet }).catch(() => {});
+    openHints({
+      selector: selectors.links,
+      label: "links",
+      action: "click",
+      style: STYLES.links,
+      alphabet,
+    }).catch(() => {});
   });
   web.command("HintLinksNew", () => {
-    openHints({ kind: "links", action: "middleClick", alphabet }).catch(() => {});
+    openHints({
+      selector: selectors.links,
+      label: "links",
+      action: "middleClick",
+      style: STYLES.links,
+      alphabet,
+    }).catch(() => {});
   });
   web.command("HintContext", () => {
-    openHints({ kind: "all", action: "contextMenu", alphabet }).catch(() => {});
+    openHints({
+      selector: selectors.all,
+      label: "elements",
+      action: "contextMenu",
+      style: STYLES.all,
+      alphabet,
+    }).catch(() => {});
   });
 
   if (opts.mappings !== false) {

@@ -1670,13 +1670,8 @@ pub fn run_command(line: &str) {
         // C-CTXMENU: trigger the context menu on the current selection / caret / focused element,
         // or directly at viewport `(x, y)` when both coordinates are supplied.
         Command::ContextMenu { req, x, y } => crate::ctxmenu::request(id, &browser, req, x.zip(y)),
-        // C-HINTS: query visible viewport targets (images, links, inputs, all, or selector).
-        Command::QueryTargets {
-            req,
-            kind,
-            selector,
-            min_size,
-        } => crate::targets::request(id, &browser, req, kind, selector.as_deref(), min_size),
+        // C-HINTS: query visible viewport elements matching CSS `selector`.
+        Command::QueryTargets { req, selector, min_size } => crate::targets::request(id, &browser, req, &selector, min_size),
         // C-HINTS: synthetic left/middle click at viewport `(x, y)`.
         Command::ClickAt { x, y, middle } => crate::targets::click_at(&browser, x, y, middle),
         // C-FIELDEDIT: read from the focused frame; write/cancel to the frame the read went to.
