@@ -205,6 +205,23 @@ pub enum Event {
         #[serde(default)]
         accept: Vec<Accept>,
     },
+    /// C-DL: a download's lifecycle and throttled progress.
+    Download {
+        id: u32,
+        state: DownloadState,
+        #[serde(default)]
+        url: String,
+        #[serde(default)]
+        path: String,
+        #[serde(default)]
+        received: i64,
+        #[serde(default)]
+        total: i64,
+        #[serde(default)]
+        speed: i64,
+        #[serde(default)]
+        reason: Option<String>,
+    },
     Error {
         message: String,
     },
@@ -476,6 +493,21 @@ pub enum Command {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         middle: bool,
     },
+    /// C-DL: cancel an in-progress download `id`.
+    DownloadCancel {
+        id: u32,
+    },
+}
+
+/// C-DL: lifecycle state of a `download` event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DownloadState {
+    Start,
+    Progress,
+    Complete,
+    Canceled,
+    Interrupted,
 }
 
 /// Which field `focus-field` focuses (C-AUTOFOCUS).

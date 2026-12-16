@@ -384,6 +384,11 @@ impl Keys {
             PickAction::Message(m) => m.clone(),
             PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => path.clone(),
             PickAction::ContextMenu { label, .. } => label.clone(),
+            PickAction::Download(id) => self
+                .downloads
+                .get(*id)
+                .map(|d| if !d.path.is_empty() { d.path.clone() } else { d.url.clone() })
+                .unwrap_or_default(),
         }
     }
 

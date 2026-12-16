@@ -52,6 +52,8 @@ pub enum PickAction {
     Message(String),
     /// C-CTXMENU (`:contextMenu`): run item `item` of the open context menu `id`.
     ContextMenu { id: u64, item: i32, label: String },
+    /// C-DL (`:downloads`): open the containing folder of download `id` (Ctrl-d cancels or removes).
+    Download(u32),
 }
 
 /// One row of a source: what is drawn (the label, then the dimmed detail), what the filter is
@@ -658,11 +660,11 @@ impl Keys {
         let Some(p) = &self.picker else { return };
         let Some(row) = p.selected_row().cloned() else { return };
         let name = p.name.clone();
-        if !matches!(name.as_str(), "history" | "bookmarks" | "buffers") {
+        if !matches!(name.as_str(), "history" | "bookmarks" | "buffers" | "downloads") {
             self.fail(format!("web: nothing to delete in {name}"));
             return;
         }
-        if name != "buffers" && self.scripts.as_ref().is_none_or(|s| s.delete_confirmation(&name)) {
+        if !matches!(name.as_str(), "buffers" | "downloads") && self.scripts.as_ref().is_none_or(|s| s.delete_confirmation(&name)) {
             if let Some(p) = &mut self.picker {
                 p.confirm = Some(row);
             }
@@ -681,6 +683,7 @@ impl Keys {
             ("history", PickAction::Open(url)) => self.history_delete(url),
             ("bookmarks", PickAction::Open(url)) => self.bookmark_delete(url),
             ("buffers", PickAction::Buffer(n)) => self.buffer_kill(&[&n.to_string()]),
+            ("downloads", PickAction::Download(id)) => self.download_delete_or_cancel(*id),
             _ => return,
         }
         self.refresh_picker();
@@ -696,6 +699,7 @@ impl Keys {
             "history" => history_source(self.state_dir().as_deref()),
             "bookmarks" => crate::bookmarks::rows(&crate::bookmarks::load(self.state_dir().as_deref())),
             "buffers" => crate::buffers::rows(&self.buffers),
+            "downloads" => crate::downloads::rows(&self.downloads),
             _ => return,
         };
         if rows.is_empty() {
@@ -725,6 +729,8 @@ impl Keys {
             PickAction::FileEntry { .. } | PickAction::FileHere(_) => {}
             // C-CTXMENU: handled directly in `pick_key_inner` with `return_mode`.
             PickAction::ContextMenu { id, item, .. } => self.context_menu_pick(id, item, None),
+            // C-DL: open the folder containing the downloaded file.
+            PickAction::Download(id) => self.download_open(id),
         }
     }
 
@@ -751,6 +757,7 @@ impl Keys {
                 PickAction::Message(m) => format!("message ({} chars)", m.chars().count()),
                 PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => path.clone(),
                 PickAction::ContextMenu { item, .. } => format!("item {item} {}", r.label),
+                PickAction::Download(id) => format!("download {id}"),
             })
             .unwrap_or_default();
         let at = if p.match_count() == 0 { 0 } else { p.selected + 1 };

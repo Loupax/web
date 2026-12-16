@@ -873,6 +873,7 @@ impl Scripts {
                 PickAction::Message(m) => o.set("message", m)?,
                 PickAction::FileEntry { path, .. } | PickAction::FileHere(path) => o.set("path", path)?,
                 PickAction::ContextMenu { item, .. } => o.set("item", item)?,
+                PickAction::Download(id) => o.set("download", id)?,
             }
             f.restore(ctx)?.call::<_, Value>((o,)).map(|_| ())
         })
