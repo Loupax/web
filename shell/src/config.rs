@@ -279,6 +279,8 @@ pub const BELL_FG: (u8, u8, u8) = (24, 24, 24);
 pub const NOTIFY_UNREAD_MAX: usize = 20;
 /// C-NOTIFLIST: notifications `:notifications` keeps this session (memory only; the oldest go).
 pub const NOTIFY_LIST_MAX: usize = 100;
+/// C-DL: downloads `:downloads` keeps this session (memory only; oldest finished go first).
+pub const DOWNLOAD_LIST_MAX: usize = 200;
 /// C-BARCOPY: status-bar messages `:messages` keeps this session (memory only; the oldest go).
 pub const MESSAGE_LIST_MAX: usize = 100;
 /// C-BARCOPY: a press on the status bar this soon (ms) after the previous one, near it, is a double
@@ -415,6 +417,9 @@ pub const COMPLETERS: &[(&str, Source)] = &[
 /// `%s` becomes the URL, else the URL is appended as the last argument). Empty = `$BROWSER` (entries
 /// separated by `:`, the first whose program exists; an entry may carry arguments and `%s`), else `xdg-open`.
 pub const EXTERNAL_BROWSER: &[&str] = &[];
+/// C-DL: the program Enter in `:downloads` runs to open a download's folder, as an argv with no
+/// shell (`&["dolphin", "%s"]`; `%s` becomes the folder path, else appended). Empty = `xdg-open`.
+pub const FILE_MANAGER: &[&str] = &[];
 
 /// An external completion source still running after this many milliseconds is killed and
 /// gives no candidates.

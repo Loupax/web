@@ -123,3 +123,35 @@ pub fn open(url: &str, configured: &[&str]) -> String {
         Err(m) => m,
     }
 }
+
+/// C-DL: resolves the program to open a local folder (`configured`, i.e. `config::FILE_MANAGER`,
+/// else `xdg-open`, the freedesktop `inode/directory` launcher).
+pub fn resolve_folder(configured: &[&str], path_var: &str, dir: &Path) -> Result<Launch, String> {
+    if !dir.is_dir() {
+        return Err(format!("web: :downloads: folder not found: {}", dir.display()));
+    }
+    let template: Vec<String> = if !configured.is_empty() {
+        configured.iter().map(|s| s.to_string()).collect()
+    } else {
+        vec!["xdg-open".to_string()]
+    };
+    if !exists(&template[0], path_var) {
+        return Err(format!(
+            "web: :downloads: {}: not found (install xdg-open or set config::FILE_MANAGER)",
+            template[0]
+        ));
+    }
+    let target = dir.to_string_lossy();
+    Ok(Launch {
+        argv: argv(&template, &target),
+    })
+}
+
+/// C-DL: opens `dir` in the desktop's file manager (`xdg-open`, or `config::FILE_MANAGER`).
+pub fn open_folder(dir: &Path, configured: &[&str]) -> String {
+    let path = std::env::var("PATH").unwrap_or_default();
+    match resolve_folder(configured, &path, dir).and_then(|l| spawn(&l).map(|_| l)) {
+        Ok(l) => format!("opened folder: {} ({})", dir.display(), l.program()),
+        Err(m) => m,
+    }
+}

@@ -760,6 +760,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "bufferNext",
     "bufferPrev",
     "contextMenu",
+    "downloads",
     "echo",
     "fieldEdit",
     "forget-site",
@@ -889,6 +890,8 @@ pub enum Effect {
     Quit,
     /// C-EXTERNAL: hand this checked URL to the other browser (`external::open`).
     OpenExternal(String),
+    /// C-DL: open this folder in the desktop file manager (`external::open_folder`).
+    OpenFolder(std::path::PathBuf),
     /// A command for page `tab`, shown or not (C-AUTOFOCUS: `blur-field` to a background buffer).
     SendTo(u64, Command),
     /// C-SCRIPT: a line for web's log (a script's error with its stack, what `web.cmd` ran).
@@ -1395,6 +1398,8 @@ pub struct Keys {
     pub bell: crate::notify::Bell,
     /// C-NOTIFLIST: this session's notifications (`notify.rs`), oldest first.
     pub notices: crate::notify::Notices,
+    /// C-DL: this session's downloads (`downloads.rs`), memory only.
+    pub downloads: crate::downloads::Downloads,
     /// C-AUTOFOCUS: when NORMAL last gave the page a key (Enter, T19; the T18 find+Enter, from the real
     /// press): a field focused soon after is the user's doing.
     page_key_at: Option<Instant>,
@@ -1471,6 +1476,7 @@ impl Keys {
             buffers: crate::buffers::Buffers::new(),
             bell: Default::default(),
             notices: Default::default(),
+            downloads: Default::default(),
             page_key_at: None,
             gi_at: None,
             gi_waiting: false,
@@ -3341,6 +3347,8 @@ impl Keys {
             ("bufferDescribe", rest) => self.buffer_describe(rest),
             // C-NOTIFLIST (KEYS.md "Notifications").
             ("notifications", rest) => self.notifications(&rest.join(" ")),
+            // C-DL (KEYS.md "Downloads"): this session's downloads.
+            ("downloads", rest) => self.downloads(&rest.join(" ")),
             // C-BARCOPY (KEYS.md T235): this session's status-bar messages.
             ("messages", rest) => self.messages(&rest.join(" ")),
             // C-POPUPS (KEYS.md "Popups").
@@ -3414,12 +3422,18 @@ impl Keys {
     }
 
     /// The bar's URL part: C4, the current buffer's number before the URL; C-BELL, before it, how many
-    /// buffers have unread notifications (none: nothing).
+    /// buffers have unread notifications (none: nothing); C-DL, before that, active downloads (`[↓1 42%]`).
     pub fn bar_url(&self) -> String {
-        match self.unread_buffers() {
-            0 => format!("[{}] {}", self.buffers.current, self.url),
-            n => format!("[{n}!] [{}] {}", self.buffers.current, self.url),
+        let mut prefix = String::new();
+        if let Some(dl) = self.downloads.badge() {
+            prefix.push_str(&dl);
+            prefix.push(' ');
         }
+        let unread = self.unread_buffers();
+        if unread > 0 {
+            prefix.push_str(&format!("[{unread}!] "));
+        }
+        format!("{prefix}[{}] {}", self.buffers.current, self.url)
     }
 
     /// What the status bar shows now.
