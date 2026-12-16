@@ -421,9 +421,10 @@ def main():
                 log.wait(PAGE_TO_DESKTOP.format("clipboard"), k)
                 desk.wait_for("rich one")
                 types = desk.types()
-                for want in ("text/html", "application/x-web-shell-own"):
-                    if want not in types:
-                        raise Fail(f"wl-paste -l lists {types}, no {want}")
+                if "text/html" not in types:
+                    raise Fail(f"wl-paste -l lists {types}, no text/html")
+                if not any(t.startswith("application/x-web-shell-own-") for t in types):
+                    raise Fail(f"wl-paste -l lists {types}, no per-instance marker")
                 if not any(t.startswith("text/plain") for t in types):
                     raise Fail(f"wl-paste -l lists {types}, no text/plain")
                 html = desk.get_type("text/html")
@@ -456,8 +457,8 @@ def main():
                 log.wait(PAGE_TO_DESKTOP.format("primary selection"), k)
                 desk.wait_for("prim two", primary=True)
                 types = desk.types(primary=True)
-                if "application/x-web-shell-own" not in types:
-                    raise Fail(f"wl-paste -l -p lists {types}, no marker")
+                if not any(t.startswith("application/x-web-shell-own-") for t in types):
+                    raise Fail(f"wl-paste -l -p lists {types}, no per-instance marker")
                 return f"wl-paste -p holds 'prim two'; wl-paste -l -p: {', '.join(types)}"
             step("C-CLIPTYPES primary: page -> desktop with its types", primary_types)
 

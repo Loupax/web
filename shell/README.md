@@ -85,8 +85,10 @@ host-cef it is in CI (it needs only libxkbcommon to link).
     with the desktop's types; a page read passes the page's fd to the desktop's offer. A copy in
     the page becomes the shell's source on the desktop with the page's types (while the window
     has the desktop's keyboard focus); a desktop read passes that client's fd to the page. The
-    shell never reads the data. Its sources also offer `application/x-web-shell-own`, so the
-    page's own selection coming back is not carried to the page again (never shown to the page).
+    shell never reads the data. Its sources also offer a per-instance marker
+    (`application/x-web-shell-own-<pid>-<token>`), so a shell's own selection coming back is not
+    carried to the page again while selections from another `web` instance are carried across
+    normally (markers are never shown to the page).
   - **X11** (and Wayland without wl_data_device_manager): **text only**. A copy in the page is
     read (a text type) and written to the desktop (x11-clipboard); the desktop's text is offered
     to the page (a compositor selection served from memory) when the window gains focus, before

@@ -4,46 +4,74 @@
 //! the bridge itself in the nested desktop.
 
 use crate::clipboard::{Desktop, SystemClipboard, Which};
-use crate::desktop_selection::{is_own, mimes_for_desktop, mimes_for_page, summary, MARKER};
+use crate::desktop_selection::{
+    is_marker, is_own, is_own_marker, mimes_for_desktop, mimes_for_desktop_with, mimes_for_page, own_marker, summary, MARKER_PREFIX,
+};
 
 fn v(s: &[&str]) -> Vec<String> {
     s.iter().map(|m| m.to_string()).collect()
 }
 
 #[test]
-fn is_own_finds_the_marker() {
-    assert!(is_own(&v(&["text/plain", MARKER])));
-    assert!(is_own(&v(&[MARKER])));
+fn is_own_finds_only_this_instances_marker() {
+    let m = own_marker();
+    assert!(m.starts_with(MARKER_PREFIX));
+    assert!(is_marker(m));
+    assert!(is_marker("application/x-web-shell-own"));
+    assert!(is_marker("application/x-web-shell-own-999-deadbeef"));
+    assert!(!is_marker("image/png"));
+
+    assert!(is_own(&v(&["text/plain", m])));
+    assert!(is_own(&v(&[m])));
     assert!(!is_own(&v(&["text/plain", "image/png"])));
     assert!(!is_own(&[]));
-    assert!(!is_own(&v(&["application/x-web-shell-own-not"])));
+    // Another web instance's marker (or the legacy static one) must NOT be treated as our own.
+    assert!(!is_own(&v(&["image/png", "application/x-web-shell-own-other"])));
+    assert!(!is_own(&v(&["image/png", "application/x-web-shell-own"])));
 }
 
 #[test]
 fn mimes_for_desktop_adds_the_marker_once_keeps_order_dedups() {
+    let m = own_marker();
     assert_eq!(
         mimes_for_desktop(&v(&["text/html", "text/plain", "text/html"])),
-        v(&["text/html", "text/plain", MARKER])
+        v(&["text/html", "text/plain", m])
     );
-    assert_eq!(mimes_for_desktop(&v(&["image/png", MARKER])), v(&["image/png", MARKER]));
-    assert_eq!(mimes_for_desktop(&[]), v(&[MARKER]));
+    assert_eq!(mimes_for_desktop(&v(&["image/png", m])), v(&["image/png", m]));
+    assert_eq!(mimes_for_desktop(&[]), v(&[m]));
 }
 
 #[test]
-fn mimes_for_page_removes_the_marker() {
+fn mimes_for_page_removes_any_web_instance_marker() {
+    let m = own_marker();
     assert_eq!(
-        mimes_for_page(&v(&["image/png", MARKER, "text/plain", "image/png"])),
+        mimes_for_page(&v(&[
+            "image/png",
+            m,
+            "application/x-web-shell-own-other",
+            "application/x-web-shell-own",
+            "text/plain",
+            "image/png",
+        ])),
         v(&["image/png", "text/plain"])
     );
-    assert_eq!(mimes_for_page(&v(&[MARKER])), Vec::<String>::new());
+    assert_eq!(mimes_for_page(&v(&[m])), Vec::<String>::new());
 }
 
 #[test]
-fn round_trip_never_gives_the_page_the_marker() {
-    let page = v(&["text/plain;charset=utf-8", "text/html"]);
+fn round_trip_and_cross_instance_clipboard() {
+    let page = v(&["image/png", "text/html"]);
     let desktop = mimes_for_desktop(&page);
     assert!(is_own(&desktop));
     assert_eq!(mimes_for_page(&desktop), page);
+
+    // Instance A copies an image; Instance B must accept it and strip A's marker for its page.
+    let marker_a = "application/x-web-shell-own-100-aaaa";
+    let marker_b = "application/x-web-shell-own-200-bbbb";
+    let desktop_from_a = mimes_for_desktop_with(&v(&["image/png"]), marker_a);
+    assert!(is_own_marker(&desktop_from_a, marker_a));
+    assert!(!is_own_marker(&desktop_from_a, marker_b));
+    assert_eq!(mimes_for_page(&desktop_from_a), v(&["image/png"]));
 }
 
 #[test]
