@@ -274,7 +274,8 @@ fn main() {
         );
     }
 
-    let cmd = host::host_command(&args, host_bin, &profile, &control_path, &socket_name);
+    let downloads = host::downloads_dir(&env);
+    let cmd = host::host_command(&args, host_bin, &profile, &control_path, &socket_name, downloads.as_deref());
     eprintln!(
         "[web +{}ms] wayland socket {socket_name}, control {}, engine {} ({}), {}",
         start.elapsed().as_millis(),

@@ -79,7 +79,8 @@ flowchart LR
     subgraph files["On disk"]
         config[("~/.config/web: init.js, modules")]
         state[("State directory: history, bookmarks, command history")]
-        profile[("Engine profile: cookies, storage, cache, downloads")]
+        profile[("Engine profile: cookies, storage, cache")]
+        downloads[("Downloads: ~/Downloads (XDG_DOWNLOAD_DIR)")]
     end
 
     editor["Your editor"]
@@ -91,6 +92,7 @@ flowchart LR
     config --> shell
     shell <--> state
     host <--> profile
+    host --> downloads
     shell -->|"Ctrl-e in a text field"| editor
     shell -->|":openExternal"| other
     second -->|"command socket: open URL, forget site"| shell
@@ -100,6 +102,8 @@ flowchart LR
 
 - The state directory is `~/.local/state/web/profiles/NAME` ([STASH.md](STASH.md)). The engine
   profile is `engines/cef/` inside it.
+- Downloads go to `$XDG_DOWNLOAD_DIR` (`$XDG_CONFIG_HOME/user-dirs.dirs`, fallback `~/Downloads`),
+  overridable with `-- --downloads DIR`.
 - Web notifications go from the host to the shell, not to your desktop's notification service.
 - Files a page asks for are chosen in the shell's own list, not in a system dialog.
 - Only one web runs per state directory. A second `web URL` hands the address to the running one.

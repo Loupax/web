@@ -89,8 +89,9 @@ C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4
   goes direct for loopback addresses unless told otherwise
   (`--proxy-bypass-list=<-loopback>`, passed through).
 - `--url`: the first page (default `about:blank`).
-- `--downloads`: where downloads are saved without asking (default
-  `<profile>/downloads`). A download UI is a later item.
+- `--downloads`: where downloads are saved without asking (host default
+  `<profile>/downloads`; the shell passes `$XDG_DOWNLOAD_DIR`, else `XDG_DOWNLOAD_DIR` from
+  `$XDG_CONFIG_HOME/user-dirs.dirs`, else `~/Downloads`). A download UI is a later item.
 - `--forget-site <site>`: run `forget-site <site>` at start (below); the `forgot`
   event goes to the control socket as usual.
 - `--no-window` (only with `--forget-site`): show no page and need no display
