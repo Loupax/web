@@ -142,13 +142,14 @@ C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4
 | `context-menu-cancel <id>` | `{"cmd":"context-menu-cancel","id":1}` | C-CTXMENU: cancel the open context menu `id` without running an item. Needs no page and takes no `tab`. An unknown or already ended `id` is ignored (logged) |
 | `query-targets <req>` | `{"cmd":"query-targets","req":1,"selector":"img, canvas"}`, optional `"tab":4`, `"min_size":16` | C-HINTS: query visible viewport elements matching a CSS `selector` and return their viewport rects and unoccluded hit points ("Target queries (C-HINTS)"). Answered by `targets` with the same `req` |
 | `click-at <x> <y>` | `{"cmd":"click-at","x":240,"y":180}`, optional `"tab":4`, `"middle":true` | C-HINTS: send a synthetic left (or middle) pointer click at CSS viewport `(x, y)` |
+| `download-cancel <id>` | `{"cmd":"download-cancel","id":1}` | C-DL: cancel an in-progress download `id` (host-wide; unknown or already-ended `id` is ignored) |
 | `close-all` | `{"cmd":"close-all"}` | C-CLOSE-POLITE: close **every** page politely: each runs its `beforeunload` (CEF `CloseBrowser(false)`), so a page may show its "Leave site?" dialog; a page whose user chooses to stay stays open and the host keeps running normally (`new-tab` etc. still work). `tab-closed` is sent for each page that closes; the host exits after the last one has closed. Sent again, it asks the remaining pages again |
 | `quit` | `{"cmd":"quit"}` | close **every** page, forced (CEF `CloseBrowser(true)`). CEF 156 still runs `beforeunload` then and would show the dialog: the host answers it "Leave" itself while quitting (`beforeunload answered Leave without a dialog`). If a page still has not closed 2 s later (a dialog that was already on screen), the host ends anyway (`quit: N page(s) did not close; ending anyway`, then it exits with status 0 without CEF's shutdown). **SIGTERM to the host is the same as `quit`** (it logs `SIGTERM: forced quit`) |
 
 **`tab` on page commands.** `open`, `back`, `forward`, `reload`, `stop`, `find`, `find-clear`, `find-cancel`,
 `blur-field`, `focus-field`, `selection`, `context-menu`, `query-targets`, `click-at`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
 hidden; without it on the shown page. An unknown `tab` is an `error`, except for the field commands
-("Field edit"). `forget-site`, `caret` and `set-focus-existing` are host-wide. `search-text` without `tab` means every page,
+("Field edit"). `forget-site`, `caret`, `set-focus-existing` and `download-cancel` are host-wide. `search-text` without `tab` means every page,
 not the shown one; with an unknown `tab` it is answered `skipped: closed` ("Searching page text").
 
 Commands that need no answer get none; a command the host cannot use (not JSON,
@@ -181,6 +182,7 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 | `blank-link <id> <url>` | `{"event":"blank-link","tab":1,"url":"https://a.example/x"}` |
 | `notify <id> <title> <body>` | `{"event":"notify","tab":1,"title":"New message","body":"Ana: lunch?","tag":"msg-42","origin":"https://chat.example.com"}` |
 | `file-dialog <tab> <id> <mode> <title> <default>` | `{"event":"file-dialog","tab":1,"id":3,"mode":"open-multiple","title":"","default":"/home/u","accept":[{"filter":"image/*","extensions":".png;.jpg","description":"Image Files"},{"filter":".pdf"}]}` |
+| `download #<id> <state> ...` | `{"event":"download","id":1,"state":"start"\|"progress"\|"complete"\|"canceled"\|"interrupted","url":"https://...","path":"/home/u/Downloads/report.pdf","received":512,"total":1024,"speed":256}`, optional `"reason":"NETWORK_FAILED"` on `interrupted` (`progress` throttled to ~250 ms; filenames deduplicated as `name (1).ext`) |
 | `forgot <site> ok`, `forgot <site> partial <what failed>` | `{"event":"forgot","site":"https://mail.example.com/","domain":"example.com","result":"ok","cookies":3,"origins":["http://example.com","https://example.com","https://mail.example.com"]}`, with `"result":"partial","failed":["storage https://x.example.com (timeout)"]` |
 | (error) | `{"event":"error","message":"..."}` |
 
@@ -670,9 +672,9 @@ granted notification itself over D-Bus). web-host-cef:
 
 ## Not in the protocol (engine default for now)
 
-Downloads are saved without asking (see `--downloads`); other permission prompts and JS
-dialogs (`alert`, `confirm`, `prompt`, `beforeunload`) are the engine's own UI. Each
-gets its own item later.
+Downloads save without a save-as prompt (see `--downloads`, `download`, `download-cancel`);
+permission prompts and JS dialogs (`alert`, `confirm`, `prompt`, `beforeunload`) are the engine's
+own UI. Each gets its own item later.
 
 ## Versioning
 

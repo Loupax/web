@@ -2,6 +2,24 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-16 Download feedback, `:downloads` picker, cancellation, and filename deduplication (C-DL)
+
+User (2026-12-16): add visual feedback for downloads via `:downloads` (session-only, no persistence),
+open the containing folder on `Enter`, cancel/dismiss on `Ctrl-d`, and deduplicate colliding
+filenames.
+
+- **Status bar feedback**: shows an active badge (`[↓1 42%]` / `[↓N]`) while downloads are running,
+  plus transition messages on start, completion, cancellation, and failure (also captured by
+  `:messages`).
+- **`:downloads [filter]` picker**: session-only in-memory list (`DOWNLOAD_LIST_MAX = 200`, oldest
+  finished evicted first), active downloads pinned above finished ones, updating live while open.
+  `Enter` opens the containing folder via `xdg-open` (standard freedesktop `inode/directory`
+  launcher; overridable with `config::FILE_MANAGER`), `Ctrl-d` immediately cancels an active
+  download (`download-cancel`) or removes a finished one, and `Ctrl-y` copies the file path.
+- **Deduplication (`host-cef/src/download.rs`)**: preserves multi-part archive extensions
+  (`.tar.gz`, `.tar.xz`, …) and appends ` (1)`, ` (2)`, … whenever the candidate path, a
+  `.crdownload` partial, or an in-flight download reservation already occupies that name.
+
 ## 2026-12-16 Default download directory is the user's Downloads folder
 
 User (2026-12-16): store downloads in the user's `Downloads` folder by default rather than inside

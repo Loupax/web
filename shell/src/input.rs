@@ -380,6 +380,9 @@ impl State {
                 Effect::OpenExternal(url) => {
                     self.keys.message = crate::external::open(&url, crate::config::EXTERNAL_BROWSER);
                 }
+                Effect::OpenFolder(dir) => {
+                    self.keys.message = crate::external::open_folder(&dir, crate::config::FILE_MANAGER);
+                }
                 // C-FIELDEDIT: the editor on a thread; its end comes back through the channel.
                 Effect::SpawnEditor { id, argv } => self.keys.field_spawn(id, argv),
                 // C-BUFSEARCH: the per-search timeout (bufsearch.rs).

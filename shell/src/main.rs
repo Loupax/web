@@ -18,6 +18,7 @@ mod control;
 mod ctxmenu;
 mod desktop_selection;
 mod dmabuf;
+mod downloads;
 mod external;
 mod field_edit;
 mod filepick;

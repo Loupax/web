@@ -1533,6 +1533,7 @@ pub fn run_command(line: &str) {
         Command::FileDialogResult { id, paths } => return crate::filedialog::answer(id, &paths),
         Command::ContextMenuPick { id, item } => return crate::ctxmenu::pick(id, item),
         Command::ContextMenuCancel { id } => return crate::ctxmenu::cancel(id),
+        Command::DownloadCancel { id } => return crate::download::cancel(id),
         // C-BUFSEARCH: page `tab`, else every page (hidden ones too); each answers once.
         Command::SearchText {
             req,
@@ -1700,6 +1701,7 @@ pub fn run_command(line: &str) {
         | Command::FileDialogResult { .. }
         | Command::ContextMenuPick { .. }
         | Command::ContextMenuCancel { .. }
+        | Command::DownloadCancel { .. }
         | Command::SearchText { .. } => unreachable!(),
     }
 }
