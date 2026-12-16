@@ -180,6 +180,28 @@ bookmarks, buffers, popups, notifications, messages, the file chooser)
 <code>Ctrl</code>+<code>y</code> copies the selected row (its URL, path or
 text) and keeps the list open.</p>
 
+<h2>File chooser</h2>
+<p>When a page asks for a file (<code>&lt;input type="file"&gt;</code>) or a save, web opens its
+own chooser in PICK mode instead of a system dialog. Type to fuzzy-filter the directory (start with
+<code>.</code> to list dotfiles); <code>Up</code>, <code>Down</code>, <code>Ctrl</code>+<code>n</code>,
+<code>Ctrl</code>+<code>p</code>, <code>PageUp</code> and <code>PageDown</code> move the selection;
+<code>Enter</code> descends into a directory or picks a file; <code>Backspace</code> on an empty
+filter goes up one directory; <code>Alt</code>+<code>a</code> toggles the page's accepted-file
+filter; <code>Esc</code> or a click cancels.</p>
+<ul>
+<li><b>Multiple files</b>: when the page accepts multiple files (the header shows a
+<code>Tab/Shift-Tab: select multiple</code> hint), <code>Tab</code> marks or unmarks the selected
+file (<code>* </code>) and moves down, and <code>Shift</code>+<code>Tab</code> marks or unmarks it
+and moves up. Marks stay while you enter other directories. <code>Enter</code> on
+<code>[open N selected]</code> opens the marked files; <code>Enter</code> on a file opens the marked
+files plus that file.</li>
+<li><b>Open folder</b>: <code>Enter</code> on <code>[choose this folder]</code> picks the directory
+shown.</li>
+<li><b>Save</b>: the line is the file name (relative to the directory shown, <code>~/...</code>, or
+an absolute path); <code>Tab</code> enters the selected directory, and <code>Enter</code> asks once
+before overwriting an existing file.</li>
+</ul>
+
 <h2>What is kept between runs</h2>
 <p>Everything lives under the state directory (<code>--state-dir</code>,
 <code>$WEB_STATE_DIR</code>, else <code>~/.local/state/web</code>):</p>

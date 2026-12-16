@@ -546,6 +546,7 @@ fn picker_paints_at_the_scale_with_the_selection_lighter() {
     let view = PickView {
         name: "history".into(),
         count: "2/2".into(),
+        hint: String::new(),
         rows: vec![("One".into(), "https://one.test/".into()), ("Two".into(), String::new())],
         selected: Some(1),
     };

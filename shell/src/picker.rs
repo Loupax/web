@@ -283,6 +283,8 @@ pub struct Picker {
     top: usize,
     /// C-PICKDEL: the row Ctrl-d asked about, while the bar waits for `y` (T158).
     pub confirm: Option<Row>,
+    /// Discreet hint shown dimmed in the header after the count (empty for most pickers).
+    pub hint: String,
 }
 
 impl Picker {
@@ -295,6 +297,7 @@ impl Picker {
             selected: 0,
             top: 0,
             confirm: None,
+            hint: String::new(),
         }
     }
 
@@ -362,6 +365,7 @@ impl Picker {
         PickView {
             name: self.name.clone(),
             count: format!("{}/{}", self.matches.len(), self.rows.len()),
+            hint: self.hint.clone(),
             rows,
             selected: (shown > 0).then(|| self.selected - top),
         }
@@ -387,6 +391,8 @@ pub struct PickView {
     pub name: String,
     /// `matches/total`.
     pub count: String,
+    /// Discreet header hint, drawn dimmed after `count` when non-empty.
+    pub hint: String,
     /// (label, detail) of the rows shown, top to bottom.
     pub rows: Vec<(String, String)>,
     /// Which of `rows` is selected.
@@ -769,11 +775,14 @@ pub fn pick_lines(view: &PickView) -> (Line, Vec<Line>) {
         fg: Some(fg),
         bg: None,
     };
-    let head = vec![
+    let mut head = vec![
         span("PICK", STATUS_BAR_MODE_FG),
         span(&view.name, PICKER_HEADER_FG),
         span(&view.count, GHOST_FG),
     ];
+    if !view.hint.is_empty() {
+        head.push(span(&view.hint, GHOST_FG));
+    }
     let lines = view
         .rows
         .iter()

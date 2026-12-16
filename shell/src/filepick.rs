@@ -4,7 +4,7 @@
 //!
 //! It is the C-PICK picker over a directory's entries (`picker.rs`: the list, the fuzzy filter, the
 //! keys that move the selection, the drawing), in its own state (`FileDlg`): Enter on a directory
-//! descends, on a file chooses it; Tab marks files (open-multiple); Backspace on an empty filter
+//! descends, on a file chooses it; Tab/Shift-Tab mark files (open-multiple); Backspace on an empty filter
 //! goes up. Save modes the line as the file name. Esc, a click, or the page closing cancels.
 //! Whatever ends the picker answers the host exactly once (`Keys::close_line` sends the cancel).
 //!
@@ -294,6 +294,18 @@ pub fn start_dir(default: &str, last: Option<&Path>) -> (PathBuf, String) {
 
 // ---------- the chooser on the keys ----------
 
+/// Discreet header hint when the chooser allows multi-selection (empty for single-file/folder/save).
+fn file_hint(mode: DialogMode, marked: usize) -> String {
+    if mode != DialogMode::OpenMultiple {
+        return String::new();
+    }
+    if marked == 0 {
+        "Tab/Shift-Tab: select multiple".into()
+    } else {
+        format!("{marked} selected (Tab/Shift-Tab)")
+    }
+}
+
 impl Keys {
     /// The host's `file-dialog` for page `tab` (PROTOCOL.md "File choosers"): opens the chooser, or
     /// answers "cancelled" at once when it cannot (the page is not the one on screen, a chooser is
@@ -355,16 +367,20 @@ impl Keys {
         let Some(d) = &self.filedlg else { return };
         let rows = build_rows(&d.dir, &d.entries, d.mode, &d.accept, d.all_files, d.hidden, &d.marked);
         let name = format!("{} {}", d.label, tilde(&d.dir));
+        let hint = file_hint(d.mode, d.marked.len());
         if keep_selection {
             let filter = self.line.text.clone();
             if let Some(p) = &mut self.picker {
                 p.name = name;
+                p.hint = hint;
                 p.replace_rows(rows, if d.mode == DialogMode::Save { "" } else { &filter });
                 return;
             }
         }
         self.ghost = None;
-        self.picker = Some(Picker::new(&name, rows));
+        let mut p = Picker::new(&name, rows);
+        p.hint = hint;
+        self.picker = Some(p);
     }
 
     /// Lists `dir` (the chooser stays where it was when it cannot be read). `from`: the directory
@@ -448,7 +464,6 @@ impl Keys {
                 | K::End
                 | K::KP_Right
                 | K::KP_End
-                | K::ISO_Left_Tab
                 | K::Delete
                 | K::KP_Delete
         ) || (key.ctrl && matches!(key.ch, Some('n') | Some('p') | Some('d') | Some('y')));
@@ -458,8 +473,10 @@ impl Keys {
         self.pick_msg.clear();
         if s == K::Return || s == K::KP_Enter {
             self.file_enter(overwrite);
-        } else if s == K::Tab && plain {
-            self.file_tab();
+        } else if s == K::Tab && plain && !key.shift {
+            self.file_tab(1);
+        } else if (s == K::ISO_Left_Tab || (s == K::Tab && key.shift)) && plain {
+            self.file_tab(-1);
         } else if key.alt && !key.ctrl && key.ch == Some('a') {
             // T181: the page's accept list on/off.
             if let Some(d) = &mut self.filedlg {
@@ -499,9 +516,9 @@ impl Keys {
         true
     }
 
-    /// Tab: open-multiple marks (or unmarks) the selected file and moves down; save descends into
-    /// the selected directory.
-    fn file_tab(&mut self) {
+    /// Tab / Shift-Tab: in open-multiple, marks (or unmarks) the selected file and moves by `step`
+    /// (`+1` down for Tab, `-1` up for Shift-Tab); in save, Tab descends into the selected directory.
+    fn file_tab(&mut self, step: isize) {
         let Some(d) = &self.filedlg else { return };
         let mode = d.mode;
         let action = self.picker.as_ref().and_then(|p| p.selected_row()).map(|r| r.action.clone());
@@ -519,7 +536,9 @@ impl Keys {
                 let filter = self.line.text.clone();
                 if let Some(d) = &self.filedlg {
                     let rows = build_rows(&d.dir, &d.entries, d.mode, &d.accept, d.all_files, d.hidden, &d.marked);
+                    let hint = file_hint(d.mode, d.marked.len());
                     if let Some(p) = &mut self.picker {
+                        p.hint = hint;
                         p.replace_rows(rows, &filter);
                         // The rows above may have grown by the "open N selected" row: start from the
                         // marked file's own row.
@@ -528,11 +547,11 @@ impl Keys {
                         {
                             p.selected = at;
                         }
-                        p.move_by(1);
+                        p.move_by(step);
                     }
                 }
             }
-            (DialogMode::Save, Some(PickAction::FileEntry { path, dir: true })) => self.file_cd(PathBuf::from(path)),
+            (DialogMode::Save, Some(PickAction::FileEntry { path, dir: true })) if step > 0 => self.file_cd(PathBuf::from(path)),
             _ => {}
         }
     }

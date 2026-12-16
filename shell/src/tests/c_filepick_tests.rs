@@ -280,8 +280,79 @@ fn t176_a_plain_open_takes_one_file_whatever_tab_did() {
     ask(&mut k, DialogMode::Open, &t.s(), vec![]);
     select(&mut k, "a.png");
     press(&mut k, KeyInput::sym(Keysym::Tab));
+    press(&mut k, KeyInput::sym(Keysym::ISO_Left_Tab));
     press(&mut k, KeyInput::sym(Keysym::Return));
     assert_eq!(results(&mut k), vec![(7, vec![t.p("a.png")])]);
+}
+
+#[test]
+fn t176_shift_tab_marks_unmarks_and_moves_up() {
+    let t = Tree::new("t176_stab");
+    let mut k = keys();
+    ask(&mut k, DialogMode::OpenMultiple, &t.s(), vec![]);
+    select(&mut k, "c.PDF");
+    // Standard XKB Shift+Tab produces ISO_Left_Tab with shift=true.
+    let mut iso = KeyInput::sym(Keysym::ISO_Left_Tab);
+    iso.shift = true;
+    press(&mut k, iso);
+    assert_eq!(selected(&k), "b.txt", "moves up after marking");
+    assert!(labels(&k).contains(&"* c.PDF".to_string()));
+    // Shifted Tab keysym works identically.
+    let mut stab = KeyInput::sym(Keysym::Tab);
+    stab.shift = true;
+    press(&mut k, stab);
+    assert_eq!(selected(&k), "a.png", "moves up again");
+    assert!(labels(&k).contains(&"* b.txt".to_string()));
+    // Move back down to b.txt and unmark it with Shift-Tab.
+    press(&mut k, KeyInput::sym(Keysym::Down));
+    assert_eq!(selected(&k), "* b.txt");
+    press(&mut k, iso);
+    assert_eq!(selected(&k), "a.png", "moves up after unmarking");
+    assert!(!labels(&k).contains(&"* b.txt".to_string()));
+    select(&mut k, "[open 1 selected]");
+    press(&mut k, KeyInput::sym(Keysym::Return));
+    assert_eq!(results(&mut k), vec![(7, vec![t.p("c.PDF")])]);
+}
+
+#[test]
+fn t176_header_hint_shows_only_for_open_multiple_and_tracks_count() {
+    let t = Tree::new("t176_hint");
+    let mut k = keys();
+
+    // Single-file, folder, and save dialogs have no multi-select hint.
+    for mode in [DialogMode::Open, DialogMode::OpenFolder, DialogMode::Save] {
+        ask(&mut k, mode, &t.s(), vec![]);
+        let view = k.picker.as_ref().unwrap().view(10);
+        assert!(view.hint.is_empty(), "{mode:?} should have no hint: {:?}", view.hint);
+        let (head, _) = crate::picker::pick_lines(&view);
+        assert_eq!(head.len(), 3, "{mode:?} header has only PICK, name, count");
+        press(&mut k, KeyInput::sym(Keysym::Escape));
+        results(&mut k);
+    }
+
+    // OpenMultiple shows the discreet hint, updates with marked count, and survives cd.
+    ask(&mut k, DialogMode::OpenMultiple, &t.s(), vec![]);
+    let view = k.picker.as_ref().unwrap().view(10);
+    assert_eq!(view.hint, "Tab/Shift-Tab: select multiple");
+    let (head, _) = crate::picker::pick_lines(&view);
+    assert_eq!(head.len(), 4);
+    assert_eq!(head[3].text, "Tab/Shift-Tab: select multiple");
+    assert_eq!(head[3].fg, Some(crate::config::GHOST_FG));
+
+    select(&mut k, "a.png");
+    press(&mut k, KeyInput::sym(Keysym::Tab));
+    assert_eq!(k.picker.as_ref().unwrap().view(10).hint, "1 selected (Tab/Shift-Tab)");
+
+    // Entering a subdirectory preserves the marked count in the hint.
+    select(&mut k, "sub/");
+    press(&mut k, KeyInput::sym(Keysym::Return));
+    assert_eq!(k.picker.as_ref().unwrap().view(10).hint, "1 selected (Tab/Shift-Tab)");
+
+    // Going back and unmarking returns to the initial hint.
+    press(&mut k, KeyInput::sym(Keysym::BackSpace));
+    select(&mut k, "* a.png");
+    press(&mut k, KeyInput::sym(Keysym::ISO_Left_Tab));
+    assert_eq!(k.picker.as_ref().unwrap().view(10).hint, "Tab/Shift-Tab: select multiple");
 }
 
 #[test]
