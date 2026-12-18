@@ -182,12 +182,18 @@ text) and keeps the list open.</p>
 
 <h2>File chooser</h2>
 <p>When a page asks for a file (<code>&lt;input type="file"&gt;</code>) or a save, web opens its
-own chooser in PICK mode instead of a system dialog. Type to fuzzy-filter the directory (start with
-<code>.</code> to list dotfiles); <code>Up</code>, <code>Down</code>, <code>Ctrl</code>+<code>n</code>,
-<code>Ctrl</code>+<code>p</code>, <code>PageUp</code> and <code>PageDown</code> move the selection;
-<code>Enter</code> descends into a directory or picks a file; <code>Backspace</code> on an empty
-filter goes up one directory; <code>Alt</code>+<code>a</code> toggles the page's accepted-file
-filter; <code>Esc</code> or a click cancels.</p>
+own chooser in PICK mode instead of a system dialog. By default
+(<code>web.settings.filePicker = "floating"</code>), it opens as a centered two-pane modal with a live
+preview of the highlighted selection (images, text, directories, cached thumbnails from
+<code>$XDG_CACHE_HOME/thumbnails</code>, or metadata); set
+<code>web.settings.filePicker = "docked"</code> in <code>init.js</code> for the compact bottom strip.
+Type to fuzzy-filter the directory (start with <code>.</code> to list dotfiles, or type a path such as
+<code>~/Downloads</code> and press <code>Enter</code> or <code>Tab</code> to jump directly);
+<code>Up</code>, <code>Down</code>, <code>Ctrl</code>+<code>n</code>, <code>Ctrl</code>+<code>p</code>,
+<code>PageUp</code> and <code>PageDown</code> move the selection; <code>Enter</code> descends into a
+directory or picks a file; <code>Backspace</code> on an empty filter goes up one directory;
+<code>Alt</code>+<code>a</code> toggles the page's accepted-file filter; <code>Alt</code>+<code>s</code>
+toggles name vs newest-first sorting; <code>Esc</code> or a click cancels.</p>
 <ul>
 <li><b>Multiple files</b>: when the page accepts multiple files (the header shows a
 <code>Tab/Shift-Tab: select multiple</code> hint), <code>Tab</code> marks or unmarks the selected

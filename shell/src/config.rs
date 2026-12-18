@@ -317,6 +317,40 @@ pub const PREVIEW_SCALE: f64 = 0.5;
 /// The largest `preview.scale` a script may give.
 pub const PREVIEW_MAX_SCALE: f64 = 4.0;
 
+// ---------- file chooser & previews (C-FILEPICK, C-FILEPREVIEW) ----------
+
+/// Layout of the built-in file chooser (`web.settings.filePicker`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilePickerLayout {
+    /// Centered two-pane floating modal (list left, live preview right; preview auto-hides when narrow).
+    Floating,
+    /// Compact bottom-docked strip above the status bar, no preview.
+    Docked,
+}
+
+/// Default layout of the file chooser (`web.settings.filePicker`).
+pub const FILE_PICKER_LAYOUT: FilePickerLayout = FilePickerLayout::Floating;
+/// Minimum logical page width (px) to show the side-by-side preview pane in floating mode.
+pub const FILE_PICKER_MIN_PREVIEW_W: i32 = 600;
+/// Debounce (ms) before starting a background preview load on selection change.
+pub const FILE_PREVIEW_DEBOUNCE_MS: u64 = 60;
+/// Maximum bytes read from a text file for preview.
+pub const FILE_PREVIEW_MAX_TEXT_BYTES: u64 = 64 * 1024;
+/// Maximum lines shown in a text preview.
+pub const FILE_PREVIEW_MAX_TEXT_LINES: usize = 120;
+/// Maximum characters per line in a text preview (prevents minified lines stalling text shaping).
+pub const FILE_PREVIEW_MAX_LINE_CHARS: usize = 240;
+/// Maximum entries shown in a directory preview.
+pub const FILE_PREVIEW_MAX_DIR_ENTRIES: usize = 60;
+/// Maximum compressed image file size (bytes) decoded in-shell.
+pub const FILE_PREVIEW_MAX_IMAGE_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// Maximum image width or height (pixels) decoded in-shell.
+pub const FILE_PREVIEW_MAX_IMAGE_DIM: u32 = 12_000;
+/// Maximum decoded pixel allocation (bytes) allowed by `image::Limits`.
+pub const FILE_PREVIEW_MAX_IMAGE_ALLOC: u64 = 64 * 1024 * 1024;
+/// Maximum decoded previews kept in the per-session LRU cache (cleared when the chooser closes).
+pub const FILE_PREVIEW_CACHE_CAP: usize = 24;
+
 // ---------- badge overlay & target hints (C-HINTS, SCRIPTING.md `web.overlay` / `web.page`) ----------
 
 /// Maximum number of badges a script may draw at once via `web.overlay.set`.

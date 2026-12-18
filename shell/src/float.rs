@@ -120,8 +120,11 @@ pub enum Look {
     Spans,
     /// A built-in picker's list (`picker.rs`): `head` is the header row, its spans `STATUS_BAR_GAP` apart
     /// (`PICK`, the source's name, `matches/total`); each line is a label (span 0) and a dimmed detail (span 1),
-    /// the label elided at its end, the detail in its middle; the rows tile the window at any scale.
+    /// the label elided at its end, the detail in its middle; the rows tile the window at any scale when
+    /// docked, or stack at `PICKER_ROW_H` inside a border when floating.
     Picker { head: Line },
+    /// C-FILEPREVIEW: the floating file chooser's preview pane (title, metadata bar, image/text/dir/meta body).
+    FilePreview(crate::file_preview::FilePreview),
 }
 
 /// A window's rectangle as ratios (0.0..=1.0) of the page area (`Layout::page`).
@@ -417,10 +420,12 @@ impl Floats {
         true
     }
 
-    /// C-PICK-MIGRATE: docks window `id` at the page's bottom, `rows` rows tall (None: back to its `geom`).
-    pub fn dock(&mut self, id: u64, rows: Option<usize>) {
+    /// C-FILEPREVIEW: positions a shell-owned picker/preview window (docked or floating, with border).
+    pub fn set_shell_layout(&mut self, id: u64, geom: Geom, dock: Option<usize>, border: bool) {
         if let Ok(w) = self.win_mut(id) {
-            w.dock = rows;
+            w.geom = geom;
+            w.dock = dock;
+            w.border = border;
         }
     }
 
@@ -621,10 +626,10 @@ impl Floats {
     }
 
     /// The windows for the shell's log (the live check reads it): bottom to top, `*` the focused one.
-    /// Empty when none is open. A docked picker is not listed (`Keys::pick_log` says it).
+    /// Empty when none is open. Built-in picker/preview windows are not listed (`Keys::pick_log` says it).
     pub fn log(&self) -> String {
-        let docked = |id: u64| self.win(id).is_some_and(|w| w.dock.is_some());
-        let order: Vec<u64> = self.stacking().into_iter().filter(|&id| !docked(id)).collect();
+        let picker = |id: u64| self.win(id).is_some_and(|w| w.dock.is_some() || (!w.script && !w.focusable));
+        let order: Vec<u64> = self.stacking().into_iter().filter(|&id| !picker(id)).collect();
         if order.is_empty() {
             return String::new();
         }
@@ -1728,7 +1733,10 @@ fn fill(pm: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, c: Rgb) {
 /// the selected one on `PICKER_SEL_BG`; spans in their colours, clipped at the right edge.
 pub fn paint(painter: &mut Painter, view: &WinView, w: u32, h: u32, scale: f32) -> Option<Pixmap> {
     if let Look::Picker { head } = &view.look {
-        return paint_picker(painter, head, &view.rows, w, h, scale);
+        return paint_picker(painter, head, &view.rows, w, h, scale, view.border);
+    }
+    if let Look::FilePreview(preview) = &view.look {
+        return paint_file_preview(painter, preview, w, h, scale, view.border);
     }
     if view.interactive {
         return paint_frame(painter, view, w, h, scale);
@@ -1846,15 +1854,85 @@ fn paint_frame(painter: &mut Painter, view: &WinView, w: u32, h: u32, scale: f32
 /// C-PICK-MIGRATE (C-PICK's drawing, moved here from `picker.rs`): a picker's pixels, `w` x `h` physical px
 /// at `scale` (sizes in config.rs are logical): the header row (`head`'s spans, `STATUS_BAR_GAP` apart, in
 /// their colours), then the rows, the selected one on `PICKER_SEL_BG`; each row is its label, then its detail
-/// dimmed, both elided to fit. Row i covers [edge(i), edge(i + 1)): the rows tile the window exactly.
-fn paint_picker(painter: &mut Painter, head: &Line, rows: &[(Line, bool)], w: u32, h: u32, scale: f32) -> Option<Pixmap> {
+/// dimmed, both elided to fit. Docked (`!border`): row i covers `[edge(i), edge(i + 1))` tiling the window.
+/// Floating (`border`): 1 px border in `FLOAT_BORDER_FOCUSED` with fixed `PICKER_ROW_H` rows from the top.
+fn paint_picker(painter: &mut Painter, head: &Line, rows: &[(Line, bool)], w: u32, h: u32, scale: f32, border: bool) -> Option<Pixmap> {
     use crate::statusbar::{elide_end, elide_middle};
     painter.scale = scale;
     let mut pm = Pixmap::new(w.max(1), h.max(1))?;
+    let (pad, gap) = (STATUS_BAR_PAD_X * scale, STATUS_BAR_GAP * scale);
+
+    let paint_row = |painter: &mut Painter, row: &mut Pixmap, i: usize, avail: f32| {
+        if i == 0 {
+            let mut x = pad;
+            for span in head {
+                let room = (pad + avail - x).max(0.0);
+                x += painter.text(row, &span.text, x, room, color(span.fg.unwrap_or(STATUS_BAR_FG))) + gap;
+            }
+        } else {
+            let line = &rows[i - 1].0;
+            let label = line.first().map(|s| s.text.as_str()).unwrap_or("");
+            let detail = line.get(1).map(|s| s.text.as_str()).unwrap_or("");
+            let label_max = if detail.is_empty() { avail } else { avail * 0.6 };
+            let label = elide_end(label, label_max, &mut |t| painter.measure(t));
+            let lw = painter.text(row, &label, pad, label_max, color(STATUS_BAR_FG));
+            if !detail.is_empty() {
+                let x = pad + lw + gap;
+                let room = (pad + avail - x).max(0.0);
+                let detail = elide_middle(detail, room, &mut |t| painter.measure(t));
+                painter.text(row, &detail, x, room + 0.5, color(GHOST_FG));
+            }
+        }
+    };
+
+    if border {
+        let b = scale.round().max(1.0) as u32;
+        pm.fill(tiny_skia::Color::from_rgba8(
+            FLOAT_BORDER_FOCUSED.0,
+            FLOAT_BORDER_FOCUSED.1,
+            FLOAT_BORDER_FOCUSED.2,
+            255,
+        ));
+        let (iw, ih) = (w.saturating_sub(2 * b), h.saturating_sub(2 * b));
+        if iw == 0 || ih == 0 {
+            return Some(pm);
+        }
+        fill(&mut pm, b as f32, b as f32, iw as f32, ih as f32, PICKER_BG);
+        let row_h = ((PICKER_ROW_H as f32 * scale).round() as u32).max(1);
+        let avail = (iw as f32 - 2.0 * pad).max(0.0);
+        let bottom = b + ih;
+        let mut y = b;
+        for i in 0..=rows.len() {
+            if y >= bottom {
+                break;
+            }
+            let rh = row_h.min(bottom.saturating_sub(y)).max(1);
+            let mut row = Pixmap::new(iw, rh)?;
+            let selected = i > 0 && rows[i - 1].1;
+            let bg = if selected { PICKER_SEL_BG } else { PICKER_BG };
+            row.fill(tiny_skia::Color::from_rgba8(bg.0, bg.1, bg.2, 255));
+            paint_row(painter, &mut row, i, avail);
+            pm.draw_pixmap(
+                b as i32,
+                y as i32,
+                row.as_ref(),
+                &PixmapPaint::default(),
+                tiny_skia::Transform::identity(),
+                None,
+            );
+            y += row_h;
+            if i == 0 && y < bottom {
+                let div = scale.round().max(1.0);
+                fill(&mut pm, b as f32, y as f32, iw as f32, div, (56, 56, 56));
+                y += div as u32;
+            }
+        }
+        return Some(pm);
+    }
+
     pm.fill(tiny_skia::Color::from_rgba8(PICKER_BG.0, PICKER_BG.1, PICKER_BG.2, 255));
     let n = rows.len() as u32 + 1;
     let edge = |i: u32| ((i as f32 * h as f32 / n as f32).round()) as u32;
-    let (pad, gap) = (STATUS_BAR_PAD_X * scale, STATUS_BAR_GAP * scale);
     let avail = (w as f32 - 2.0 * pad).max(0.0);
     for i in 0..n {
         let rh = edge(i + 1).saturating_sub(edge(i)).max(1);
@@ -1862,26 +1940,7 @@ fn paint_picker(painter: &mut Painter, head: &Line, rows: &[(Line, bool)], w: u3
         let selected = i > 0 && rows[i as usize - 1].1;
         let bg = if selected { PICKER_SEL_BG } else { PICKER_BG };
         row.fill(tiny_skia::Color::from_rgba8(bg.0, bg.1, bg.2, 255));
-        if i == 0 {
-            let mut x = pad;
-            for span in head {
-                let room = (pad + avail - x).max(0.0);
-                x += painter.text(&mut row, &span.text, x, room, color(span.fg.unwrap_or(STATUS_BAR_FG))) + gap;
-            }
-        } else {
-            let line = &rows[i as usize - 1].0;
-            let label = line.first().map(|s| s.text.as_str()).unwrap_or("");
-            let detail = line.get(1).map(|s| s.text.as_str()).unwrap_or("");
-            let label_max = if detail.is_empty() { avail } else { avail * 0.6 };
-            let label = elide_end(label, label_max, &mut |t| painter.measure(t));
-            let lw = painter.text(&mut row, &label, pad, label_max, color(STATUS_BAR_FG));
-            if !detail.is_empty() {
-                let x = pad + lw + gap;
-                let room = (pad + avail - x).max(0.0);
-                let detail = elide_middle(detail, room, &mut |t| painter.measure(t));
-                painter.text(&mut row, &detail, x, room + 0.5, color(GHOST_FG));
-            }
-        }
+        paint_row(painter, &mut row, i as usize, avail);
         pm.draw_pixmap(
             0,
             edge(i) as i32,
@@ -1891,6 +1950,195 @@ fn paint_picker(painter: &mut Painter, head: &Line, rows: &[(Line, bool)], w: u3
             None,
         );
     }
+    Some(pm)
+}
+
+/// C-FILEPREVIEW: available physical pixel dimensions `(w, h)` for the image/body area inside a
+/// floating preview pane of logical rectangle `rect` at `scale`.
+pub fn preview_body_physical(rect: Rectangle<i32, Logical>, scale: f64, border: bool) -> (u32, u32) {
+    let (_, px) = crate::picker::to_physical(rect, scale);
+    let s = scale as f32;
+    let b = if border { s.round().max(1.0) as u32 } else { 0 };
+    let row_h = ((PICKER_ROW_H as f32 * s).round() as u32).max(1);
+    let pad = (STATUS_BAR_PAD_X * s).round() as u32;
+    let div = s.round().max(1.0) as u32;
+    let iw = (px.w.max(1) as u32).saturating_sub(2 * b + 2 * pad);
+    let ih = (px.h.max(1) as u32).saturating_sub(2 * b + 2 * row_h + div + 2 * pad);
+    (iw.max(1), ih.max(1))
+}
+
+/// C-FILEPREVIEW: paints the floating file chooser's preview pane (border, title, metadata bar,
+/// divider, and image / text / directory / metadata body).
+fn paint_file_preview(
+    painter: &mut Painter,
+    preview: &crate::file_preview::FilePreview,
+    w: u32,
+    h: u32,
+    scale: f32,
+    border: bool,
+) -> Option<Pixmap> {
+    use crate::file_preview::PreviewBody;
+    use crate::statusbar::elide_end;
+
+    painter.scale = scale;
+    let mut pm = Pixmap::new(w.max(1), h.max(1))?;
+    let b = if border { scale.round().max(1.0) as u32 } else { 0 };
+    if border {
+        pm.fill(tiny_skia::Color::from_rgba8(GHOST_FG.0, GHOST_FG.1, GHOST_FG.2, 255));
+    } else {
+        pm.fill(tiny_skia::Color::from_rgba8(PICKER_BG.0, PICKER_BG.1, PICKER_BG.2, 255));
+    }
+    let (iw, ih) = (w.saturating_sub(2 * b), h.saturating_sub(2 * b));
+    if iw == 0 || ih == 0 {
+        return Some(pm);
+    }
+    fill(&mut pm, b as f32, b as f32, iw as f32, ih as f32, PICKER_BG);
+
+    let row_h = ((PICKER_ROW_H as f32 * scale).round() as u32).max(1);
+    let pad = STATUS_BAR_PAD_X * scale;
+    let gap = STATUS_BAR_GAP * scale;
+    let avail = (iw as f32 - 2.0 * pad).max(0.0);
+    let bottom = b + ih;
+    let mut y = b;
+
+    let draw_line = |pm: &mut Pixmap, painter: &mut Painter, y: &mut u32, text: &str, fg: Rgb| {
+        if *y >= bottom {
+            return;
+        }
+        let rh = row_h.min(bottom.saturating_sub(*y)).max(1);
+        if let Some(mut row) = Pixmap::new(iw, rh) {
+            row.fill(tiny_skia::Color::from_rgba8(PICKER_BG.0, PICKER_BG.1, PICKER_BG.2, 255));
+            let s = elide_end(text, avail, &mut |t| painter.measure(t));
+            painter.text(&mut row, &s, pad, avail + 0.5, color(fg));
+            pm.draw_pixmap(
+                b as i32,
+                *y as i32,
+                row.as_ref(),
+                &PixmapPaint::default(),
+                tiny_skia::Transform::identity(),
+                None,
+            );
+        }
+        *y += row_h;
+    };
+
+    draw_line(&mut pm, painter, &mut y, &preview.title, STATUS_BAR_MODE_FG);
+    if !preview.meta.is_empty() && y < bottom {
+        draw_line(&mut pm, painter, &mut y, &preview.meta, GHOST_FG);
+    }
+    if y < bottom {
+        let div = scale.round().max(1.0);
+        fill(&mut pm, b as f32, y as f32, iw as f32, div, (56, 56, 56));
+        y += div as u32;
+    }
+
+    match &preview.body {
+        PreviewBody::Loading => {
+            draw_line(&mut pm, painter, &mut y, "Loading preview…", GHOST_FG);
+        }
+        PreviewBody::Meta { note } => {
+            draw_line(&mut pm, painter, &mut y, note, GHOST_FG);
+        }
+        PreviewBody::Text { lines, truncated } => {
+            let body_h = bottom.saturating_sub(y);
+            let max_rows = (body_h / row_h) as usize;
+            let show_trunc = *truncated || lines.len() > max_rows;
+            let take = if show_trunc {
+                max_rows.saturating_sub(1).min(lines.len())
+            } else {
+                max_rows.min(lines.len())
+            };
+            for line in lines.iter().take(take) {
+                draw_line(&mut pm, painter, &mut y, line, STATUS_BAR_FG);
+            }
+            if show_trunc && y < bottom {
+                draw_line(&mut pm, painter, &mut y, "[truncated]", GHOST_FG);
+            }
+        }
+        PreviewBody::Dir { entries, total } => {
+            let body_h = bottom.saturating_sub(y);
+            let max_rows = (body_h / row_h) as usize;
+            let has_more = *total > entries.len().min(max_rows);
+            let take = if has_more {
+                max_rows.saturating_sub(1).min(entries.len())
+            } else {
+                max_rows.min(entries.len())
+            };
+            for (name, is_dir, size) in entries.iter().take(take) {
+                if y >= bottom {
+                    break;
+                }
+                let rh = row_h.min(bottom.saturating_sub(y)).max(1);
+                if let Some(mut row) = Pixmap::new(iw, rh) {
+                    row.fill(tiny_skia::Color::from_rgba8(PICKER_BG.0, PICKER_BG.1, PICKER_BG.2, 255));
+                    if *is_dir {
+                        let label = elide_end(&format!("{name}/"), avail, &mut |t| painter.measure(t));
+                        painter.text(&mut row, &label, pad, avail + 0.5, color(STATUS_BAR_MODE_FG));
+                    } else {
+                        let detail = crate::filepick::human_size(*size);
+                        let label_max = avail * 0.7;
+                        let label = elide_end(name, label_max, &mut |t| painter.measure(t));
+                        let lw = painter.text(&mut row, &label, pad, label_max, color(STATUS_BAR_FG));
+                        let x = pad + lw + gap;
+                        let room = (pad + avail - x).max(0.0);
+                        if room > 0.0 {
+                            let detail = elide_end(&detail, room, &mut |t| painter.measure(t));
+                            painter.text(&mut row, &detail, x, room + 0.5, color(GHOST_FG));
+                        }
+                    }
+                    pm.draw_pixmap(
+                        b as i32,
+                        y as i32,
+                        row.as_ref(),
+                        &PixmapPaint::default(),
+                        tiny_skia::Transform::identity(),
+                        None,
+                    );
+                }
+                y += row_h;
+            }
+            if has_more && y < bottom {
+                let rem = total.saturating_sub(take);
+                draw_line(&mut pm, painter, &mut y, &format!("… and {rem} more"), GHOST_FG);
+            }
+        }
+        PreviewBody::Image(img) => {
+            let pad_px = pad.round() as u32;
+            let area_x = b + pad_px;
+            let area_y = y + pad_px;
+            let area_w = iw.saturating_sub(2 * pad_px);
+            let area_h = bottom.saturating_sub(area_y + pad_px);
+            if area_w > 0 && area_h > 0 {
+                if let Some(src) = tiny_skia::PixmapRef::from_bytes(&img.rgba, img.width, img.height) {
+                    let factor = (area_w as f32 / img.width.max(1) as f32)
+                        .min(area_h as f32 / img.height.max(1) as f32)
+                        .min(1.0);
+                    let dw = (img.width as f32 * factor).round() as u32;
+                    let dh = (img.height as f32 * factor).round() as u32;
+                    let dx = area_x + (area_w.saturating_sub(dw)) / 2;
+                    let dy = area_y + (area_h.saturating_sub(dh)) / 2;
+                    if (factor - 1.0).abs() < 1e-4 {
+                        pm.draw_pixmap(
+                            dx as i32,
+                            dy as i32,
+                            src,
+                            &PixmapPaint::default(),
+                            tiny_skia::Transform::identity(),
+                            None,
+                        );
+                    } else {
+                        let paint = PixmapPaint {
+                            quality: tiny_skia::FilterQuality::Bilinear,
+                            ..PixmapPaint::default()
+                        };
+                        let xform = tiny_skia::Transform::from_scale(factor, factor).post_translate(dx as f32, dy as f32);
+                        pm.draw_pixmap(0, 0, src, &paint, xform, None);
+                    }
+                }
+            }
+        }
+    }
+
     Some(pm)
 }
 

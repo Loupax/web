@@ -12,6 +12,7 @@
 //! `tests/c_filepick_tests.rs`.
 
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use smithay::input::keyboard::Keysym as K;
 
@@ -19,12 +20,21 @@ use crate::keys::{Effect, KeyInput, Keys, VimMode};
 use crate::picker::{PickAction, Picker, Row};
 use crate::protocol::{Accept, Command, DialogMode};
 
+/// How entries in the file chooser are ordered (toggled with `Alt-s`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortOrder {
+    #[default]
+    Name,
+    Newest,
+}
+
 /// One directory entry, as `read_entries` found it (symlinks followed).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
     pub dir: bool,
     pub size: u64,
+    pub mtime: Option<SystemTime>,
 }
 
 /// The open chooser (`Keys::filedlg`).
@@ -43,6 +53,8 @@ pub struct FileDlg {
     pub accept: Vec<Accept>,
     /// `Alt-a`: show every file, whatever the page's accept list says.
     pub all_files: bool,
+    /// `Alt-s`: name (default) or newest-first (`mtime` descending).
+    pub sort: SortOrder,
     /// Dotfiles are listed while the filter starts with `.`.
     hidden: bool,
     /// open-multiple: the files marked with Tab, full paths, in marking order.
@@ -115,6 +127,45 @@ pub fn human_size(n: u64) -> String {
     }
 }
 
+/// Local `YYYY-MM-DD HH:MM` timestamp for an entry's modification time (empty on conversion failure).
+pub fn format_mtime(t: SystemTime) -> String {
+    let secs = match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_secs() as i64,
+        Err(e) => -(e.duration().as_secs() as i64),
+    };
+    let time_t = secs as libc::time_t;
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
+    // Safety: `localtime_r` is thread-safe and writes into our stack-allocated `tm`.
+    let ok = unsafe { !libc::localtime_r(&time_t, tm.as_mut_ptr()).is_null() };
+    if !ok {
+        return String::new();
+    }
+    let tm = unsafe { tm.assume_init() };
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min
+    )
+}
+
+/// Orders `entries` directories-first, then by `order` (`Name` ascending or `Newest` mtime descending).
+pub fn sort_entries(entries: &mut [Entry], order: SortOrder) {
+    entries.sort_by(|a, b| {
+        let dir_cmp = b.dir.cmp(&a.dir);
+        let ord_cmp = match order {
+            SortOrder::Name => std::cmp::Ordering::Equal,
+            SortOrder::Newest => b.mtime.cmp(&a.mtime),
+        };
+        dir_cmp
+            .then(ord_cmp)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+}
+
 /// The directory's entries, directories first, each group by lower-cased name. Entries whose
 /// metadata cannot be read are left out.
 pub fn read_entries(dir: &Path) -> std::io::Result<Vec<Entry>> {
@@ -126,15 +177,17 @@ pub fn read_entries(dir: &Path) -> std::io::Result<Vec<Entry>> {
             name: e.file_name().to_string_lossy().into_owned(),
             dir: md.is_dir(),
             size: md.len(),
+            mtime: md.modified().ok(),
         });
     }
-    out.sort_by(|a, b| {
-        b.dir
-            .cmp(&a.dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            .then_with(|| a.name.cmp(&b.name))
-    });
+    sort_entries(&mut out, SortOrder::Name);
     Ok(out)
+}
+
+/// Whether `typed` looks like a filesystem path to jump to directly (`~`, `~/...`, `/...`, `./...`, `../...`).
+pub fn looks_like_path(typed: &str) -> bool {
+    let t = typed.trim();
+    t == "~" || t.starts_with("~/") || t.starts_with('/') || t.starts_with("./") || t.starts_with("../")
 }
 
 /// What a typed save name means: `~/x` under the home directory, an absolute path as it is, else
@@ -213,9 +266,10 @@ pub fn build_rows(
         );
     }
     for e in entries.iter().filter(|e| e.dir && (hidden || !e.name.starts_with('.'))) {
+        let detail = e.mtime.map(format_mtime).unwrap_or_default();
         add(
             format!("{}/", e.name),
-            String::new(),
+            detail,
             &e.name,
             PickAction::FileEntry {
                 path: full(dir, &e.name),
@@ -230,9 +284,12 @@ pub fn build_rows(
             }
             let path = full(dir, &e.name);
             let mark = if marked.contains(&path) { "* " } else { "" };
+            let size = human_size(e.size);
+            let mt = e.mtime.map(format_mtime).unwrap_or_default();
+            let detail = if mt.is_empty() { size } else { format!("{size}  {mt}") };
             add(
                 format!("{mark}{}", e.name),
-                human_size(e.size),
+                detail,
                 &e.name,
                 PickAction::FileEntry { path, dir: false },
             );
@@ -347,6 +404,7 @@ impl Keys {
             entries,
             accept,
             all_files: false,
+            sort: SortOrder::Name,
             hidden: false,
             marked: Vec::new(),
             overwrite: None,
@@ -366,7 +424,8 @@ impl Keys {
     fn file_show(&mut self, keep_selection: bool) {
         let Some(d) = &self.filedlg else { return };
         let rows = build_rows(&d.dir, &d.entries, d.mode, &d.accept, d.all_files, d.hidden, &d.marked);
-        let name = format!("{} {}", d.label, tilde(&d.dir));
+        let sort_tag = if d.sort == SortOrder::Newest { " [newest]" } else { "" };
+        let name = format!("{} {}{}", d.label, tilde(&d.dir), sort_tag);
         let hint = file_hint(d.mode, d.marked.len());
         if keep_selection {
             let filter = self.line.text.clone();
@@ -386,7 +445,7 @@ impl Keys {
     /// Lists `dir` (the chooser stays where it was when it cannot be read). `from`: the directory
     /// left by going up, which is selected afterwards.
     fn file_cd(&mut self, dir: PathBuf) {
-        let entries = match read_entries(&dir) {
+        let mut entries = match read_entries(&dir) {
             Ok(e) => e,
             Err(e) => {
                 self.message = format!("web: cannot read {}: {e}", dir.display());
@@ -395,6 +454,7 @@ impl Keys {
         };
         let from = self.filedlg.as_ref().map(|d| d.dir.clone());
         let Some(d) = &mut self.filedlg else { return };
+        sort_entries(&mut entries, d.sort);
         d.dir = dir.clone();
         d.entries = entries;
         d.hidden = false;
@@ -488,6 +548,20 @@ impl Keys {
                 };
             }
             self.file_show(true);
+        } else if key.alt && !key.ctrl && key.ch == Some('s') {
+            // C-FILEPREVIEW: toggle name vs newest-first sort order.
+            if let Some(d) = &mut self.filedlg {
+                d.sort = match d.sort {
+                    SortOrder::Name => SortOrder::Newest,
+                    SortOrder::Newest => SortOrder::Name,
+                };
+                sort_entries(&mut d.entries, d.sort);
+                self.message = match d.sort {
+                    SortOrder::Name => "sorted by name".into(),
+                    SortOrder::Newest => "sorted by newest".into(),
+                };
+            }
+            self.file_show(true);
         } else if s == K::BackSpace && plain && self.line.text.is_empty() && mode != DialogMode::Save {
             // T177: up one directory.
             if let Some(parent) = self.filedlg.as_ref().and_then(|d| d.dir.parent().map(Path::to_path_buf)) {
@@ -517,10 +591,21 @@ impl Keys {
     }
 
     /// Tab / Shift-Tab: in open-multiple, marks (or unmarks) the selected file and moves by `step`
-    /// (`+1` down for Tab, `-1` up for Shift-Tab); in save, Tab descends into the selected directory.
+    /// (`+1` down for Tab, `-1` up for Shift-Tab); in save, Tab descends into the selected directory;
+    /// when a path prefix (`~/...`, `/...`, `./...`, `../...`) is typed in open modes, Tab jumps into
+    /// that directory if it exists.
     fn file_tab(&mut self, step: isize) {
         let Some(d) = &self.filedlg else { return };
-        let mode = d.mode;
+        let (mode, dir) = (d.mode, d.dir.clone());
+        if mode != DialogMode::Save && step > 0 {
+            let typed = self.line.text.trim();
+            if looks_like_path(typed) {
+                let target = resolve(&dir, typed, home().as_deref());
+                if target.is_dir() {
+                    return self.file_cd(target);
+                }
+            }
+        }
         let action = self.picker.as_ref().and_then(|p| p.selected_row()).map(|r| r.action.clone());
         match (mode, action) {
             (DialogMode::OpenMultiple, Some(PickAction::FileEntry { path, dir: false })) => {
@@ -593,6 +678,26 @@ impl Keys {
                 return;
             }
             return self.file_finish(vec![target.to_string_lossy().into_owned()]);
+        }
+        let typed = self.line.text.trim().to_string();
+        if looks_like_path(&typed) {
+            let target = resolve(&dir, &typed, home().as_deref());
+            if target.is_dir() {
+                return self.file_cd(target);
+            }
+            if target.is_file() && mode != DialogMode::OpenFolder {
+                let path = target.to_string_lossy().into_owned();
+                let mut paths = marked;
+                if mode != DialogMode::OpenMultiple {
+                    paths.clear();
+                }
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+                return self.file_finish(paths);
+            }
+            self.message = format!("web: no such path: {}", target.display());
+            return;
         }
         match action {
             None => self.message = "web: nothing matches".into(),
