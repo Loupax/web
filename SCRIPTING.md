@@ -391,7 +391,7 @@ web.buffers.focusExisting = true;
 
 `web.settings` is for settings that belong to no source (a source's own settings stay on its object:
 `web.history.deleteConfirmation`, `web.buffers.focusExisting`). It is frozen: no new keys.
-`Object.keys(web.settings)` is `["mapTimeout", "leader", "editor", "incsearch"]`.
+`Object.keys(web.settings)` is `["mapTimeout", "leader", "editor", "incsearch", "filePicker"]`.
 
 #### `web.settings.mapTimeout`
 
@@ -476,6 +476,20 @@ web.settings.incsearch;          // true
 - `Esc`, backspacing to empty, or clicking away restores the starting scroll position and any prior search
   highlights without changing selection or focus. `Enter` commits and autoselects the previewed match.
 - `:source` puts it back to `false` before running `init.js` again.
+
+#### `web.settings.filePicker` (2026-12-18, user; C-FILEPREVIEW)
+
+Layout of the built-in file chooser (KEYS.md "File chooser"). Default `"floating"`.
+
+```js
+web.settings.filePicker = "floating"; // centered two-pane modal with live previews (default)
+web.settings.filePicker = "docked";   // compact bottom strip above the status bar, no preview
+```
+
+- `"floating"` or `"docked"`; anything else throws `TypeError` `"web.settings.filePicker must be \"floating\" or \"docked\""` and
+  the setting keeps its value.
+- In `"floating"` mode, the chooser opens as a centered two-pane modal (directory list on the left, async preview pane on the right showing images, text files, directory listings, opportunistic `$XDG_CACHE_HOME/thumbnails/` lookups for other formats, or metadata). On narrow viewports (`< FILE_PICKER_MIN_PREVIEW_W` logical px) the preview pane auto-hides so filenames stay legible.
+- `:source` puts it back to `"floating"` before running `init.js` again.
 
 ### `web.buffers.list()` (2026-11-25, user; C-SCRIPT-BUFLIST)
 

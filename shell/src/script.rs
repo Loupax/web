@@ -470,6 +470,8 @@ struct Registry {
     editor: Option<Vec<String>>,
     /// C-INCSEARCH: `web.settings.incsearch`, live preview while typing `/` or `:regex` (default false).
     incsearch: bool,
+    /// C-FILEPREVIEW: `web.settings.filePicker`, file chooser layout (None = `FILE_PICKER_LAYOUT`).
+    file_picker: Option<crate::config::FilePickerLayout>,
     /// C-FIELDEDIT: `web.map(mode, keys, null)`: the built-in bindings these keys no longer run.
     disabled: Vec<(char, Vec<MapKey>)>,
 }
@@ -839,6 +841,11 @@ impl Scripts {
     /// C-INCSEARCH: `web.settings.incsearch` (default false).
     pub fn incsearch(&self) -> bool {
         self.reg.borrow().incsearch
+    }
+
+    /// C-FILEPREVIEW: `web.settings.filePicker` (default `FILE_PICKER_LAYOUT`, `"floating"`).
+    pub fn file_picker_layout(&self) -> crate::config::FilePickerLayout {
+        self.reg.borrow().file_picker.unwrap_or(crate::config::FILE_PICKER_LAYOUT)
     }
 
     /// Calls a mapping's function (no arguments).
@@ -1406,6 +1413,31 @@ fn install_web<'js>(
         desc.set("set", set)?;
         desc.set("enumerable", true)?;
         define.call::<_, Value>((obj.clone(), "incsearch", desc))?;
+        // C-FILEPREVIEW: `web.settings.filePicker` ("floating" or "docked", default "floating").
+        let r = reg.clone();
+        let get = Function::new(ctx.clone(), move || {
+            match r.borrow().file_picker.unwrap_or(crate::config::FILE_PICKER_LAYOUT) {
+                crate::config::FilePickerLayout::Floating => "floating",
+                crate::config::FilePickerLayout::Docked => "docked",
+            }
+        })?;
+        let r = reg.clone();
+        let set = Function::new(ctx.clone(), move |ctx: Ctx<'js>, v: Value<'js>| {
+            let bad = || Exception::throw_type(&ctx, "web.settings.filePicker must be \"floating\" or \"docked\"");
+            let Some(s) = v.as_string() else { return Err(bad()) };
+            let layout = match s.to_string()?.as_str() {
+                "floating" => crate::config::FilePickerLayout::Floating,
+                "docked" => crate::config::FilePickerLayout::Docked,
+                _ => return Err(bad()),
+            };
+            r.borrow_mut().file_picker = Some(layout);
+            Ok(())
+        })?;
+        let desc = Object::new(ctx.clone())?;
+        desc.set("get", get)?;
+        desc.set("set", set)?;
+        desc.set("enumerable", true)?;
+        define.call::<_, Value>((obj.clone(), "filePicker", desc))?;
         freeze.call::<_, Value>((obj.clone(),))?;
         web.set("settings", obj)?;
     }

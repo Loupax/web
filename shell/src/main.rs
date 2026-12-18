@@ -20,6 +20,7 @@ mod desktop_selection;
 mod dmabuf;
 mod external;
 mod field_edit;
+mod file_preview;
 mod filepick;
 mod float;
 mod forget;
@@ -427,6 +428,22 @@ fn main() {
                 state.log(&format!("fieldEdit {}: the editor ended: {:?}", e.id, e.status));
                 state.keys.field_editor_exited(e);
                 state.apply_key_effects(0);
+            }
+        })
+        .unwrap();
+    // C-FILEPREVIEW: background file chooser previews arrive here and trigger a redraw.
+    let (preview_tx, preview_rx) = calloop::channel::channel::<file_preview::PreviewReady>();
+    let preview_tx = std::sync::Mutex::new(preview_tx);
+    state.keys.set_file_preview_sink(Arc::new(move |r| {
+        let _ = preview_tx.lock().unwrap_or_else(|e| e.into_inner()).send(r);
+    }));
+    event_loop
+        .handle()
+        .insert_source(preview_rx, |ev, _, state| {
+            if let calloop::channel::Event::Msg(r) = ev {
+                if state.keys.file_preview_ready(r) {
+                    state.redraw();
+                }
             }
         })
         .unwrap();

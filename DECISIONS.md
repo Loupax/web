@@ -2,6 +2,30 @@
 
 A newer decision overrides an older one; add new ones at the top with the date.
 
+## 2026-12-18 Floating file chooser with live previews (C-FILEPREVIEW)
+
+User (2026-12-18): upgrade the built-in file chooser (`shell/src/filepick.rs`) so the highlighted
+selection shows a live preview (images, text, directories, cached thumbnails), configured via JS
+scripting rather than an on-demand toggle key, defaulting to floating mode.
+
+- **Layout setting (`web.settings.filePicker`)**: `"floating"` (default) opens a centered two-pane
+  floating modal (list left, async preview right; preview auto-hides below `FILE_PICKER_MIN_PREVIEW_W`
+  so filenames stay legible); `"docked"` restores the compact bottom strip without a preview.
+- **In-shell decoding (zero C deps)**: pure-Rust `image` (PNG, JPEG, WebP, GIF, BMP only) with
+  `image::Limits` bounds, EXIF orientation, HiDPI physical downscaling, and a checkerboard matte for
+  transparent images. Text files use a bounded prefix read, binary sniff, and line-length cap;
+  directories list their top entries.
+- **No hardcoded video decoder; read-only Freedesktop thumbnails**: for other formats (videos, PDFs,
+  SVGs, HEIC, etc.), read `$XDG_CACHE_HOME/thumbnails/{xx-large,x-large,large,normal}/<md5(uri)>.png`
+  validated against `Thumb::MTime` (and `Thumb::URI`/`Thumb::Size`), falling back to metadata when
+  uncached or stale. Never writes to the thumbnail cache.
+- **Async worker & privacy**: all reads/decodes run on a lazy background worker thread with coalescing
+  debounce (`FILE_PREVIEW_DEBOUNCE_MS`), generation cancellation, and a per-session LRU cache cleared
+  on dialog close; preview contents are never logged.
+- **Navigation upgrades**: entries display `mtime`, `Alt-s` toggles name vs newest-first sorting
+  (persisting across directory changes), and open modes accept direct path jumps (`~`, `~/...`,
+  `/...`, `./...`, `../...`) on Enter or Tab.
+
 ## 2026-12-16 Default download directory is the user's Downloads folder
 
 User (2026-12-16): store downloads in the user's `Downloads` folder by default rather than inside

@@ -153,7 +153,7 @@ impl State {
                 if state == ButtonState::Pressed && self.keys.vim_mode == crate::keys::VimMode::Pick {
                     let pos = pointer.current_location();
                     let layout = self.layout;
-                    let over = self.keys.pick_rect(&layout).is_some_and(|r| r.to_f64().contains(pos));
+                    let over = self.keys.pick_contains(&layout, pos);
                     let swallow = self.keys.pick_click(over);
                     self.redraw();
                     if swallow {

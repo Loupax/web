@@ -44,3 +44,6 @@ wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 # C-SCRIPT: the profile's init.js (SCRIPTING.md): QuickJS, no std/os modules. C-SCRIPT-MODULES: `loader`
 # (pulls in the small `relative-path` crate) for ES modules through our own resolver/loader (script.rs).
 rquickjs = { version = "0.14", default-features = false, features = ["std", "loader"] }
+# C-FILEPREVIEW: in-shell image decoding for the floating file chooser preview (PNG, JPEG, WebP, GIF, BMP;
+# pure Rust, no system C libraries).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }

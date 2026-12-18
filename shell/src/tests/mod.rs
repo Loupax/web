@@ -24,6 +24,7 @@ mod c_enter_tests;
 mod c_external_tests;
 mod c_field_edit_tests;
 mod c_filepick_tests;
+mod c_filepreview_tests;
 mod c_flicker_tests;
 mod c_floatpage_tests;
 mod c_floatwin_tests;

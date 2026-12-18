@@ -795,59 +795,209 @@ pub fn pick_lines(view: &PickView) -> (Line, Vec<Line>) {
     (head, lines)
 }
 
+/// C-FILEPREVIEW: geometry of the centered floating file chooser (list pane, optional preview pane).
+/// Below `FILE_PICKER_MIN_PREVIEW_W` logical px the preview pane auto-hides so filenames stay legible.
+pub fn file_picker_floating_geoms(layout: &Layout) -> (crate::float::Geom, Option<crate::float::Geom>) {
+    use crate::float::Geom;
+    if layout.page().size.w >= crate::config::FILE_PICKER_MIN_PREVIEW_W {
+        (
+            Geom {
+                x: 0.08,
+                y: 0.08,
+                w: 0.41,
+                h: 0.84,
+            },
+            Some(Geom {
+                x: 0.50,
+                y: 0.08,
+                w: 0.42,
+                h: 0.84,
+            }),
+        )
+    } else {
+        (
+            Geom {
+                x: 0.06,
+                y: 0.08,
+                w: 0.88,
+                h: 0.84,
+            },
+            None,
+        )
+    }
+}
+
 impl Keys {
-    /// C-PICK-MIGRATE: the open picker is drawn by the floating windows (`float.rs`): a shell-owned text
-    /// buffer holds the rows shown in this layout (the picker keeps its own matching, selection and
-    /// scroll), in a window docked right above the status bar, the header plus those rows tall, never
-    /// focused (the keys stay PICK's) and above every script window (`z` = `i32::MAX`). No picker: its
-    /// window and buffer go. Called before every render and before a click is placed. Returns the window.
+    /// C-PICK-MIGRATE / C-FILEPREVIEW: syncs the open picker's floating window(s).
+    /// Standard pickers (and file choosers with `web.settings.filePicker === "docked"`) use a single
+    /// window docked above the status bar. File choosers with `web.settings.filePicker === "floating"`
+    /// use a centered two-pane floating modal (list left, async preview right; preview auto-hides on
+    /// narrow pages). Called before every render and before a click is placed. Returns the list window.
     pub fn pick_float_sync(&mut self, layout: &Layout) -> Option<u64> {
         let Some(p) = &self.picker else {
             if let Some((win, buf)) = self.pick_win.take() {
                 self.floats.borrow_mut().remove_shell(win, buf);
             }
+            if let Some((win, buf)) = self.pick_preview_win.take() {
+                self.floats.borrow_mut().remove_shell(win, buf);
+            }
+            self.file_preview.clear();
             return None;
         };
-        let view = p.view(room(layout));
-        let (head, lines) = pick_lines(&view);
-        let mut fl = self.floats.borrow_mut();
-        let ids = match self.pick_win {
-            Some((w, b)) if fl.win(w).is_some() && fl.buf(b).is_some() => (w, b),
-            stale => {
-                if let Some((w, b)) = stale {
-                    fl.remove_shell(w, b);
-                }
-                let buf = fl.create_buf(Default::default(), false).ok()?;
-                let opts = WinOpts {
-                    border: false,
-                    z: i32::MAX,
-                    focusable: false,
-                    enter: false,
-                    ..WinOpts::default()
-                };
-                let Ok(win) = fl.open_win(buf, opts, false) else {
-                    fl.close_buf(buf);
-                    return None;
-                };
-                (win, buf)
+
+        let floating_file = self.filedlg.is_some() && self.file_picker_layout() == crate::config::FilePickerLayout::Floating;
+
+        if !floating_file {
+            if let Some((win, buf)) = self.pick_preview_win.take() {
+                self.floats.borrow_mut().remove_shell(win, buf);
             }
-        };
-        self.pick_win = Some(ids);
-        let (win, buf) = ids;
-        fl.dock(win, Some(view.rows.len() + 1));
-        if let Some(b) = fl.buf_mut(buf) {
-            b.look = Look::Picker { head };
-            b.lines = lines;
-            b.selected = view.selected;
-            b.scroll = Some(0);
+            self.file_preview.clear();
+            let view = p.view(room(layout));
+            let (head, lines) = pick_lines(&view);
+            let mut fl = self.floats.borrow_mut();
+            let ids = ensure_shell_win(&mut fl, self.pick_win, false)?;
+            self.pick_win = Some(ids);
+            let (win, buf) = ids;
+            fl.set_shell_layout(win, Default::default(), Some(view.rows.len() + 1), false);
+            if let Some(b) = fl.buf_mut(buf) {
+                b.look = Look::Picker { head };
+                b.lines = lines;
+                b.selected = view.selected;
+                b.scroll = Some(0);
+            }
+            return Some(win);
         }
-        Some(win)
+
+        let (list_geom, preview_geom) = file_picker_floating_geoms(layout);
+        let list_room = crate::float::win_rect(layout, list_geom)
+            .map(|r| crate::float::line_rows(r.size.h.saturating_sub(1), true, false, true).max(1))
+            .unwrap_or_else(|| room(layout).max(1));
+        let view = p.view(list_room);
+        let (head, lines) = pick_lines(&view);
+        let selected_action = p.selected_row().map(|r| r.action.clone());
+
+        let list_win = {
+            let mut fl = self.floats.borrow_mut();
+            let ids = ensure_shell_win(&mut fl, self.pick_win, true)?;
+            self.pick_win = Some(ids);
+            let (win, buf) = ids;
+            fl.set_shell_layout(win, list_geom, None, true);
+            if let Some(b) = fl.buf_mut(buf) {
+                b.look = Look::Picker { head };
+                b.lines = lines;
+                b.selected = view.selected;
+                b.scroll = Some(0);
+            }
+            win
+        };
+
+        if let Some(pgeom) = preview_geom {
+            if let Some(prect) = crate::float::win_rect(layout, pgeom) {
+                let (max_w, max_h) = crate::float::preview_body_physical(prect, layout.scale, true);
+                self.sync_file_preview_target(selected_action, max_w, max_h, layout.scale);
+                let preview = self
+                    .file_preview
+                    .current
+                    .clone()
+                    .unwrap_or_else(|| crate::file_preview::FilePreview::empty("Preview", ""));
+                let mut fl = self.floats.borrow_mut();
+                if let Some(ids) = ensure_shell_win(&mut fl, self.pick_preview_win, true) {
+                    self.pick_preview_win = Some(ids);
+                    let (pwin, pbuf) = ids;
+                    fl.set_shell_layout(pwin, pgeom, None, true);
+                    if let Some(b) = fl.buf_mut(pbuf) {
+                        b.look = Look::FilePreview(preview);
+                        b.lines.clear();
+                        b.selected = None;
+                        b.scroll = Some(0);
+                    }
+                }
+            }
+        } else {
+            if let Some((win, buf)) = self.pick_preview_win.take() {
+                self.floats.borrow_mut().remove_shell(win, buf);
+            }
+            self.file_preview.clear();
+        }
+
+        Some(list_win)
+    }
+
+    fn sync_file_preview_target(&mut self, action: Option<PickAction>, max_w: u32, max_h: u32, scale: f64) {
+        use crate::file_preview::FilePreview;
+        match action {
+            Some(PickAction::FileEntry { path, .. }) => {
+                self.file_preview.request(path.into(), max_w, max_h, scale);
+            }
+            Some(PickAction::FileHere(path)) if !path.is_empty() => {
+                self.file_preview.request(path.into(), max_w, max_h, scale);
+            }
+            Some(PickAction::FileHere(_)) => {
+                let marked = self.filedlg.as_ref().map(|d| d.marked.as_slice()).unwrap_or(&[]);
+                self.file_preview.set_instant(FilePreview::marked_summary(marked));
+            }
+            None => {
+                let typed = self.line.text.trim();
+                if crate::filepick::looks_like_path(typed) {
+                    if let Some(d) = &self.filedlg {
+                        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).filter(|h| h.is_dir());
+                        let target = crate::filepick::resolve(&d.dir, typed, home.as_deref());
+                        self.file_preview.request(target, max_w, max_h, scale);
+                        return;
+                    }
+                }
+                self.file_preview
+                    .set_instant(FilePreview::empty("No match", "No files match the current filter"));
+            }
+            _ => {
+                self.file_preview.set_instant(FilePreview::empty("Preview", ""));
+            }
+        }
     }
 
     /// The open picker's rectangle in this layout, as the floating windows place it (T66: a press over
     /// it is kept from the page). None: no picker, or no room for it.
+    #[cfg(test)]
     pub fn pick_rect(&mut self, layout: &Layout) -> Option<Rectangle<i32, Logical>> {
         let win = self.pick_float_sync(layout)?;
         self.floats.borrow().rect(layout, win)
+    }
+
+    /// Whether `pos` lies over any open picker window (the list or the floating file preview pane).
+    pub fn pick_contains(&mut self, layout: &Layout, pos: Point<f64, Logical>) -> bool {
+        let Some(list_win) = self.pick_float_sync(layout) else {
+            return false;
+        };
+        let fl = self.floats.borrow();
+        let over_list = fl.rect(layout, list_win).is_some_and(|r| r.to_f64().contains(pos));
+        let over_prev = self
+            .pick_preview_win
+            .and_then(|(w, _)| fl.rect(layout, w))
+            .is_some_and(|r| r.to_f64().contains(pos));
+        over_list || over_prev
+    }
+}
+
+fn ensure_shell_win(fl: &mut crate::float::Floats, existing: Option<(u64, u64)>, border: bool) -> Option<(u64, u64)> {
+    match existing {
+        Some((w, b)) if fl.win(w).is_some() && fl.buf(b).is_some() => Some((w, b)),
+        stale => {
+            if let Some((w, b)) = stale {
+                fl.remove_shell(w, b);
+            }
+            let buf = fl.create_buf(Default::default(), false).ok()?;
+            let opts = WinOpts {
+                border,
+                z: i32::MAX,
+                focusable: false,
+                enter: false,
+                ..WinOpts::default()
+            };
+            let Ok(win) = fl.open_win(buf, opts, false) else {
+                fl.close_buf(buf);
+                return None;
+            };
+            Some((win, buf))
+        }
     }
 }

@@ -1422,6 +1422,10 @@ pub struct Keys {
     pub overlay: crate::overlay::SharedOverlay,
     /// C-PICK-MIGRATE: the open picker's floating window and text buffer (`Keys::pick_float_sync`).
     pub(crate) pick_win: Option<(u64, u64)>,
+    /// C-FILEPREVIEW: the floating file chooser's preview window and buffer (`Keys::pick_float_sync`).
+    pub(crate) pick_preview_win: Option<(u64, u64)>,
+    /// C-FILEPREVIEW: async file preview worker, generation, and session LRU cache.
+    pub(crate) file_preview: crate::file_preview::FilePreviewState,
     /// C-PICK-MIGRATE: `:help`'s floating window and its unlisted page buffer.
     pub(crate) help: Option<(u64, u32)>,
     /// C-PICK-MIGRATE: the interactive page window with the keyboard (`Keys::view_sync`).
@@ -1480,6 +1484,8 @@ impl Keys {
             floats: Default::default(),
             overlay: Default::default(),
             pick_win: None,
+            pick_preview_win: None,
+            file_preview: Default::default(),
             help: None,
             view: None,
             barcopy: Default::default(),
@@ -2901,10 +2907,35 @@ impl Keys {
         if let Some((win, buf)) = self.pick_win.take() {
             self.floats.borrow_mut().remove_shell(win, buf);
         }
+        if let Some((win, buf)) = self.pick_preview_win.take() {
+            self.floats.borrow_mut().remove_shell(win, buf);
+        }
+        self.file_preview.clear();
         // C-FILEPICK: a chooser that ends without an answer (Esc, a click) is cancelled at the host.
         self.file_dialog_cancelled();
         // C-CTXMENU: a context menu closed without picking an item is cancelled at the host.
         self.context_menu_cancelled();
+    }
+
+    /// C-FILEPREVIEW: `web.settings.filePicker` (`"floating"` by default, or `"docked"`).
+    pub fn file_picker_layout(&self) -> crate::config::FilePickerLayout {
+        self.scripts
+            .as_ref()
+            .map(|s| s.file_picker_layout())
+            .unwrap_or(crate::config::FILE_PICKER_LAYOUT)
+    }
+
+    /// C-FILEPREVIEW: installs the sink that delivers completed background file previews to the main loop.
+    pub fn set_file_preview_sink(&mut self, sink: crate::file_preview::PreviewSink) {
+        self.file_preview.set_sink(sink);
+    }
+
+    /// C-FILEPREVIEW: handles a completed background preview from the worker. Returns whether redraw is needed.
+    pub fn file_preview_ready(&mut self, ready: crate::file_preview::PreviewReady) -> bool {
+        if self.filedlg.is_none() {
+            return false;
+        }
+        self.file_preview.on_ready(ready)
     }
 
     /// The state directory (the history file's), if any.
