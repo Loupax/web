@@ -682,6 +682,31 @@ impl State {
             self.notified(tab, crate::notify::Note { title, body, tag, origin });
             return;
         }
+        // C-DL: a download's lifecycle or throttled progress update.
+        if let Event::Download {
+            id,
+            state,
+            url,
+            path,
+            received,
+            total,
+            speed,
+            reason,
+        } = ev
+        {
+            self.keys.download_event(crate::downloads::Download {
+                id,
+                state,
+                url,
+                path,
+                received,
+                total,
+                speed,
+                reason,
+            });
+            self.redraw();
+            return;
+        }
         // C-AUTOFOCUS / C-INPUT-BLUR (KEYS.md T29, T32): a user-caused field focus enters field-bound
         // INPUT; page-caused focus stays NORMAL and parks the field. A blur (`focused: false`) returns
         // field-entered INPUT to NORMAL (immediately after a click, after BLUR_RETURN_MS otherwise, or

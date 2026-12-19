@@ -206,6 +206,10 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         middle: bool,
     },
+    /// C-DL: cancel an in-progress download `id`. Unknown or already-ended `id` is ignored.
+    DownloadCancel {
+        id: u32,
+    },
 }
 
 fn one() -> u32 {
@@ -664,10 +668,48 @@ pub enum Event {
         cookies: u32,
         origins: Vec<String>,
     },
+    /// C-DL: a download's lifecycle and throttled progress.
+    Download {
+        id: u32,
+        state: DownloadState,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        url: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        path: String,
+        #[serde(default)]
+        received: i64,
+        #[serde(default)]
+        total: i64,
+        #[serde(default)]
+        speed: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
     /// A command line the host could not use (not JSON, unknown command, bad value).
     Error {
         message: String,
     },
+}
+
+/// C-DL: lifecycle state of a `download` event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DownloadState {
+    Start,
+    Progress,
+    Complete,
+    Canceled,
+    Interrupted,
+}
+
+pub fn download_state_name(s: DownloadState) -> &'static str {
+    match s {
+        DownloadState::Start => "start",
+        DownloadState::Progress => "progress",
+        DownloadState::Complete => "complete",
+        DownloadState::Canceled => "canceled",
+        DownloadState::Interrupted => "interrupted",
+    }
 }
 
 #[cfg(test)]
@@ -836,6 +878,25 @@ pub fn event_text(ev: &Event) -> String {
             ForgetResult::Ok => format!("forgot {site} ok"),
             ForgetResult::Partial => format!("forgot {site} partial {}", failed.join(",")),
         },
+        Event::Download {
+            id,
+            state,
+            path,
+            received,
+            total,
+            reason,
+            ..
+        } => {
+            let s = download_state_name(*state);
+            match state {
+                DownloadState::Progress => format!("download #{id} {s} {received}/{total}"),
+                DownloadState::Interrupted => match reason {
+                    Some(r) => format!("download #{id} {s} {path} ({r})"),
+                    None => format!("download #{id} {s} {path}"),
+                },
+                _ => format!("download #{id} {s} {path}"),
+            }
+        }
         Event::Error { message } => format!("error {message}"),
     }
 }
@@ -2426,5 +2487,55 @@ mod tests {
             error: Some("bad selector".into()),
         };
         assert_eq!(event_text(&err_ev), "targets 3 2 0 targets (bad selector)");
+    }
+
+    #[test]
+    fn download_command_and_events() {
+        assert_eq!(
+            parse_command(r#"{"cmd":"download-cancel","id":7}"#).unwrap(),
+            Command::DownloadCancel { id: 7 }
+        );
+        assert!(parse_command(r#"{"cmd":"download-cancel"}"#).is_err());
+
+        let start = Event::Download {
+            id: 1,
+            state: DownloadState::Start,
+            url: "https://example.com/report.pdf".into(),
+            path: "/home/u/Downloads/report.pdf".into(),
+            received: 0,
+            total: 1024,
+            speed: 0,
+            reason: None,
+        };
+        let encoded = encode_event(&start);
+        assert_eq!(serde_json::from_str::<Event>(&encoded).unwrap(), start);
+        assert_eq!(event_text(&start), "download #1 start /home/u/Downloads/report.pdf");
+
+        let progress = Event::Download {
+            id: 1,
+            state: DownloadState::Progress,
+            url: "https://example.com/report.pdf".into(),
+            path: "/home/u/Downloads/report.pdf".into(),
+            received: 512,
+            total: 1024,
+            speed: 256,
+            reason: None,
+        };
+        assert_eq!(event_text(&progress), "download #1 progress 512/1024");
+
+        let failed = Event::Download {
+            id: 1,
+            state: DownloadState::Interrupted,
+            url: "https://example.com/report.pdf".into(),
+            path: "/home/u/Downloads/report.pdf".into(),
+            received: 512,
+            total: 1024,
+            speed: 0,
+            reason: Some("NETWORK_FAILED".into()),
+        };
+        assert_eq!(
+            event_text(&failed),
+            "download #1 interrupted /home/u/Downloads/report.pdf (NETWORK_FAILED)"
+        );
     }
 }
