@@ -4,7 +4,7 @@
 #   ./init-profile.sh [NAME]          (default profile: default)
 #
 # Writes $XDG_CONFIG_HOME/web/profiles/NAME/init.js (default ~/.config/web/...) and installs the
-# sonar plugin it imports. Existing files are never overwritten.
+# plugins it uses. An existing init.js is never overwritten.
 set -eu
 
 case ${1:-} in
@@ -24,36 +24,30 @@ if [ -e "$FILE" ]; then
   exit 1
 fi
 
-[ -e "$CONFIG/lib/sonar.js" ] || "$HERE/plugins/install.sh" --dest "$CONFIG/lib"
+need_plugins=0
+for f in "$HERE"/plugins/*.js; do
+  [ -f "$f" ] || continue
+  if [ ! -e "$CONFIG/lib/$(basename "$f")" ]; then
+    need_plugins=1
+    break
+  fi
+done
+if [ "$need_plugins" = 1 ]; then
+  "$HERE/plugins/install.sh" --dest "$CONFIG/lib"
+fi
 
 mkdir -p "$CONFIG/profiles/$NAME"
 cat > "$FILE" <<'JS'
-import { setupSonar } from "../../lib/sonar.js";
+import { startPages } from "../../lib/prelude.js";
 
-// The editor for :fieldEdit; %s is the file. It must not return before you close it.
-web.settings.editor = ["foot", "-e", "nvim", "%s"];
-web.settings.leader = "<Space>";
+// Open start pages on launch and jump to them with '<mark> (e.g. 'e, 'o) or :Command.
+// startPages([
+//   { mark: "e", url: "https://example.com", command: "Example" },
+//   { mark: "o", url: "https://example.org" },
+// ]);
 
-// Pages to open at start.
-web.on("ready", () => {
-	web.cmd("go https://example.com");
-	web.cmd("new https://example.org");
-});
-
-// Edit the focused text field in the editor.
-web.map("n", "<C-i>", ":fieldEdit<CR>");
-web.map("i", "<C-i>", ":fieldEdit<CR>");
-
-// Repeat the last command.
-web.map("n", ".", ":@:<CR>");
-
-// Previous, next and last shown buffer.
-web.map("n", "<lt>", ":bp<CR>");
-web.map("n", ">", ":bn<CR>");
-web.map("n", "<C-^>", ":bufferAlternate<CR>");
-web.map("i", "<C-^>", ":bufferAlternate<CR>");
-
-// Finder over buffers, page text, bookmarks and history (plugins/sonar.js).
-setupSonar();
+// Open a new buffer at google.com on Ctrl-t in NORMAL ("n") and INPUT ("i") modes.
+// web.map("n", "<C-t>", ":new https://google.com<CR>");
+// web.map("i", "<C-t>", ":new https://google.com<CR>");
 JS
 echo "wrote $FILE"

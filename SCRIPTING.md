@@ -10,8 +10,10 @@ with no `init.js` has neither (DECISIONS.md 2026-11-27).
 Rule for this file: **nothing is exposed to scripts unless the user asked for it.** Every
 addition to the API below is a user decision, recorded here with its date.
 
-For an example to start from, run `./init-profile.sh [NAME]`: it writes a profile's `init.js` and
-installs the plugin it uses, without overwriting anything.
+`./install.sh` installs the bundled plugins (`plugins/*.js`, including `prelude.js`) into
+`$XDG_CONFIG_HOME/web/lib/` and creates a starter `profiles/default/init.js` if missing. For
+another profile, run `./init-profile.sh [NAME]`: it writes a profile's `init.js` importing
+`prelude.js` and installs any missing bundled plugins, without overwriting an existing `init.js`.
 
 ## Engine
 

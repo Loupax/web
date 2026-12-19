@@ -47,6 +47,7 @@ mod c_pick_migrate_tests;
 mod c_pick_tests;
 mod c_pickdel_tests;
 mod c_popups_tests;
+mod c_prelude_tests;
 mod c_regex_tests;
 mod c_repeat_tests;
 mod c_script_map_tests;
