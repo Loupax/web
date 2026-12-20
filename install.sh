@@ -127,3 +127,15 @@ done
 
 echo "install.sh: installed $VER -> $PREFIX/lib/web/current, $PREFIX/bin/web, $APPS/web.desktop"
 case ":$PATH:" in *":$PREFIX/bin:"*) ;; *) echo "install.sh: note: $PREFIX/bin is not on PATH" >&2 ;; esac
+
+# Chromium links some system libraries dynamically (NSS, NSPR, CUPS, ...). If any is missing the
+# host exits with status 127 and the shell shows no page, so say so now.
+if command -v ldd >/dev/null 2>&1; then
+  MISSING=$(ldd "$LIB/$VER/web-host-cef" 2>/dev/null | sed -n 's/^[[:space:]]*\(.*\) => not found.*/\1/p')
+  if [ -n "$MISSING" ]; then
+    echo "install.sh: warning: web-host-cef cannot start, system libraries missing:" >&2
+    echo "$MISSING" | sed 's/^/    /' >&2
+    echo "  Install the packages that provide them (usually NSS, NSPR and CUPS: Gentoo dev-libs/nss" >&2
+    echo "  dev-libs/nspr net-print/cups; Debian libnss3 libnspr4 libcups2; Fedora nss nspr cups-libs)." >&2
+  fi
+fi
