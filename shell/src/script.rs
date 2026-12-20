@@ -942,6 +942,11 @@ impl Scripts {
         (taken.get() && r.error.is_none(), r)
     }
 
+    /// Whether `ready` has any queued top-level lines or registered handlers yet to run.
+    pub fn has_ready_work(&self) -> bool {
+        !self.ready_fired && (!self.held.is_empty() || !self.reg.borrow().ready.is_empty())
+    }
+
     /// The `ready` handlers in order (the event fires once: later calls give nothing).
     pub fn take_ready(&mut self) -> (Vec<ScriptLine>, Vec<Persistent<Function<'static>>>) {
         if self.ready_fired {
@@ -1724,11 +1729,32 @@ impl Keys {
         self.run_script_lines(held);
     }
 
+    /// True when loaded scripts have `ready` handlers or top-level lines waiting for `ready`.
+    pub fn has_ready_work(&self) -> bool {
+        self.scripts.as_ref().is_some_and(Scripts::has_ready_work)
+    }
+
+    /// True when a CLI URL is waiting to be opened once `ready` finishes.
+    pub fn has_startup_url(&self) -> bool {
+        self.startup_url.is_some()
+    }
+
+    /// Holds the CLI URL until `script_ready` finishes, so a `ready` handler that navigates
+    /// buffer 1 (`:go`) does not override it.
+    pub fn set_startup_url(&mut self, url: String) {
+        self.startup_url = Some(url);
+    }
+
     /// `ready` (SCRIPTING.md): the host is connected and the first buffer exists. Runs the lines the
     /// files queued, then each handler (an error in one does not stop the next). Once per start.
+    /// When a CLI URL was held back because scripts had `ready` work, opens it afterwards: with
+    /// `:new` if `ready` navigated or closed buffer 1, else in buffer 1 itself.
     pub fn script_ready(&mut self) {
-        let Some(s) = self.scripts.as_mut() else { return };
-        let (held, handlers) = s.take_ready();
+        let (held, handlers) = match self.scripts.as_mut() {
+            Some(s) => s.take_ready(),
+            None => (Vec::new(), Vec::new()),
+        };
+        let effects_start = self.effects.len();
         if !handlers.is_empty() || !held.is_empty() {
             self.effects
                 .push(Effect::Log(format!("script: ready ({} handlers)", handlers.len())));
@@ -1736,9 +1762,54 @@ impl Keys {
         self.run_script_lines(held);
         for f in handlers {
             self.script_sync();
-            let Some(s) = self.scripts.as_mut() else { return };
+            let Some(s) = self.scripts.as_mut() else { break };
             let r = s.call_ready(f);
             self.finish_script_call(r);
+        }
+        if let Some(raw_url) = self.startup_url.take() {
+            self.open_startup_url(&raw_url, effects_start);
+        }
+    }
+
+    /// Opens the CLI URL held back while `ready` ran. If `ready` navigated buffer 1 (`:go`) or
+    /// closed it, opens the URL in a new buffer (`:new`); otherwise loads it in buffer 1.
+    fn open_startup_url(&mut self, raw_url: &str, effects_start: usize) {
+        use crate::protocol::Command;
+        if self.effects[effects_start..].iter().any(|e| matches!(e, Effect::Quit)) {
+            return;
+        }
+        let word = raw_url.trim();
+        if word.is_empty() {
+            return;
+        }
+        let url = match crate::keys::go_url(word, "") {
+            Ok(u) => u,
+            Err(m) => {
+                self.fail(m);
+                return;
+            }
+        };
+        let buf1_tab = self.buffers.get(1).and_then(|b| b.tab);
+        let buf1_overridden = self.buffers.get(1).is_none()
+            || self.effects[effects_start..].iter().any(|e| match e {
+                Effect::Send(Command::Open { .. }) => true,
+                Effect::SendTo(t, Command::Open { .. }) => Some(*t) == buf1_tab,
+                _ => false,
+            });
+        if buf1_overridden {
+            let before = std::mem::take(&mut self.message);
+            if self.vim_mode != crate::keys::VimMode::Normal {
+                self.close_line();
+            }
+            self.effects.push(Effect::Log(format!("startup: :new {url}")));
+            self.open_buffer(&url);
+            if self.message.is_empty() {
+                self.message = before;
+            }
+        } else if let Some(tab1) = buf1_tab {
+            self.effects.push(Effect::SendTo(tab1, Command::Open { url }));
+        } else {
+            self.effects.push(Effect::Send(Command::Open { url }));
         }
     }
 

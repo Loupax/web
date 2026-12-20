@@ -860,3 +860,227 @@ fn c_cmdresult_a_chain_that_never_ends_is_stopped() {
     type_line(&mut k, "echo fine");
     assert_eq!(k.message, "fine");
 }
+
+#[test]
+fn c_script_ready_go_opens_startup_url_with_new_after_ready() {
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source(
+        "init.js",
+        r#"
+        web.on("ready", () => {
+            web.cmd("go https://start.test");
+            web.cmd("new https://other.test");
+        });
+        "#,
+        BUDGET,
+    );
+    assert!(k.has_ready_work());
+    k.set_startup_url("http://example.com".into());
+    assert!(k.has_startup_url());
+    assert_eq!(k.buffers.tab_created(1, None), TabCreated::Buffer(1));
+    k.effects.clear();
+    k.script_ready();
+    assert!(!k.has_startup_url());
+    assert_eq!(
+        sent(&mut k),
+        vec![
+            Command::Open {
+                url: "https://start.test".into()
+            },
+            new_tab("https://other.test", 1),
+            new_tab("http://example.com", 2),
+        ]
+    );
+    assert_eq!(k.buffers.list.len(), 3);
+    assert_eq!(k.buffers.current, 3);
+    assert_eq!(k.url, "http://example.com");
+    // Once per start.
+    k.script_ready();
+    assert!(sent(&mut k).is_empty());
+    assert_eq!(k.buffers.list.len(), 3);
+}
+
+#[test]
+fn c_script_ready_go_only_and_schemeless_startup_url() {
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source("init.js", r#"web.on("ready", () => web.cmd("go https://start.test"));"#, BUDGET);
+    k.set_startup_url("example.com".into());
+    assert_eq!(k.buffers.tab_created(1, None), TabCreated::Buffer(1));
+    k.effects.clear();
+    k.script_ready();
+    assert_eq!(
+        sent(&mut k),
+        vec![
+            Command::Open {
+                url: "https://start.test".into()
+            },
+            new_tab("https://example.com", 1),
+        ]
+    );
+    assert_eq!(k.buffers.list.len(), 2);
+    assert_eq!(k.buffers.current, 2);
+    assert_eq!(k.url, "https://example.com");
+}
+
+#[test]
+fn c_script_ready_async_and_multiple_handlers_open_startup_url_last() {
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source(
+        "init.js",
+        r#"
+        web.on("ready", async () => {
+            await web.cmd("go https://one.test");
+            await web.cmd("new https://two.test");
+        });
+        web.on("ready", () => {
+            web.cmd("new https://three.test");
+        });
+        "#,
+        BUDGET,
+    );
+    k.set_startup_url("https://example.com/incoming".into());
+    assert_eq!(k.buffers.tab_created(1, None), TabCreated::Buffer(1));
+    k.effects.clear();
+    k.script_ready();
+    assert_eq!(
+        sent(&mut k),
+        vec![
+            Command::Open {
+                url: "https://one.test".into()
+            },
+            new_tab("https://two.test", 1),
+            new_tab("https://three.test", 2),
+            new_tab("https://example.com/incoming", 3),
+        ]
+    );
+    assert_eq!(k.buffers.list.len(), 4);
+    assert_eq!(k.buffers.current, 4);
+}
+
+#[test]
+fn c_script_ready_without_go_loads_startup_url_in_buffer_1() {
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source(
+        "init.js",
+        r#"
+        web.on("ready", () => {
+            web.cmd("new https://a.test");
+            web.cmd("new https://b.test");
+        });
+        "#,
+        BUDGET,
+    );
+    k.set_startup_url("http://example.com".into());
+    assert_eq!(k.buffers.tab_created(1, None), TabCreated::Buffer(1));
+    k.effects.clear();
+    k.script_ready();
+    let sends: Vec<(Option<u64>, Command)> = std::mem::take(&mut k.effects)
+        .into_iter()
+        .filter_map(|e| match e {
+            Effect::Send(c) => Some((None, c)),
+            Effect::SendTo(t, c) => Some((Some(t), c)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sends,
+        vec![
+            (None, new_tab("https://a.test", 1)),
+            (None, new_tab("https://b.test", 2)),
+            (
+                Some(1),
+                Command::Open {
+                    url: "http://example.com".into()
+                }
+            ),
+        ]
+    );
+    assert_eq!(k.buffers.list.len(), 3, "no extra buffer when buffer 1 was not overridden");
+    assert_eq!(k.buffers.current, 3);
+}
+
+#[test]
+fn c_script_ready_go_preserves_sticky_message_and_handles_bd1() {
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source(
+        "init.js",
+        r#"
+        web.on("ready", () => {
+            web.cmd("go https://start.test");
+            web.cmd("echo hello");
+        });
+        "#,
+        BUDGET,
+    );
+    k.set_startup_url("http://example.com".into());
+    assert_eq!(k.buffers.tab_created(1, None), TabCreated::Buffer(1));
+    k.effects.clear();
+    k.script_ready();
+    assert_eq!(k.buffers.current, 2);
+    assert_eq!(k.url, "http://example.com");
+    assert_eq!(k.message, "hello", "sticky echo from ready is preserved");
+
+    // Killing buffer 1 during ready also opens the startup URL with :new.
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source(
+        "init.js",
+        r#"
+        web.on("ready", () => {
+            web.cmd("new https://keep.test");
+            web.cmd("bd 1");
+        });
+        "#,
+        BUDGET,
+    );
+    k.set_startup_url("http://example.com".into());
+    assert_eq!(k.buffers.tab_created(1, None), TabCreated::Buffer(1));
+    k.effects.clear();
+    k.script_ready();
+    assert!(
+        sent(&mut k).contains(&new_tab("http://example.com", 2)),
+        "startup URL opened in a new buffer when buffer 1 was killed"
+    );
+    assert_eq!(k.url, "http://example.com");
+}
+
+#[test]
+fn c_script_ready_top_level_go_and_failed_go_and_no_ready_work() {
+    // No ready handler and no top-level cmd -> has_ready_work is false.
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source("init.js", r#"web.map("n", "gx", ":echo x<CR>");"#, BUDGET);
+    assert!(!k.has_ready_work());
+
+    // Top-level web.cmd("go ...") counts as ready work and triggers :new for startup URL.
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source("init.js", r#"web.cmd("go https://top.test");"#, BUDGET);
+    assert!(k.has_ready_work());
+    k.set_startup_url("http://example.com".into());
+    assert_eq!(k.buffers.tab_created(1, None), TabCreated::Buffer(1));
+    k.effects.clear();
+    k.script_ready();
+    assert_eq!(
+        sent(&mut k),
+        vec![
+            Command::Open {
+                url: "https://top.test".into()
+            },
+            new_tab("http://example.com", 1),
+        ]
+    );
+    assert_eq!(k.buffers.current, 2);
+
+    // Failed :go does not override buffer 1, so startup URL still loads in buffer 1.
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source("init.js", r#"web.on("ready", () => web.cmd("go"));"#, BUDGET);
+    k.set_startup_url("http://example.com".into());
+    assert_eq!(k.buffers.tab_created(1, None), TabCreated::Buffer(1));
+    k.effects.clear();
+    k.script_ready();
+    assert!(k.effects.contains(&Effect::SendTo(
+        1,
+        Command::Open {
+            url: "http://example.com".into()
+        }
+    )));
+    assert_eq!(k.buffers.list.len(), 1);
+}
