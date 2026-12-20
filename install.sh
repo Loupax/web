@@ -10,6 +10,9 @@
 #   $XDG_DATA_HOME/applications/web.desktop   menu entry (default ~/.local/share/applications),
 #                               Exec is the absolute PREFIX/bin/web: the desktop session's PATH
 #                               has no ~/.local/bin. No MimeType unless set-default-browser.sh added one.
+#   $XDG_CONFIG_HOME/web/lib/*.js             bundled plugins (installed via plugins/install.sh)
+#   $XDG_CONFIG_HOME/web/profiles/default/init.js   starter profile script (created via
+#                               init-profile.sh if missing; an existing file is never overwritten)
 #
 # Why a symlink and no wrapper: the shell looks for `web-host-cef` next to its own
 # executable (std::env::current_exe resolves symlinks), and the host finds libcef.so and
@@ -35,7 +38,7 @@ while [ $# -gt 0 ]; do
     --prefix) PREFIX=${2:?--prefix needs a directory}; shift 2 ;;
     --prefix=*) PREFIX=${1#--prefix=}; shift ;;
     --no-build) BUILD=0; shift ;;
-    -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install.sh: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -121,6 +124,13 @@ fi
 mv -f "$APPS/.web-new.desktop" "$APPS/web.desktop"
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APPS" >/dev/null 2>&1 || true
+fi
+
+# Install bundled plugins and create the starter default profile if missing.
+CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}/web
+"$HERE/plugins/install.sh" --dest "$CONFIG/lib"
+if [ ! -e "$CONFIG/profiles/default/init.js" ]; then
+  "$HERE/init-profile.sh" default
 fi
 
 # Keep the new version and the one before it; remove older ones.

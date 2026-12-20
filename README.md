@@ -25,7 +25,9 @@ build output takes a few GB. Then run:
 
     web https://example.com
 
-`~/.local/bin` must be on your `PATH`. A menu entry is installed too.
+`~/.local/bin` must be on your `PATH`. A menu entry, the bundled plugins (`~/.config/web/lib/`),
+and a starter `~/.config/web/profiles/default/init.js` (when none exists yet) are installed too.
+To initialize another profile later, run `./init-profile.sh NAME`.
 
 | Option | Effect |
 |---|---|
@@ -33,8 +35,8 @@ build output takes a few GB. Then run:
 | `--no-build` | Install what is already built |
 | `WEB_BUILD_DIR=DIR` | Put the build output in `DIR` |
 
-To update, pull and run `./install.sh` again. A running `web` keeps working, and the previous
-version is kept.
+To update, pull and run `./install.sh` again. A running `web` keeps working, the previous
+version is kept, bundled plugins are updated, and your `init.js` is left untouched.
 
 ### Default browser
 
