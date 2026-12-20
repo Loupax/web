@@ -36,6 +36,13 @@ build output takes a few GB. Then run:
 To update, pull and run `./install.sh` again. A running `web` keeps working, and the previous
 version is kept.
 
+### Default browser
+
+To open links from other programs in web, run `./set-default-browser.sh` after installing. It marks
+the menu entry as a handler for http, https and HTML files and sets it as your default in
+`~/.config/mimeapps.list` (through `xdg-settings` if you have it). Later `./install.sh` runs keep it.
+To go back, choose another browser in your desktop's settings.
+
 ### Video (H.264/AAC)
 
 The downloaded CEF cannot play H.264 or AAC, which some video sites and video calls need. You can
