@@ -9,7 +9,7 @@
 #   PREFIX/bin/web              symlink to ../lib/web/current/web
 #   $XDG_DATA_HOME/applications/web.desktop   menu entry (default ~/.local/share/applications),
 #                               Exec is the absolute PREFIX/bin/web: the desktop session's PATH
-#                               has no ~/.local/bin. No MimeType: web is not made a URL handler.
+#                               has no ~/.local/bin. No MimeType unless set-default-browser.sh added one.
 #
 # Why a symlink and no wrapper: the shell looks for `web-host-cef` next to its own
 # executable (std::env::current_exe resolves symlinks), and the host finds libcef.so and
@@ -98,9 +98,11 @@ ln -sfn ../lib/web/current/web "$PREFIX/bin/.web-new"
 mv -T "$PREFIX/bin/.web-new" "$PREFIX/bin/web"
 
 # The menu entry. StartupWMClass is the app_id / WM_CLASS the shell's window sets (main.rs: "web").
-# No Icon (web ships none) and no MimeType / x-scheme-handler (a separate decision).
+# No Icon (web ships none). No MimeType / x-scheme-handler unless set-default-browser.sh added one.
 APPS=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 mkdir -p "$APPS"
+# set-default-browser.sh adds a MimeType line; keep it across reinstalls.
+MIME_LINE=$(grep '^MimeType=' "$APPS/web.desktop" 2>/dev/null || true)
 cat > "$APPS/.web-new.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -112,6 +114,7 @@ Terminal=false
 Categories=Network;WebBrowser;
 StartupWMClass=web
 EOF
+if [ -n "$MIME_LINE" ]; then echo "$MIME_LINE" >> "$APPS/.web-new.desktop"; fi
 if command -v desktop-file-validate >/dev/null 2>&1; then
   desktop-file-validate "$APPS/.web-new.desktop" || echo "install.sh: warning: desktop-file-validate complained" >&2
 fi
