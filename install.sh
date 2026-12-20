@@ -9,7 +9,7 @@
 #   PREFIX/bin/web              symlink to ../lib/web/current/web
 #   $XDG_DATA_HOME/applications/web.desktop   menu entry (default ~/.local/share/applications),
 #                               Exec is the absolute PREFIX/bin/web: the desktop session's PATH
-#                               has no ~/.local/bin. No MimeType: web is not made a URL handler.
+#                               has no ~/.local/bin. No MimeType unless set-default-browser.sh added one.
 #   $XDG_CONFIG_HOME/web/lib/*.js             bundled plugins (installed via plugins/install.sh)
 #   $XDG_CONFIG_HOME/web/profiles/default/init.js   starter profile script (created via
 #                               init-profile.sh if missing; an existing file is never overwritten)
@@ -101,9 +101,11 @@ ln -sfn ../lib/web/current/web "$PREFIX/bin/.web-new"
 mv -T "$PREFIX/bin/.web-new" "$PREFIX/bin/web"
 
 # The menu entry. StartupWMClass is the app_id / WM_CLASS the shell's window sets (main.rs: "web").
-# No Icon (web ships none) and no MimeType / x-scheme-handler (a separate decision).
+# No Icon (web ships none). No MimeType / x-scheme-handler unless set-default-browser.sh added one.
 APPS=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 mkdir -p "$APPS"
+# set-default-browser.sh adds a MimeType line; keep it across reinstalls.
+MIME_LINE=$(grep '^MimeType=' "$APPS/web.desktop" 2>/dev/null || true)
 cat > "$APPS/.web-new.desktop" <<EOF
 [Desktop Entry]
 Type=Application
@@ -115,6 +117,7 @@ Terminal=false
 Categories=Network;WebBrowser;
 StartupWMClass=web
 EOF
+if [ -n "$MIME_LINE" ]; then echo "$MIME_LINE" >> "$APPS/.web-new.desktop"; fi
 if command -v desktop-file-validate >/dev/null 2>&1; then
   desktop-file-validate "$APPS/.web-new.desktop" || echo "install.sh: warning: desktop-file-validate complained" >&2
 fi
@@ -137,3 +140,15 @@ done
 
 echo "install.sh: installed $VER -> $PREFIX/lib/web/current, $PREFIX/bin/web, $APPS/web.desktop"
 case ":$PATH:" in *":$PREFIX/bin:"*) ;; *) echo "install.sh: note: $PREFIX/bin is not on PATH" >&2 ;; esac
+
+# Chromium links some system libraries dynamically (NSS, NSPR, CUPS, ...). If any is missing the
+# host exits with status 127 and the shell shows no page, so say so now.
+if command -v ldd >/dev/null 2>&1; then
+  MISSING=$(ldd "$LIB/$VER/web-host-cef" 2>/dev/null | sed -n 's/^[[:space:]]*\(.*\) => not found.*/\1/p')
+  if [ -n "$MISSING" ]; then
+    echo "install.sh: warning: web-host-cef cannot start, system libraries missing:" >&2
+    echo "$MISSING" | sed 's/^/    /' >&2
+    echo "  Install the packages that provide them (usually NSS, NSPR and CUPS: Gentoo dev-libs/nss" >&2
+    echo "  dev-libs/nspr net-print/cups; Debian libnss3 libnspr4 libcups2; Fedora nss nspr cups-libs)." >&2
+  fi
+fi
