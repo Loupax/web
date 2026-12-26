@@ -337,7 +337,7 @@ impl State {
         self.sync_page();
         // C-SCRIPT: the first tab means the host is connected and the first buffer exists: `ready`
         // (once per start; `script_ready` does nothing after the first time).
-        if self.keys.scripts.is_some() {
+        if self.keys.scripts.is_some() || self.keys.has_startup_url() {
             self.keys.script_ready();
             self.apply_key_effects(0);
         }

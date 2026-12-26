@@ -921,10 +921,12 @@ exist yet.
 ### `web.on("ready", fn)`
 
 Calls `fn` once per start of the shell, when the engine host is connected and the first
-buffer exists (the URL argument's, as today). This is where default buffers are opened
-(`web.cmd("new https://...")`). What the event passes to `fn` is decided as it gets used
-(user, 2026-11-24); today it passes nothing. A URL later handed over by `web URL`
-(C-SINGLE) does not fire it again.
+buffer exists. This is where default buffers are opened (`web.cmd("go https://...")`,
+`web.cmd("new https://...")`). When `web <url>` starts a fresh instance and `ready`
+navigates or closes the first buffer (e.g. via `go`), the incoming URL is opened
+afterwards as `:new <url>` instead of being overridden; otherwise it loads in the first
+buffer. What the event passes to `fn` is decided as it gets used (user, 2026-11-24); today
+it passes nothing. A URL later handed over by `web URL` (C-SINGLE) does not fire it again.
 
 ## Errors and limits
 

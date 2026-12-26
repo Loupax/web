@@ -1415,6 +1415,9 @@ pub struct Keys {
     pub(crate) field_edits: crate::field_edit::FieldEdits,
     /// C-SCRIPT: the user's scripts (`script.rs`); None until a file exists.
     pub scripts: Option<crate::script::Scripts>,
+    /// CLI URL held until `ready` finishes so a `ready` handler that navigates buffer 1 (`:go`)
+    /// does not override it: opened with `:new` afterwards in that case, else loaded in buffer 1.
+    pub(crate) startup_url: Option<String>,
     /// C-SCRIPT-MAP: NORMAL key presses held back because they start a user mapping, oldest first,
     /// and when the wait for the next key ends (the mapping timeout, `web.settings.mapTimeout`, default `MAP_TIMEOUT_MS`). Empty while no mapping is typed.
     map_pending: Vec<PendingKey>,
@@ -1484,6 +1487,7 @@ impl Keys {
             yank_waiting: None,
             field_edits: crate::field_edit::FieldEdits::new(state_dir.as_deref()),
             scripts: None,
+            startup_url: None,
             map_pending: Vec::new(),
             map_deadline: None,
             map_armed: false,

@@ -277,13 +277,12 @@ fn main() {
     }
 
     let downloads = host::downloads_dir(&env);
-    let cmd = host::host_command(&args, host_bin, &profile, &control_path, &socket_name, downloads.as_deref());
     eprintln!(
         "[web +{}ms] wayland socket {socket_name}, control {}, engine {} ({}), {}",
         start.elapsed().as_millis(),
         control_path.display(),
         args.engine.name(),
-        cmd.program.display(),
+        host_bin.display(),
         match &args.proxy {
             Some(p) => format!("proxy {p}"),
             None => "no --proxy: direct connections".into(),
@@ -457,6 +456,13 @@ fn main() {
         start.elapsed().as_millis(),
         script_start.elapsed().as_micros()
     );
+    let mut host_args = args.clone();
+    if state.keys.has_ready_work() {
+        if let Some(u) = host_args.url.take() {
+            state.keys.set_startup_url(u);
+        }
+    }
+    let cmd = host::host_command(&host_args, host_bin, &profile, &control_path, &socket_name, downloads.as_deref());
 
     control
         .register(&event_loop.handle())
