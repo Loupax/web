@@ -86,7 +86,7 @@ cannot be mapped). While the keys typed are the start of a longer mapping, web w
 A mapping can wait differently: <code>web.map("n", "'a", fn, { timeout: Infinity })</code> waits as long as it takes (1 to 10000 ms
 or <code>Infinity</code>; Esc cancels), and the bar shows the keys waiting.
 Copy mappings live in <code>init.js</code> / <code>plugins/prelude.js</code>: e.g.
-<code>web.map("n", "yy", ":let @+ = @%&lt;CR&gt;")</code> for the URL,
+<code>web.map("n", "y%", ":let @+ = @%&lt;CR&gt;")</code> for the URL,
 <code>web.page.copy()</code> for the selection, and
 <code>web.page.selectAll()</code> + <code>web.page.copy()</code> + <code>web.page.clearSelection()</code> for the whole page.</p>
 <p>The modes of <code>web.map</code>: <code>"n"</code> (NORMAL, above), <code>"i"</code> (INPUT: keys

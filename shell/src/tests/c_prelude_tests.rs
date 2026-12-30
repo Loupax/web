@@ -150,6 +150,15 @@ fn prelude_applies_settings_mappings_and_plugins() {
         after,
         vec![crate::keys::Effect::SendTo(1, crate::protocol::Command::ClearSelection)]
     );
+
+    // `y%` copies the current URL to the clipboard register `+`
+    let cb = super::c6_tests::fake("old");
+    k.clipboard = Some(Box::new(cb.clone()));
+    k.url = "https://prelude.test/page".into();
+    press(&mut k, KeyInput::ch('y'));
+    press(&mut k, KeyInput::ch('%'));
+    assert_eq!(super::c6_tests::clip(&cb).as_deref(), Some("https://prelude.test/page"));
+    assert_eq!(k.message, "Copied to clipboard");
 }
 
 #[test]

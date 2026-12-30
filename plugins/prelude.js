@@ -32,6 +32,7 @@ web.map("n", "ya", async () => {
   web.page.clearSelection();
   web.cmd("echo " + (r.ok ? "Copied to clipboard" : (r.error || "nothing selected")));
 });
+web.map("n", "y%", ":let @+ = @%<CR>");
 web.map("n", "ga", () => {
   const audible = web.buffers.list().filter(b => b.audible);
   if (!audible.length) return web.cmd("echo no audible buffer");
