@@ -353,26 +353,6 @@ pub fn released(context: &mut V8Context) {
     FINDERS.with(|v| v.borrow_mut().retain(|(_, c, _)| c.is_same(Some(&mut context.clone())) == 0));
 }
 
-/// Renderer: called by `selection.rs` when `selection.js` sees no DOM selection. Returns the
-/// active find match's text if it lies inside an unfocused `<input>` / `<textarea>`, else `""`.
-pub fn active_field_text(id: &str) -> String {
-    let found = FINDERS.with(|v| v.borrow().iter().find(|(i, _, _)| i == id).map(|(_, c, f)| (c.clone(), f.clone())));
-    let Some((context, f)) = found else {
-        return String::new();
-    };
-    if context.enter() == 0 {
-        return String::new();
-    }
-    let op = v8_value_create_string(Some(&CefString::from("field")));
-    let res = f
-        .execute_function(None, Some(&[op]))
-        .filter(|r| r.is_string() != 0)
-        .map(|r| CefString::from(&r.string_value()).to_string())
-        .unwrap_or_default();
-    context.exit();
-    res
-}
-
 /// Renderer: handles `FIND_MSG`, `FIND_CLEAR_MSG` and `FIND_CANCEL_MSG`. Returns false for other messages.
 pub fn renderer_message(frame: Option<&mut Frame>, msg: &ProcessMessage) -> bool {
     let name = CefString::from(&msg.name()).to_string();

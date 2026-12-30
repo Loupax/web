@@ -122,11 +122,13 @@ pub enum Command {
     FocusField {
         which: FieldWhich,
     },
-    /// C-YANK: the page's selected text, in its focused frame (else its main frame). Answered by a
-    /// `selection` event with the same `req`.
-    Selection {
-        req: u64,
-    },
+    /// Selects all content in the page's focused frame (else its main frame).
+    SelectAll,
+    /// Invokes the engine's native copy command (`CefFrame::Copy`) on the page's focused frame
+    /// (else its main frame); copied data (all MIME types) reaches the shell via the clipboard bridge.
+    Copy,
+    /// Best-effort clears the DOM selection in the page's focused frame (else its main frame).
+    ClearSelection,
     /// C-FIELDEDIT: the focused text field of the page's focused frame (else its main frame), read
     /// for `:fieldEdit` and kept as `id` (password, disabled, read-only and non-text fields refused;
     /// at most `max_bytes` UTF-8 bytes). Answered by `field-read-result` with the same `id`.
@@ -523,18 +525,6 @@ pub enum Event {
         op: FieldOp,
         ok: bool,
     },
-    /// C-YANK: the answer to `selection`: the selected text ("" when nothing is selected). `fallback`
-    /// is true when the DOM selection was empty (not a password field) and the host fell back to the
-    /// engine's native copy (`frame.copy()`), which delivers any copied data through the clipboard
-    /// bridge. Its text form shows only the length, never the text (the log must not hold a copied
-    /// password).
-    Selection {
-        tab: TabId,
-        req: u64,
-        text: String,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        fallback: bool,
-    },
     /// C-CTXMENU: the answer to `context-menu` `req`: the open menu handle `id` (0 when `items` is
     /// empty and no menu is open) and all actionable items the engine provided. Its text form logs
     /// only the count, never item labels (Chrome embeds selected text in "Search Google for ...").
@@ -821,10 +811,6 @@ pub fn event_text(ev: &Event) -> String {
         Event::EditableFocused { tab, focused } => format!("editable-focused {tab} {focused}"),
         Event::Audible { tab, audible } => format!("audible {tab} {audible}"),
         Event::FieldResult { tab, op, ok } => format!("field-result {tab} {} {ok}", op.name()),
-        Event::Selection { tab, req, text, fallback } => {
-            let fb = if *fallback { " fallback" } else { "" };
-            format!("selection {tab} {req} {} chars{fb}", text.chars().count())
-        }
         Event::ContextMenu { tab, req, id, items } => {
             format!("context-menu {tab} {req} id={id} {} items", items.len())
         }
@@ -1356,8 +1342,10 @@ mod tests {
                 r#"{"cmd":"focus-field","which":"first"}"#,
                 Command::FocusField { which: FieldWhich::First },
             ),
-            // C-YANK.
-            (r#"{"cmd":"selection","req":7}"#, Command::Selection { req: 7 }),
+            // Native selection / copy commands.
+            (r#"{"cmd":"select-all"}"#, Command::SelectAll),
+            (r#"{"cmd":"copy"}"#, Command::Copy),
+            (r#"{"cmd":"clear-selection"}"#, Command::ClearSelection),
             (r#"{"cmd":"zoom","factor":1.5}"#, Command::Zoom { factor: 1.5 }),
             (r#"{"cmd":"caret","on":true}"#, Command::Caret { on: true }),
             (r#"{"cmd":"caret","on":false}"#, Command::Caret { on: false }),
@@ -1419,7 +1407,9 @@ mod tests {
             (r#"{"cmd":"find-clear","tab":2}"#, Command::FindClear, Some(2)),
             (r#"{"cmd":"find-cancel","tab":2}"#, Command::FindCancel, Some(2)),
             (r#"{"cmd":"blur-field","tab":3}"#, Command::BlurField, Some(3)),
-            (r#"{"cmd":"selection","tab":4,"req":7}"#, Command::Selection { req: 7 }, Some(4)),
+            (r#"{"cmd":"select-all","tab":4}"#, Command::SelectAll, Some(4)),
+            (r#"{"cmd":"copy","tab":4}"#, Command::Copy, Some(4)),
+            (r#"{"cmd":"clear-selection","tab":4}"#, Command::ClearSelection, Some(4)),
             (r#"{"cmd":"back"}"#, Command::Back, None),
         ];
         for (line, want, tab) in cases {
@@ -1596,24 +1586,6 @@ mod tests {
                 r#"{"event":"field-result","tab":2,"op":"first","ok":false}"#,
             ),
             (
-                Event::Selection {
-                    tab: 4,
-                    req: 7,
-                    text: "hello\nw\u{f6}rld \"q\"".into(),
-                    fallback: false,
-                },
-                r#"{"event":"selection","tab":4,"req":7,"text":"hello\nwörld \"q\""}"#,
-            ),
-            (
-                Event::Selection {
-                    tab: 4,
-                    req: 8,
-                    text: String::new(),
-                    fallback: true,
-                },
-                r#"{"event":"selection","tab":4,"req":8,"text":"","fallback":true}"#,
-            ),
-            (
                 Event::FindResult {
                     tab: 1,
                     id: 5,
@@ -1732,24 +1704,6 @@ mod tests {
                 ok: true
             }),
             "field-result 2 last true"
-        );
-        // C-YANK: the length in characters, never the text.
-        let sel = event_text(&Event::Selection {
-            tab: 4,
-            req: 7,
-            text: "hunter2\nw\u{f6}rld".into(),
-            fallback: false,
-        });
-        assert_eq!(sel, "selection 4 7 13 chars");
-        assert!(!sel.contains("hunter2"));
-        assert_eq!(
-            event_text(&Event::Selection {
-                tab: 4,
-                req: 8,
-                text: String::new(),
-                fallback: true,
-            }),
-            "selection 4 8 0 chars fallback"
         );
         assert_eq!(
             event_text(&Event::BlankLink {

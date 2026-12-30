@@ -15,7 +15,7 @@ use smithay::input::keyboard::{Keysym, ModifiersState};
 use crate::completion::{compute_ghost, CompleteCache, ExtResult, ExtSink, Ghost};
 use crate::config::{
     ScrollInput, BINDINGS, BLUR_RETURN_MS, CLICK_FOCUS_MS, KEY_REPEAT_DELAY_MS, KEY_REPEAT_RATE, KEY_SEQUENCES, MAP_TIMEOUT_MS,
-    SCROLL_INPUTS, START_MODE, TAB_FOCUS_MS, YANK_FALLBACK_TIMEOUT_MS,
+    SCROLL_INPUTS, START_MODE, TAB_FOCUS_MS,
 };
 use crate::protocol::{Command, FieldWhich, FindDir};
 
@@ -156,8 +156,6 @@ pub enum Action {
     HistoryBack,
     /// `l` (T14).
     HistoryForward,
-    /// `y` (T54, C-YANK): `:yank`, the page's selection to the clipboard.
-    Yank,
     /// The key press (and its release) goes to the page (T19: Enter; T18 ends an open find first).
     ToPage,
     /// `gi` (C-AUTOFOCUS, as Vimium): focus the last text field of the page, else the first visible
@@ -783,7 +781,6 @@ pub const COMMAND_NAMES: &[&str] = &[
     "regex",
     "set",
     "source",
-    "yank",
 ];
 
 /// C-EDITURL: the commands that open a URL; `<name> ` typed fills in the page's URL, selected.
@@ -908,9 +905,9 @@ pub enum Effect {
     /// C-BUFSEARCH: after `ms`, end `web.buffers.searchContents` request `req` (the pages that have
     /// not answered are done); `Keys::search_text_timeout` (bufsearch.rs).
     SearchTimeout { req: u64, ms: u64 },
-    /// C-YANK: after `ms`, end the native-copy fallback wait for `:yank` request `req`
-    /// (`Keys::yank_timeout`); if the page set no clipboard selection by then, report nothing selected.
-    YankTimeout { req: u64, ms: u64 },
+    /// After `ms`, end an unanswered `web.page.copy()` wait (`Keys::copy_timeout`); if the page
+    /// set no clipboard selection by then, resolve `{ ok: false, error: "nothing selected" }`.
+    CopyTimeout { req: u64, ms: u64 },
     /// C-HINTS: after `ms`, end an unanswered `web.page.queryTargets` request (`Keys::targets_timeout`).
     TargetsTimeout { req: u64, ms: u64 },
 }
@@ -1290,17 +1287,6 @@ pub struct BarView {
     pub bar_sel: Option<crate::barcopy::BarSelView>,
 }
 
-/// C-YANK: what an in-flight `:yank` request is waiting for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum YankWait {
-    /// Waiting for the host's `selection` event for `(tab, req)`. `page_copied` records whether
-    /// the page already set a clipboard selection while the event was in flight.
-    Asking { tab: u64, req: u64, page_copied: bool },
-    /// The host fell back to native copy (`frame.copy()`): waiting up to
-    /// `YANK_FALLBACK_TIMEOUT_MS` for the page's clipboard selection to reach the shell.
-    Fallback { tab: u64, req: u64 },
-}
-
 /// The shell's keyboard state (KEYS.md), fed by the compositor.
 pub struct Keys {
     pub key_mode: KeyMode,
@@ -1407,10 +1393,6 @@ pub struct Keys {
     /// `field-result` is still awaited (`last` failed: ask for `first`; none: the message).
     gi_at: Option<Instant>,
     gi_waiting: bool,
-    /// C-YANK: the last `selection` request's number, and what `:yank` is currently waiting for
-    /// (an older request's, another page's or one from before a navigation is ignored).
-    yank_req: u64,
-    yank_waiting: Option<YankWait>,
     /// C-FIELDEDIT: the `:fieldEdit` sessions (field_edit.rs).
     pub(crate) field_edits: crate::field_edit::FieldEdits,
     /// C-SCRIPT: the user's scripts (`script.rs`); None until a file exists.
@@ -1483,8 +1465,6 @@ impl Keys {
             page_key_at: None,
             gi_at: None,
             gi_waiting: false,
-            yank_req: 0,
-            yank_waiting: None,
             field_edits: crate::field_edit::FieldEdits::new(state_dir.as_deref()),
             scripts: None,
             startup_url: None,
@@ -2252,8 +2232,6 @@ impl Keys {
             Action::FocusField => self.focus_field(now),
             Action::HistoryBack => self.effects.push(Effect::Send(Command::Back)),
             Action::HistoryForward => self.effects.push(Effect::Send(Command::Forward)),
-            // A key repeat never gets here (`action_ignores_repeat`): only the first press yanks.
-            Action::Yank => self.yank(),
             Action::RepeatLine => self.repeat_line(),
             Action::RepeatRepeat => self.repeat_repeat(),
         }
@@ -2466,99 +2444,6 @@ impl Keys {
                 self.message = GI_NO_FIELD.to_string();
             }
         }
-    }
-
-    /// `:yank` / `y` (C-YANK, T54): asks the current buffer's page for its selection; the answer
-    /// (`selection_result`) goes to the clipboard. Whether anything is selected only the page knows.
-    fn yank(&mut self) {
-        // C-BARCOPY (T233): a selection on the status bar is copied instead.
-        if self.bar_selected() {
-            return self.bar_copy();
-        }
-        let Some(tab) = self.buffers.current_tab() else {
-            return self.fail(crate::registers::NOTHING_SELECTED.to_string());
-        };
-        self.yank_req += 1;
-        let req = self.yank_req;
-        self.yank_waiting = Some(YankWait::Asking {
-            tab,
-            req,
-            page_copied: false,
-        });
-        self.effects.push(Effect::SendTo(tab, Command::Selection { req }));
-    }
-
-    /// The host's `selection` answer `req` from page `tab` (C-YANK): only the latest request's, for
-    /// the current buffer, before any navigation, is written to `+`; any other is ignored. When
-    /// `text` is empty and `fallback` is true, the host invoked native copy (`frame.copy()`), so
-    /// wait up to `YANK_FALLBACK_TIMEOUT_MS` for the page's clipboard selection to arrive.
-    pub fn selection_result(&mut self, tab: u64, req: u64, text: &str, fallback: bool) {
-        let Some(YankWait::Asking {
-            tab: wt,
-            req: wr,
-            page_copied,
-        }) = self.yank_waiting
-        else {
-            return;
-        };
-        if wt != tab || wr != req || self.buffers.current_tab() != Some(tab) {
-            return;
-        }
-        if !text.is_empty() {
-            self.yank_waiting = None;
-            let m = crate::registers::yank_message(text, self.clipboard.as_deref_mut());
-            // As `:let`: every message that is not `COPIED` is an error.
-            if m == crate::registers::COPIED {
-                self.message = m;
-            } else {
-                self.fail(m);
-            }
-        } else if fallback {
-            if page_copied {
-                self.yank_waiting = None;
-                self.message = crate::registers::COPIED.to_string();
-            } else {
-                self.yank_waiting = Some(YankWait::Fallback { tab, req });
-                self.effects.push(Effect::YankTimeout {
-                    req,
-                    ms: YANK_FALLBACK_TIMEOUT_MS,
-                });
-            }
-        } else {
-            self.yank_waiting = None;
-            self.fail(crate::registers::NOTHING_SELECTED.to_string());
-        }
-    }
-
-    /// C-YANK: the page just set a non-empty clipboard selection on the shell's Wayland seat.
-    /// Completes a pending native-copy fallback (returns true when the status bar changed).
-    pub fn page_copied_clipboard(&mut self) -> bool {
-        match &mut self.yank_waiting {
-            Some(YankWait::Asking { page_copied, .. }) => {
-                *page_copied = true;
-                false
-            }
-            Some(YankWait::Fallback { tab, .. }) if self.buffers.current_tab() == Some(*tab) => {
-                self.yank_waiting = None;
-                self.message = crate::registers::COPIED.to_string();
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// C-YANK: the native-copy fallback for request `req` timed out without the page setting a
-    /// clipboard selection (returns true when the status bar changed).
-    pub fn yank_timeout(&mut self, req: u64) -> bool {
-        let Some(YankWait::Fallback { tab, req: wr }) = self.yank_waiting else {
-            return false;
-        };
-        if wr != req || self.buffers.current_tab() != Some(tab) {
-            return false;
-        }
-        self.yank_waiting = None;
-        self.fail(crate::registers::NOTHING_SELECTED.to_string());
-        true
     }
 
     fn open_line(&mut self) {
@@ -2791,8 +2676,8 @@ impl Keys {
         {
             self.set_key_mode(KeyMode::Normal);
         }
-        // C-YANK: the old document's selection is not what the user sees any more.
-        self.yank_waiting = None;
+        // Cancel any pending `web.page.copy()` for the old document.
+        self.page_copy_cancel();
         // C-CTXMENU: a navigation cancels the menu at the host.
         self.context_menu_navigated();
         // C-INCSEARCH: the old document is gone, so any live preview state is dropped.
@@ -3331,10 +3216,6 @@ impl Keys {
             // C-PICK-MIGRATE (T250): the help page in a window of its own over the page area; the buffer on
             // screen is not navigated.
             ("help", []) => self.help_open(),
-            // C-YANK (KEYS.md T54): the page's selection to `+`. `:yank link` / `:yank image` are
-            // reserved for C-CMDS.
-            ("yank", []) => self.yank(),
-            ("yank", _) => self.fail("web: usage: :yank".to_string()),
             // C-FIELDEDIT (KEYS.md ":fieldEdit"): the focused text field in `web.settings.editor`.
             ("fieldEdit", []) => self.field_edit(),
             ("fieldEdit", _) => self.fail("web: usage: :fieldEdit".to_string()),

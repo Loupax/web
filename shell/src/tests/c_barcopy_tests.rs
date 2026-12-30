@@ -353,6 +353,12 @@ fn t233_y_copies_the_bar_selection_instead_of_the_pages() {
     let cb = fake("old");
     let mut k = keys_with(&cb);
     let _ = k.buffers.tab_created(1, None);
+    k.load_script_source(
+        "init.js",
+        r#"web.map("n", "y", () => { web.page.copy(); });"#,
+        std::time::Duration::from_secs(2),
+    );
+    k.script_ready();
     let shown = k.bar_url();
     drag(&mut k, Seg::Url, &shown, 4, 9);
     k.effects.clear();
@@ -360,10 +366,10 @@ fn t233_y_copies_the_bar_selection_instead_of_the_pages() {
     assert_eq!(clip(&cb).as_deref(), Some("https"));
     assert_eq!(k.message, COPIED);
     assert!(!k.bar_selected(), "the selection goes");
-    assert_eq!(sends(&mut k), vec![], "the page is not asked for its selection");
-    // Without a bar selection, `y` is C-YANK's again.
+    assert_eq!(sends(&mut k), vec![], "the page is not asked to copy");
+    // Without a bar selection, `y` runs the user mapping.
     tap(&mut k, KeyInput::ch('y'));
-    assert!(matches!(sends(&mut k)[..], [Command::Selection { .. }]));
+    assert!(matches!(sends(&mut k)[..], [Command::Copy]));
 }
 
 #[test]

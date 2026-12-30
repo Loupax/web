@@ -297,13 +297,17 @@ impl Keys {
     }
 
     /// T233/T234, before anything else of a key press: with a selection on the bar, Ctrl-C (NORMAL or
-    /// INPUT) copies it and Esc (NORMAL) drops it; neither reaches the page nor does anything else.
-    /// Returns whether the key was taken.
+    /// INPUT) and plain `y` (NORMAL) copy it, and Esc (NORMAL) drops it; none reach the page or run
+    /// mappings. Returns whether the key was taken.
     pub(crate) fn bar_key(&mut self, key: &KeyInput) -> bool {
-        if self.barcopy.sel.is_none() || self.vim_mode != VimMode::Normal || self.float_focused() {
+        if !self.bar_selected() || self.vim_mode != VimMode::Normal || self.float_focused() {
             return false;
         }
         if key.ctrl && !key.alt && !key.logo && key.ch.is_some_and(|c| c.eq_ignore_ascii_case(&'c')) {
+            self.bar_copy();
+            return true;
+        }
+        if self.key_mode == KeyMode::Normal && !key.ctrl && !key.alt && !key.logo && key.ch == Some('y') {
             self.bar_copy();
             return true;
         }

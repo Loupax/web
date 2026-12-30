@@ -523,7 +523,7 @@ fn null_is_idempotent_and_source_restores_the_defaults() {
     let c = Config::new("fieldedit-unmap-source");
     c.write(
         "profiles/p/init.js",
-        &format!("{ED}\nweb.map(\"i\", \"<C-e>\", null);\nweb.map(\"n\", \"y\", null);"),
+        &format!("{ED}\nweb.map(\"i\", \"<C-e>\", null);\nweb.map(\"n\", \"h\", null);"),
     );
     let mut k = c.shell("p");
     k.field_edits.dir = Some(c.web("edit"));
@@ -537,25 +537,22 @@ fn null_is_idempotent_and_source_restores_the_defaults() {
     assert!(!press(&mut k, ctrl_e()), "the built-in <C-e> is back");
     assert_eq!(effects(&mut k), vec![read(1)]);
     k.set_key_mode(KeyMode::Normal);
-    press(&mut k, KeyInput::ch('y'));
+    press(&mut k, KeyInput::ch('h'));
     assert!(
-        effects(&mut k)
-            .iter()
-            .any(|e| matches!(e, Effect::SendTo(1, Command::Selection { .. }))),
-        "the built-in y is back"
+        effects(&mut k).iter().any(|e| matches!(e, Effect::Send(Command::Back))),
+        "the built-in h is back"
     );
 }
 
 #[test]
 fn null_switches_off_built_in_normal_keys_and_sequences() {
     let d = Dir::new("unmap-n");
-    let mut k = shell(r#"web.map("n", "y", null); web.map("n", "h", null); web.map("n", "gg", null);"#, &d);
+    let mut k = shell(r#"web.map("n", "h", null); web.map("n", "gg", null);"#, &d);
     assert_eq!(k.message, "");
-    assert!(!press(&mut k, KeyInput::ch('y')));
     assert!(!press(&mut k, KeyInput::ch('h')));
     press(&mut k, KeyInput::ch('g'));
     press(&mut k, KeyInput::ch('g'));
-    assert_eq!(effects(&mut k), vec![], "y, h and gg do nothing (T21)");
+    assert_eq!(effects(&mut k), vec![], "h and gg do nothing (T21)");
     // Others still work: l (forward) and gi.
     press(&mut k, KeyInput::ch('l'));
     assert_eq!(effects(&mut k), vec![Effect::Send(Command::Forward)]);
