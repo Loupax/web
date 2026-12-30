@@ -397,16 +397,18 @@ impl State {
                         self.keys.search_text_timeout(req);
                     }
                 }
-                // C-YANK: wait for the page's native copy fallback before reporting nothing selected.
-                Effect::YankTimeout { req, ms } => {
+                // Timeout for an unanswered `web.page.copy()` request.
+                Effect::CopyTimeout { req, ms } => {
                     let timer = Timer::from_duration(Duration::from_millis(ms));
                     let armed = self.loop_handle.insert_source(timer, move |_, _, state| {
-                        if state.keys.yank_timeout(req) {
+                        if state.keys.copy_timeout(req) {
+                            state.apply_key_effects(0);
                             state.redraw();
                         }
                         TimeoutAction::Drop
                     });
-                    if armed.is_err() && self.keys.yank_timeout(req) {
+                    if armed.is_err() && self.keys.copy_timeout(req) {
+                        self.apply_key_effects(0);
                         self.redraw();
                     }
                 }

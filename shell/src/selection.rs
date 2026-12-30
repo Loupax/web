@@ -303,6 +303,7 @@ impl State {
             }
             self.read_page_selection(which, offered);
             if copied && self.keys.page_copied_clipboard() {
+                self.apply_key_effects(0);
                 self.redraw();
             }
         }

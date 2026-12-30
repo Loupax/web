@@ -924,6 +924,15 @@ impl Scripts {
         })
     }
 
+    /// Settles a pending `web.page.copy()` promise with `{ ok, error }`.
+    pub(crate) fn copy_deliver(&mut self, resolve: Persistent<Function<'static>>, ok: bool, error: Option<String>) -> CallResult {
+        let label = self.fallback.clone();
+        self.call(&label, move |ctx| {
+            let obj = crate::page_api::copy_result_object(ctx, ok, error)?;
+            resolve.restore(ctx)?.call::<_, Value>((obj,)).map(|_| ())
+        })
+    }
+
     /// C-FLOATWIN: calls a buffer's or window's callback with `arg` (a key, the prompt's text) or nothing;
     /// true when it returned exactly `true` (an `onKey` that took the key).
     pub fn call_float(&mut self, f: Persistent<Function<'static>>, arg: Option<String>) -> (bool, CallResult) {

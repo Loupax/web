@@ -580,7 +580,6 @@ wrap_client! {
             let Some(msg) = message else { return 0 };
             if crate::notify::handle_message(page_of(&browser), msg)
                 || crate::field::result_message(page_of(&browser), msg)
-                || crate::selection::result_message(page_of(&browser), browser.as_deref(), frame.as_deref(), msg)
                 || crate::field_edit::result_message(page_of(&browser), msg)
                 || crate::bufsearch::result_message(page_of(&browser), msg)
                 || crate::ctxmenu::result_message(page_of(&browser), browser.as_deref(), msg)
@@ -1666,8 +1665,10 @@ pub fn run_command(line: &str) {
             };
             crate::field::request(id, &browser, frame.as_deref(), op);
         }
-        // C-YANK: the focused frame's selection (else the main frame's).
-        Command::Selection { req } => crate::selection::request(id, &browser, req),
+        // Native selection / copy commands on the focused frame (else the main frame).
+        Command::SelectAll => crate::selection::select_all(&browser),
+        Command::Copy => crate::selection::copy(&browser),
+        Command::ClearSelection => crate::selection::clear_selection(&browser),
         // C-CTXMENU: trigger the context menu on the current selection / caret / focused element,
         // or directly at viewport `(x, y)` when both coordinates are supplied.
         Command::ContextMenu { req, x, y } => crate::ctxmenu::request(id, &browser, req, x.zip(y)),

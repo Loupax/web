@@ -840,7 +840,8 @@ of the page area, matching `web.win.open` so badges track resizes and HiDPI scal
 
 ### Page targets and actions: `web.page` (2026-12-15, user; C-HINTS)
 
-Primitives for building hint plugins (see `plugins/hints.js`) on the current page buffer:
+Primitives for building hint, selection, and copy plugins (see `plugins/hints.js`, `plugins/prelude.js`)
+on the current page buffer:
 
 - **`web.page.queryTargets(selector, opts?)`**: returns a `Promise` that settles with a frozen
   `{ viewport: { width, height }, targets: [{ x, y, width, height, cx, cy, tag }], error }`
@@ -855,6 +856,17 @@ Primitives for building hint plugins (see `plugins/hints.js`) on the current pag
   prefills the picker filter (e.g. `"copy image"`).
 - **`web.page.click(x, y, opts?)`**: sends a synthetic left click (or middle click with `{ middle: true }`)
   at CSS viewport `(x, y)` on the current page.
+- **`web.page.selectAll()`**: invokes the engine's native select-all editing command on the current
+  page's focused frame (else its main frame). Queued in FIFO order with other `web.page.*` calls so
+  `web.page.selectAll(); await web.page.copy();` is race-free.
+- **`web.page.copy()`**: invokes the engine's native copy editing command on the current page's
+  focused frame (else its main frame), preserving all MIME types (rich `text/html`, `text/plain`,
+  custom app formats) through the Wayland clipboard bridge. Returns a `Promise` that settles with
+  a frozen `{ ok, error }` (`ok: true, error: null` once the page writes to the clipboard; `ok: false`
+  with `"nothing selected"`, `"no page"`, `"superseded"`, or `"cancelled"` otherwise).
+- **`web.page.clearSelection()`**: best-effort clears the DOM selection (`getSelection().removeAllRanges()`)
+  in the current page's focused frame (else its main frame). Safe to call right after
+  `await web.page.copy()` since `copy()` settles after the clipboard write lands.
 
 ### `web:url` (2026-11-26, user; C-SCRIPT-URL)
 

@@ -130,7 +130,9 @@ C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4
 | `close-tab <id>` | `{"cmd":"close-tab","tab":4}` | close page `id` (no `beforeunload` prompt); answered by `tab-closed`; unknown id: `error`. Closing the last page does NOT end the host |
 | `blur-field` | `{"cmd":"blur-field","tab":4}` | C-AUTOFOCUS: blur the page's focused text field (in the frame of the last `editable-focused true`, else the main frame); the page keeps it as its last field. Answered by `field-result` (`op` `blur`; `ok` false when no field had the focus). The page's blur handlers run |
 | `focus-field last\|first` | `{"cmd":"focus-field","which":"last"}` | C-AUTOFOCUS: focus the last text field focused in the document (`last`: in the frame of the last `editable-focused true`, else the main frame; only if still connected, rendered, not disabled or read-only) or the first visible one (`first`: main frame; input text/search/url/tel/email/password/number, textarea, contenteditable; the first in the viewport, else the first in the document). Answered by `field-result` (`ok`: a field has the focus now) |
-| `selection <req>` | `{"cmd":"selection","tab":4,"req":7}` | C-YANK: the page's selected text. Answered by a `selection` event with the same `req`. The frame asked is the page's **focused frame** (CEF `CefBrowser::GetFocusedFrame`), else the main frame. No frame at all: a `selection` event with empty `text` at once ("Selection (C-YANK)") |
+| `select-all` | `{"cmd":"select-all","tab":4}` | Native select-all on the page's focused frame (else its main frame; CEF `CefFrame::SelectAll`, WebKitGTK `WEBKIT_EDITING_COMMAND_SELECT_ALL`). ("Selection and copy") |
+| `copy` | `{"cmd":"copy","tab":4}` | Native copy on the page's focused frame (else its main frame; CEF `CefFrame::Copy`, WebKitGTK `WEBKIT_EDITING_COMMAND_COPY`). Fires a trusted `copy` event and writes all MIME types (`text/html`, `text/plain`, custom formats) through the Wayland clipboard bridge ("Selection and copy") |
+| `clear-selection` | `{"cmd":"clear-selection","tab":4}` | Best-effort clears the DOM selection (`getSelection().removeAllRanges()`) in the page's focused frame (else its main frame) ("Selection and copy") |
 | `field-read <tab> <id>` | `{"cmd":"field-read","tab":1,"id":1,"max_bytes":4194304}` | C-FIELDEDIT: read the focused text field of the page's focused frame (else its main frame) and keep that element as `id`. Answered by `field-read-result` with the same `id` ("Field edit") |
 | `field-write <tab> <id> <n> chars` | `{"cmd":"field-write","tab":1,"id":1,"text":"..."}` | C-FIELDEDIT: write `text` into field `id` (the element `field-read` kept, in the frame it was read from) and let it go. Answered by `field-write-result`. The text form (the host's log) never holds the text |
 | `field-cancel <tab> <id>` | `{"cmd":"field-cancel","tab":1,"id":1}` | C-FIELDEDIT: let field `id` go without writing. No answer |
@@ -147,7 +149,7 @@ C-BUFSEARCH `search-text` and `search-result` (also compatible). (Measured by C4
 | `quit` | `{"cmd":"quit"}` | close **every** page, forced (CEF `CloseBrowser(true)`). CEF 156 still runs `beforeunload` then and would show the dialog: the host answers it "Leave" itself while quitting (`beforeunload answered Leave without a dialog`). If a page still has not closed 2 s later (a dialog that was already on screen), the host ends anyway (`quit: N page(s) did not close; ending anyway`, then it exits with status 0 without CEF's shutdown). **SIGTERM to the host is the same as `quit`** (it logs `SIGTERM: forced quit`) |
 
 **`tab` on page commands.** `open`, `back`, `forward`, `reload`, `stop`, `find`, `find-clear`, `find-cancel`,
-`blur-field`, `focus-field`, `selection`, `context-menu`, `query-targets`, `click-at`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
+`blur-field`, `focus-field`, `select-all`, `copy`, `clear-selection`, `context-menu`, `query-targets`, `click-at`, `field-read`, `field-write`, `field-cancel` and `zoom` take an optional `"tab":<id>` (`{"cmd":"reload","tab":4}`): they act on that page, shown or
 hidden; without it on the shown page. An unknown `tab` is an `error`, except for the field commands
 ("Field edit"). `forget-site`, `caret`, `set-focus-existing` and `download-cancel` are host-wide. `search-text` without `tab` means every page,
 not the shown one; with an unknown `tab` it is answered `skipped: closed` ("Searching page text").
@@ -169,7 +171,6 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 | `editable-focused <id> true\|false` | `{"event":"editable-focused","tab":1,"focused":true}` |
 | `audible <id> true\|false` | `{"event":"audible","tab":1,"audible":true}` |
 | `field-result <id> <op> <ok>` | `{"event":"field-result","tab":1,"op":"last","ok":true}` |
-| `selection <tab> <req> <n> chars [fallback]` | `{"event":"selection","tab":4,"req":7,"text":"..."}`, optional `"fallback":true` when empty and the host triggered a native copy (the text form never holds the text, "Selection (C-YANK)") |
 | `context-menu <tab> <req> id=<id> <n> items` | `{"event":"context-menu","tab":1,"req":1,"id":1,"items":[{"id":113,"label":"Copy"},{"id":50200,"label":"Spellcheck > Check spelling","kind":"check","checked":true}]}` (`id` 0 when empty; optional `"kind":"check"\|"radio"` and `"checked":true`, omitted for plain commands / unchecked; the text form never holds labels, "Context menu (C-CTXMENU)") |
 | `targets <tab> <req> <n> targets [(<err>)]` | `{"event":"targets","tab":1,"req":1,"viewport":{"width":1280,"height":720},"targets":[{"x":120,"y":80,"width":300,"height":200,"cx":270,"cy":180,"tag":"img"}]}`, optional `"error":"..."` ("Target queries (C-HINTS)") |
 | `field-read-result <tab> <id> ok <kind> <n> chars`, `field-read-result <tab> <id> failed <reason>` | `{"event":"field-read-result","tab":1,"id":1,"ok":true,"kind":"textarea","text":"..."}`, `{"event":"field-read-result","tab":1,"id":1,"ok":false,"reason":"password"}` (the text form never holds the text, "Field edit") |
@@ -278,37 +279,32 @@ unknown `cmd`, missing field, zoom out of range) gets an `error` event.
 - `crashed`: the page's renderer process died (crash, killed, out of memory). It concerns
   that page only; the page stays; `open` or `reload` loads it again in a new renderer.
 
-## Selection (C-YANK)
+## Selection and copy
 
-`selection <req>` asks a page for its selected text (KEYS.md T54, `:yank`); the `selection` event
-with the same `req` answers it, once.
+`select-all`, `copy`, and `clear-selection` expose the engine's native selection and copy
+editing primitives for scripts (`web.page.selectAll`, `web.page.copy`, `web.page.clearSelection`,
+SCRIPTING.md):
 
-- **Frame:** the page's focused frame (an iframe the user clicked into), else its main frame. A
-  selection spanning frames gives the focused frame's part only; text in closed shadow roots is not
-  seen.
-- **Text:** in that frame, the focused element (through open shadow roots), if it is an `<input>` or
-  `<textarea>` with a non-empty selection: its selected part (`value.slice(selectionStart,
-  selectionEnd)`); an `<input type="password">` gives `""` with no fallback (Chromium does not copy
-  from password fields either). Otherwise the document's selection as `String(getSelection())`
-  (newlines kept), `""` when there is none; any exception `""`. Chromium keeps a find's active match
-  selected after `find-clear`, so `/foo` Esc then `selection` gives the match. No size cap (the
-  shell's line reader has no line-length limit; the JSON line escapes newlines, so one event stays
-  one line).
-- **Native-copy fallback (2026-12-09):** when the DOM selection is empty and the focused element is
-  not `<input type="password">`, the host triggers Chromium's native copy (`CefFrame::Copy`) on that
-  frame and includes `"fallback":true` in the `selection` event (omitted when `false`). This fires a
-  trusted `copy` event so canvas/custom-selection pages (Google Docs, Sheets, Figma, …) can write
-  their clipboard data (including rich MIME types) directly through the engine's Wayland clipboard
-  bridge. The shell then waits briefly (`YANK_FALLBACK_TIMEOUT_MS`, 200 ms) for the clipboard write
-  before reporting `web: nothing selected`.
-- **Not forgeable:** web-host-cef installs `selection.js` in every frame's main world before any page
-  script. It keeps its own references to `getSelection` and the getters it reads, so a page that
-  replaces `window.getSelection` later does not change the answer, and returns a function only the
-  renderer holds (`selection.rs`), as `field.js` does.
-- **Log:** the text form, which is what the host's log shows (`event_text`), is `selection <tab> <req>
-  <n> chars` (or `selection <tab> <req> 0 chars fallback` when `fallback` is `true`), with `n` the
-  text's length in characters, never the text: a copied password or message must not land in a log.
-  The shell logs the same form for the event it receives.
+- **Target frame:** the page's **focused frame** (an iframe or guest PDF frame the user interacted
+  with), else its main frame. `web-host-cef` uses `browser.focused_frame().or_else(|| browser.main_frame())`;
+  `web-host-webkit` (E1) uses `webkit_web_view_execute_editing_command` with
+  `WEBKIT_EDITING_COMMAND_SELECT_ALL` / `WEBKIT_EDITING_COMMAND_COPY` (which automatically target the
+  focused frame/control).
+- **Rich text & custom apps:** `copy` runs as a browser-trusted editing command (`CefFrame::Copy` /
+  `WEBKIT_EDITING_COMMAND_COPY`), firing a trusted `copy` event and writing all MIME types
+  (`text/html`, `text/plain`, custom app formats for Google Docs/Notion/Sheets, …) directly to the
+  shell's Wayland seat clipboard bridge (carrying every type on Wayland; text-only on X11). Password
+  fields produce no clipboard write.
+- **Ordering & completion:** `select-all`, `copy`, and `clear-selection` execute in FIFO order on
+  the control socket and frame IPC channel. The shell detects `copy` completion when the page sets
+  a non-empty clipboard selection on the nested Wayland seat, or times out after `COPY_TIMEOUT_MS`
+  (200 ms) with `"nothing selected"`. Because native copy writes through `wl_data_device`, it is
+  meant for the currently shown/focused page; a GTK4/WebKitGTK host (E1) should ensure `set_selection`
+  succeeds even if invoked from NORMAL mode before any keyboard/pointer event reached the page surface.
+- **`clear-selection`:** best-effort clears the DOM selection (`getSelection().removeAllRanges()`)
+  using a hardened closure installed in every frame before page scripts (`selection.js` in
+  `web-host-cef`), so pages cannot tamper with `window.getSelection`. Custom canvas/editor apps whose
+  internal selection is not exposed to DOM `Selection` may ignore it.
 
 ## Context menu (C-CTXMENU)
 

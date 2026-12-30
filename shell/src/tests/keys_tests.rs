@@ -549,7 +549,7 @@ fn keys_t32_a_page_focus_keeps_normal_and_a_blur_changes_nothing() {
     assert!(!click_recent(Some(t), ms(t, crate::config::CLICK_FOCUS_MS + 1)), "an old click");
 }
 
-// ---------- T54-T56: y (C-YANK; with a clipboard: c6_tests.rs, c_yank_tests.rs) ----------
+// ---------- T54-T56: no built-in y / yy binding (copy lives in web.page.copy / init.js) ----------
 
 /// `keys()` with buffer 1 on page 1.
 fn keys_on_page() -> Keys {
@@ -560,13 +560,15 @@ fn keys_on_page() -> Keys {
 }
 
 #[test]
-fn keys_t54_y_asks_for_the_selection_and_the_page_sees_nothing() {
+fn keys_y_is_unbound_in_normal_and_forwarded_in_input() {
     let t = Instant::now();
     let mut k = keys_on_page();
-    assert_eq!(tap(&mut k, KeyInput::ch('y'), t), (false, false), "T54: the page does not get y");
-    assert_eq!(effects(&mut k), vec![Effect::SendTo(1, Command::Selection { req: 1 })]);
-    assert!(k.message.is_empty(), "nothing to say until the page answers");
-    // T55 is gone: no built-in sequence starts with y.
+    assert_eq!(
+        tap(&mut k, KeyInput::ch('y'), t),
+        (false, false),
+        "NORMAL: unbound y does not reach the page"
+    );
+    assert!(effects(&mut k).is_empty());
     assert!(KEY_SEQUENCES.iter().any(|s| s.first == 'g' && s.second == 'g'));
     assert!(!KEY_SEQUENCES.iter().any(|s| s.first == 'y'), "no built-in yy");
     // In INPUT `y` is the page's.
@@ -578,34 +580,25 @@ fn keys_t54_y_asks_for_the_selection_and_the_page_sees_nothing() {
 }
 
 #[test]
-fn keys_t54_y_ignores_key_repeat() {
+fn keys_t56_g_other_drops_g_and_rearms_on_gg() {
     let t = Instant::now();
     let mut k = keys_on_page();
-    press(&mut k, KeyInput::ch('y'), t);
-    press(&mut k, KeyInput::ch('y'), ms(t, 400)); // an OS repeat of the held y
-    assert_eq!(effects(&mut k), vec![Effect::SendTo(1, Command::Selection { req: 1 })]);
-}
-
-#[test]
-fn keys_t56_g_y_yanks_and_y_g_g_rearms() {
-    let t = Instant::now();
-    let mut k = keys_on_page();
-    for c in ['g', 'y'] {
+    for c in ['g', 'h'] {
         tap(&mut k, KeyInput::ch(c), t);
     }
     assert_eq!(
         effects(&mut k),
-        vec![Effect::SendTo(1, Command::Selection { req: 1 })],
-        "g y: the g is dropped, y yanks"
+        vec![Effect::Send(Command::Back)],
+        "g h: the g is dropped, h goes back"
     );
     let mut k = keys_on_page();
-    for c in ['y', 'g', 'g'] {
+    for c in ['h', 'g', 'g'] {
         tap(&mut k, KeyInput::ch(c), t);
     }
     assert_eq!(
         effects(&mut k),
         vec![
-            Effect::SendTo(1, Command::Selection { req: 1 }),
+            Effect::Send(Command::Back),
             Effect::KeyDown(evdev::KEY_HOME),
             Effect::KeyUp(evdev::KEY_HOME)
         ]

@@ -22,6 +22,17 @@ web.map("n", "<lt>", ":bp<CR>");
 web.map("n", ">", ":bn<CR>");
 web.map("n", "<C-^>", ":bufferAlternate<CR>");
 web.map("i", "<C-^>", ":bufferAlternate<CR>");
+web.map("n", "y", async () => {
+  const r = await web.page.copy();
+  web.cmd("echo " + (r.ok ? "Copied to clipboard" : (r.error || "nothing selected")));
+});
+web.map("n", "ya", async () => {
+  web.page.selectAll();
+  const r = await web.page.copy();
+  web.page.clearSelection();
+  web.cmd("echo " + (r.ok ? "Copied to clipboard" : (r.error || "nothing selected")));
+});
+web.map("n", "y%", ":let @+ = @%<CR>");
 web.map("n", "ga", () => {
   const audible = web.buffers.list().filter(b => b.audible);
   if (!audible.length) return web.cmd("echo no audible buffer");

@@ -1,393 +1,254 @@
-//! C-YANK: KEYS.md T54 (`y`), T56 (`g` `y`), the `:yank` rows and the host's `selection` answer,
-//! and T118 with the user mapping `yy` that replaced the built-in URL copy (removed 2026-11-27).
+//! Tests for `web.page.selectAll()`, `web.page.copy()`, and `web.page.clearSelection()`
+//! (replacing built-in `:yank` / `y`), plus `prelude.js`-style `y` / `ya` / `yy` mappings.
 
 use std::time::{Duration, Instant};
 
-use smithay::input::keyboard::Keysym;
-
-use super::c6_tests::{clip, fake, keys_with, tap, type_str, unreachable_clipboard, FakeClipboard, URL};
-use super::c_script_map_tests as map;
-use crate::config::{evdev, MAP_TIMEOUT_MS, YANK_FALLBACK_TIMEOUT_MS};
-use crate::keys::*;
+use crate::config::{COPY_TIMEOUT_MS, MAP_TIMEOUT_MS};
+use crate::keys::{Effect, KeyInput, KeyMode, Keys, COMMAND_NAMES};
 use crate::protocol::Command;
-use crate::registers::{CLIPBOARD_UNREACHABLE, COPIED, NOTHING_SELECTED};
 
-/// The user's replacement for the built-in `yy` (SCRIPTING.md "web.map").
-const YY_MAP: &str = r#"web.map("n", "yy", ":let @+ = @%<CR>");"#;
+use super::c6_tests::{clip, fake, keys_with, tap, URL};
+use super::c_script_tests::{press, type_line};
 
-/// `keys_with(cb)` showing buffer 1 on page 1.
-fn on_page(cb: &FakeClipboard) -> Keys {
-    let mut k = keys_with(cb);
-    let _ = k.buffers.tab_created(1, None);
+fn shell_with_tab(src: &str, tab: u64) -> Keys {
+    let mut k = Keys::new(None, "https://example.com/".into(), None);
+    let _ = k.buffers.tab_created(tab, None);
+    k.load_script_source("init.js", src, Duration::from_secs(2));
+    k.script_ready();
+    k.effects.clear();
     k
 }
 
-fn sends(k: &mut Keys) -> Vec<Effect> {
-    std::mem::take(&mut k.effects)
-        .into_iter()
-        .filter(|e| matches!(e, Effect::Send(_) | Effect::SendTo(..)))
-        .collect()
+fn non_log_effects(k: &mut Keys) -> Vec<Effect> {
+    k.effects.drain(..).filter(|e| !matches!(e, Effect::Log(_))).collect()
 }
 
-fn sel(tab: u64, req: u64) -> Effect {
-    Effect::SendTo(tab, Command::Selection { req })
+fn copy_timeout_req(k: &mut Keys) -> Option<u64> {
+    let mut req = None;
+    for e in k.effects.drain(..) {
+        if let Effect::CopyTimeout { req: r, ms } = e {
+            assert_eq!(ms, COPY_TIMEOUT_MS);
+            req = Some(r);
+        }
+    }
+    req
 }
 
-fn enter(k: &mut Keys) {
-    tap(k, KeyInput::sym(Keysym::Return));
-}
-
-// ---------- T54: y; :yank ----------
+// ---------- built-in :yank and y are removed ----------
 
 #[test]
-fn yank_t54_y_asks_at_once_and_the_answer_goes_to_the_clipboard() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    assert!(!tap(&mut k, KeyInput::ch('y')), "the page does not get y");
-    assert_eq!(sends(&mut k), vec![sel(1, 1)], "no wait: no built-in sequence starts with y");
-    assert_eq!(k.map_wait(Instant::now()), None);
-    assert_eq!(clip(&cb).as_deref(), Some("old"), "nothing written before the answer");
-    k.selection_result(1, 1, "hello\nworld", false);
-    assert_eq!(clip(&cb).as_deref(), Some("hello\nworld"), "as is, newlines kept");
-    assert_eq!(k.message, COPIED);
-    assert_eq!(k.vim_mode, VimMode::Normal);
-    assert_eq!(k.key_mode, KeyMode::Normal);
+fn yank_builtin_command_and_key_are_removed() {
+    assert!(!COMMAND_NAMES.contains(&"yank"));
+    let mut k = Keys::new(None, "https://example.com/".into(), None);
+    let _ = k.buffers.tab_created(1, None);
+    k.effects.clear();
+    assert!(!tap(&mut k, KeyInput::ch('y')));
+    assert!(k.effects.is_empty(), "unmapped y in NORMAL does nothing");
+    type_line(&mut k, "yank");
+    assert!(k.message.contains("unknown command"), "{}", k.message);
 }
 
-#[test]
-fn yank_command_line_does_the_same() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    type_str(&mut k, ":yank");
-    enter(&mut k);
-    assert_eq!(sends(&mut k), vec![sel(1, 1)]);
-    k.selection_result(1, 1, "a  b\t c", false);
-    assert_eq!(clip(&cb).as_deref(), Some("a  b\t c"));
-    assert_eq!(k.message, COPIED);
-    assert_eq!(k.vim_mode, VimMode::Normal);
-    // web.cmd("yank") runs the same line.
-    k.run_command_line("yank");
-    assert_eq!(sends(&mut k), vec![sel(1, 2)]);
-}
+// ---------- web.page.copy() ----------
 
 #[test]
-fn yank_empty_answer_is_nothing_selected() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    k.run_command_line("yank");
-    k.selection_result(1, 1, "", false);
-    assert_eq!(k.message, NOTHING_SELECTED);
-    assert_eq!(clip(&cb).as_deref(), Some("old"));
-    assert_eq!(cb.0.borrow().writes, 0);
-}
+fn page_copy_resolves_ok_when_page_writes_clipboard() {
+    let mut k = shell_with_tab(
+        r#"
+        web.command("Copy", async () => {
+            const r = await web.page.copy();
+            web.cmd("echo " + r.ok + ":" + (r.error || "none") + ":" + Object.isFrozen(r));
+        });
+        "#,
+        1,
+    );
+    type_line(&mut k, "Copy");
+    let mut saw_copy = false;
+    let mut req = None;
+    for e in k.effects.drain(..) {
+        match e {
+            Effect::SendTo(1, Command::Copy) => saw_copy = true,
+            Effect::CopyTimeout { req: r, ms } => {
+                assert_eq!(ms, COPY_TIMEOUT_MS);
+                req = Some(r);
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_copy, "Command::Copy sent to current tab");
+    let req = req.expect("CopyTimeout armed");
+    assert!(k.message.is_empty());
 
-#[test]
-fn yank_unreachable_clipboard() {
-    let cb = unreachable_clipboard();
-    let mut k = on_page(&cb);
-    k.run_command_line("yank");
-    k.selection_result(1, 1, "text", false);
-    assert_eq!(k.message, CLIPBOARD_UNREACHABLE);
-    // No desktop clipboard at all.
-    let mut k = on_page(&cb);
-    k.clipboard = None;
-    k.run_command_line("yank");
-    k.selection_result(1, 1, "text", false);
-    assert_eq!(k.message, CLIPBOARD_UNREACHABLE);
+    assert!(k.page_copied_clipboard());
+    assert_eq!(k.message, "true:none:true");
+    // Late timeout is ignored.
+    assert!(!k.copy_timeout(req));
 }
 
 #[test]
-fn yank_no_page_is_nothing_selected() {
+fn page_copy_times_out_with_nothing_selected() {
+    let mut k = shell_with_tab(
+        r#"
+        web.command("Copy", async () => {
+            const r = await web.page.copy();
+            web.cmd("echo " + r.ok + ":" + r.error + ":" + Object.isFrozen(r));
+        });
+        "#,
+        1,
+    );
+    type_line(&mut k, "Copy");
+    let req = copy_timeout_req(&mut k).expect("CopyTimeout armed");
+
+    assert!(k.copy_timeout(req));
+    assert_eq!(k.message, "false:nothing selected:true");
+    // A late clipboard write does not re-settle.
+    assert!(!k.page_copied_clipboard());
+}
+
+#[test]
+fn page_copy_with_no_page_settles_immediately() {
+    let mut k = Keys::new(None, String::new(), None);
+    k.load_script_source(
+        "init.js",
+        r#"
+        web.command("Copy", async () => {
+            const r = await web.page.copy();
+            web.cmd("echo " + r.ok + ":" + r.error);
+        });
+        "#,
+        Duration::from_secs(2),
+    );
+    k.script_ready();
+    k.effects.clear();
+    type_line(&mut k, "Copy");
+    assert_eq!(k.message, "false:no page");
+    assert!(non_log_effects(&mut k).is_empty());
+}
+
+#[test]
+fn page_copy_superseded_by_newer_copy() {
+    let mut k = shell_with_tab(
+        r#"
+        const log = [];
+        web.command("Copy", async (args) => {
+            const r = await web.page.copy();
+            log.push(args[0] + "=" + r.ok + ":" + (r.error || "ok"));
+            web.cmd("echo " + log.join(","));
+        });
+        "#,
+        1,
+    );
+    type_line(&mut k, "Copy first");
+    let req1 = copy_timeout_req(&mut k).expect("first CopyTimeout");
+    type_line(&mut k, "Copy second");
+    let req2 = copy_timeout_req(&mut k).expect("second CopyTimeout");
+    assert_ne!(req1, req2);
+    assert_eq!(k.message, "first=false:superseded");
+
+    // Stale timeout for first is ignored; clipboard write settles second.
+    assert!(!k.copy_timeout(req1));
+    assert!(k.page_copied_clipboard());
+    assert_eq!(k.message, "first=false:superseded,second=true:ok");
+}
+
+#[test]
+fn page_copy_cancelled_on_navigation_or_buffer_switch() {
+    let mut k = shell_with_tab(
+        r#"
+        web.command("Copy", async () => {
+            const r = await web.page.copy();
+            web.page.clearSelection();
+            web.cmd("echo " + r.ok + ":" + r.error);
+        });
+        "#,
+        1,
+    );
+    // Navigation drops the pending copy without running its continuation on the new document.
+    type_line(&mut k, "Copy");
+    let req1 = copy_timeout_req(&mut k).expect("CopyTimeout");
+    k.navigated();
+    assert!(!k.page_copied_clipboard());
+    assert!(!k.copy_timeout(req1));
+    assert!(k.message.is_empty());
+    assert!(non_log_effects(&mut k).is_empty());
+
+    // Switching buffers ignores clipboard writes for the old tab and resolves cancelled on timeout.
+    type_line(&mut k, "Copy");
+    let req2 = copy_timeout_req(&mut k).expect("CopyTimeout");
+    type_line(&mut k, "new https://two.test/");
+    let _ = k.buffers.tab_created(2, Some(1));
+    assert_eq!(k.buffers.current, 2);
+    assert!(!k.page_copied_clipboard());
+    assert!(k.copy_timeout(req2));
+    assert_eq!(k.message, "false:cancelled");
+}
+
+// ---------- selectAll + copy + clearSelection FIFO ordering ----------
+
+#[test]
+fn select_all_copy_clear_selection_order() {
+    let mut k = shell_with_tab(
+        r#"
+        web.map("n", "ya", async () => {
+            web.page.selectAll();
+            const r = await web.page.copy();
+            web.page.clearSelection();
+            web.cmd("echo " + (r.ok ? "Copied to clipboard" : r.error));
+        });
+        "#,
+        3,
+    );
+    press(&mut k, KeyInput::ch('y'));
+    press(&mut k, KeyInput::ch('a'));
+
+    let effs = non_log_effects(&mut k);
+    assert_eq!(effs.len(), 3, "{effs:?}");
+    assert_eq!(effs[0], Effect::SendTo(3, Command::SelectAll));
+    assert_eq!(effs[1], Effect::SendTo(3, Command::Copy));
+    assert!(matches!(effs[2], Effect::CopyTimeout { ms: COPY_TIMEOUT_MS, .. }));
+
+    // ClearSelection is only sent AFTER copy settles (clipboard write landed).
+    assert!(k.page_copied_clipboard());
+    assert_eq!(k.message, "Copied to clipboard");
+    assert_eq!(non_log_effects(&mut k), vec![Effect::SendTo(3, Command::ClearSelection)]);
+}
+
+#[test]
+fn y_and_yy_mappings_coexist_with_timeout() {
     let cb = fake("old");
     let mut k = keys_with(&cb);
-    k.run_command_line("yank");
-    assert_eq!(k.message, NOTHING_SELECTED);
-    assert!(sends(&mut k).is_empty());
-}
+    let _ = k.buffers.tab_created(1, None);
+    k.load_script_source(
+        "init.js",
+        r#"
+        web.map("n", "y", () => { web.page.copy(); });
+        web.map("n", "yy", ":let @+ = @%<CR>");
+        "#,
+        Duration::from_secs(2),
+    );
+    k.script_ready();
+    k.effects.clear();
 
-#[test]
-fn yank_with_an_argument_is_usage_and_sends_nothing() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    for line in ["yank link", "yank image", "yank x y"] {
-        k.run_command_line(line);
-        assert_eq!(k.message, "web: usage: :yank", "{line}");
-        assert!(sends(&mut k).is_empty(), "{line}");
-    }
-}
-
-#[test]
-fn yank_is_a_command_name_for_completion() {
-    assert!(COMMAND_NAMES.contains(&"yank"));
-    let mut sorted = COMMAND_NAMES.to_vec();
-    sorted.sort();
-    assert_eq!(sorted, COMMAND_NAMES, "kept sorted");
-}
-
-// ---------- answers that are ignored ----------
-
-#[test]
-fn yank_an_older_request_is_ignored() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    tap(&mut k, KeyInput::ch('y'));
-    tap(&mut k, KeyInput::ch('y'));
-    assert_eq!(sends(&mut k), vec![sel(1, 1), sel(1, 2)]);
-    // The second answer first; the first one, arriving last, changes nothing.
-    k.selection_result(1, 2, "new", false);
-    assert_eq!(clip(&cb).as_deref(), Some("new"));
-    k.message.clear();
-    k.selection_result(1, 1, "stale", false);
-    assert_eq!(clip(&cb).as_deref(), Some("new"));
-    assert!(k.message.is_empty());
-    // Only the latest counts even before it is answered.
-    tap(&mut k, KeyInput::ch('y'));
-    tap(&mut k, KeyInput::ch('y'));
-    k.selection_result(1, 3, "older", false);
-    assert_eq!(clip(&cb).as_deref(), Some("new"));
-    assert!(k.message.is_empty());
-    // One answer per request: the same one again is ignored.
-    k.selection_result(1, 4, "latest", false);
-    k.message.clear();
-    k.selection_result(1, 4, "again", false);
-    assert_eq!(clip(&cb).as_deref(), Some("latest"));
-    assert!(k.message.is_empty());
-}
-
-#[test]
-fn yank_another_tabs_answer_is_ignored() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    tap(&mut k, KeyInput::ch('y'));
-    k.selection_result(2, 1, "other page", false);
-    assert_eq!(clip(&cb).as_deref(), Some("old"));
-    assert!(k.message.is_empty());
-}
-
-#[test]
-fn yank_after_a_buffer_switch_is_ignored() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    k.buffers.adopt(2);
-    tap(&mut k, KeyInput::ch('y'));
-    assert_eq!(sends(&mut k), vec![sel(1, 1)]);
-    k.run_command_line("bufferNext");
-    assert_eq!(k.buffers.current_tab(), Some(2));
-    k.message.clear();
-    k.selection_result(1, 1, "page 1", false);
-    assert_eq!(clip(&cb).as_deref(), Some("old"));
-    assert!(k.message.is_empty());
-}
-
-#[test]
-fn yank_after_a_navigation_is_ignored() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    tap(&mut k, KeyInput::ch('y'));
-    k.navigated();
-    k.selection_result(1, 1, "old page", false);
-    assert_eq!(clip(&cb).as_deref(), Some("old"));
-    assert!(k.message.is_empty());
-}
-
-// ---------- key repeat, T56, INPUT ----------
-
-#[test]
-fn yank_t54_a_held_y_yanks_once() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
+    // `yy` copies the URL without sending Command::Copy.
     let t = Instant::now();
     let y = KeyInput::ch('y');
-    k.key(y.sym.raw(), true, &y, t);
-    k.key(y.sym.raw(), true, &y, t + Duration::from_millis(600)); // OS repeats of the held y
-    k.key(y.sym.raw(), true, &y, t + Duration::from_millis(650));
-    k.key(y.sym.raw(), false, &y, t + Duration::from_millis(700));
-    assert_eq!(sends(&mut k), vec![sel(1, 1)]);
-}
-
-#[test]
-fn yank_t56_g_y_drops_the_g_and_yanks() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    type_str(&mut k, "gy");
-    assert_eq!(sends(&mut k), vec![sel(1, 1)]);
-    assert_eq!(clip(&cb).as_deref(), Some("old"));
-}
-
-#[test]
-fn yank_t54_y_in_input_is_the_pages() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    k.set_key_mode(KeyMode::Input);
-    assert!(tap(&mut k, KeyInput::ch('y')));
-    assert!(sends(&mut k).is_empty());
-}
-
-// ---------- T118: the user's `yy` mapping ----------
-
-/// A shell with the `yy` mapping in init.js, on page 1, with clipboard `cb`.
-fn mapped(cb: &FakeClipboard) -> Keys {
-    let mut k = map::shell(YY_MAP);
-    k.clipboard = Some(Box::new(cb.clone()));
-    k.url = URL.into();
-    let _ = k.buffers.tab_created(1, None);
-    k
-}
-
-fn press_at(k: &mut Keys, c: char, t: Instant) {
-    let key = KeyInput::ch(c);
-    k.key(key.sym.raw(), true, &key, t);
-    k.key(key.sym.raw(), false, &key, t);
-}
-
-#[test]
-fn yank_t118_yy_mapping_copies_the_url_and_never_asks() {
-    let cb = fake("old");
-    let mut k = mapped(&cb);
-    let t = Instant::now();
-    press_at(&mut k, 'y', t);
-    assert!(sends(&mut k).is_empty(), "y waits for the mapping");
-    assert!(k.map_wait(t).is_some());
-    press_at(&mut k, 'y', map::ms(t, MAP_TIMEOUT_MS - 1));
-    assert_eq!(clip(&cb).as_deref(), Some(URL));
-    assert_eq!(k.message, COPIED);
-    // Not then, and not later.
-    assert_eq!(k.map_tick(map::ms(t, 10 * MAP_TIMEOUT_MS)), None);
-    assert!(map::effects(&mut k)
-        .iter()
-        .all(|e| !matches!(e, Effect::SendTo(_, Command::Selection { .. }))));
-}
-
-#[test]
-fn yank_t118_lone_y_yanks_when_the_wait_runs_out() {
-    let cb = fake("old");
-    let mut k = mapped(&cb);
-    let t = Instant::now();
-    press_at(&mut k, 'y', t);
-    assert!(sends(&mut k).is_empty());
-    assert_eq!(k.map_tick(map::ms(t, MAP_TIMEOUT_MS - 1)), Some(Duration::from_millis(1)));
-    assert!(sends(&mut k).is_empty(), "not yet");
-    assert_eq!(k.map_tick(map::ms(t, MAP_TIMEOUT_MS)), None);
-    assert_eq!(sends(&mut k), vec![sel(1, 1)]);
-    k.selection_result(1, 1, "picked", false);
-    assert_eq!(clip(&cb).as_deref(), Some("picked"));
-}
-
-#[test]
-fn yank_t118_y_then_j_yanks_then_scrolls() {
-    let cb = fake("old");
-    let mut k = mapped(&cb);
-    let t = Instant::now();
-    press_at(&mut k, 'y', t);
-    press_at(&mut k, 'j', map::ms(t, 50));
-    assert_eq!(
-        map::effects(&mut k),
-        vec![sel(1, 1), Effect::KeyDown(evdev::KEY_DOWN), Effect::KeyUp(evdev::KEY_DOWN)]
-    );
-    assert_eq!(k.map_wait(t), None);
-}
-
-// ---------- native-copy fallback (canvas / copy-event pages like Google Docs) ----------
-
-#[test]
-fn yank_fallback_succeeds_when_page_sets_clipboard() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    tap(&mut k, KeyInput::ch('y'));
-    k.effects.clear();
-    // Empty DOM selection, host ran frame.copy() fallback: shell arms a timeout and waits.
-    k.selection_result(1, 1, "", true);
-    assert!(k.message.is_empty(), "waiting for the page's clipboard selection");
-    assert_eq!(
-        k.effects,
-        vec![Effect::YankTimeout {
-            req: 1,
-            ms: YANK_FALLBACK_TIMEOUT_MS
-        }]
-    );
-    // Page sets the clipboard on the shell's seat -> Copied to clipboard; later timeout is ignored.
-    assert!(k.page_copied_clipboard());
-    assert_eq!(k.message, COPIED);
-    assert_eq!(cb.0.borrow().writes, 0, "the clipboard bridge carries the page's own selection");
-    assert!(!k.yank_timeout(1));
-    assert_eq!(k.message, COPIED);
-}
-
-#[test]
-fn yank_fallback_timeout_reports_nothing_selected() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    tap(&mut k, KeyInput::ch('y'));
-    k.effects.clear();
-    k.selection_result(1, 1, "", true);
-    assert_eq!(
-        k.effects,
-        vec![Effect::YankTimeout {
-            req: 1,
-            ms: YANK_FALLBACK_TIMEOUT_MS
-        }]
-    );
-    assert!(k.yank_timeout(1));
-    assert_eq!(k.message, NOTHING_SELECTED);
-    // A copy arriving after the timeout does not retroactively claim success.
-    assert!(!k.page_copied_clipboard());
-    assert_eq!(k.message, NOTHING_SELECTED);
-}
-
-#[test]
-fn yank_fallback_succeeds_even_if_clipboard_arrives_before_selection_event() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    tap(&mut k, KeyInput::ch('y'));
-    k.effects.clear();
-    // Page copy arrived on the Wayland seat before the control-socket selection event.
-    assert!(!k.page_copied_clipboard(), "still waiting for the selection event");
-    k.selection_result(1, 1, "", true);
-    assert_eq!(k.message, COPIED);
-    assert!(k.effects.is_empty(), "no timeout needed");
-}
-
-#[test]
-fn yank_fallback_cancelled_by_navigation_switch_or_newer_yank() {
-    // Navigation clears a pending fallback.
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    tap(&mut k, KeyInput::ch('y'));
-    k.selection_result(1, 1, "", true);
-    k.navigated();
-    assert!(!k.page_copied_clipboard());
-    assert!(!k.yank_timeout(1));
-    assert!(k.message.is_empty());
-
-    // Buffer switch ignores a pending fallback for the old tab.
-    let mut k = on_page(&cb);
-    k.buffers.adopt(2);
-    tap(&mut k, KeyInput::ch('y'));
-    k.selection_result(1, 1, "", true);
-    k.run_command_line("bufferNext");
-    k.message.clear();
-    assert!(!k.page_copied_clipboard());
-    assert!(!k.yank_timeout(1));
-    assert!(k.message.is_empty());
-
-    // Newer yank supersedes an older fallback's timeout.
-    let mut k = on_page(&cb);
-    tap(&mut k, KeyInput::ch('y'));
-    k.selection_result(1, 1, "", true);
-    tap(&mut k, KeyInput::ch('y'));
-    assert!(!k.yank_timeout(1));
-    k.selection_result(1, 2, "fresh", false);
-    assert_eq!(clip(&cb).as_deref(), Some("fresh"));
-    assert_eq!(k.message, COPIED);
-}
-
-#[test]
-fn yank_empty_without_fallback_never_arms_timeout() {
-    let cb = fake("old");
-    let mut k = on_page(&cb);
-    tap(&mut k, KeyInput::ch('y'));
-    k.effects.clear();
-    k.selection_result(1, 1, "", false);
-    assert_eq!(k.message, NOTHING_SELECTED);
+    k.key(0, true, &y, t);
+    k.key(0, false, &y, t);
     assert!(k.effects.is_empty());
+    k.key(0, true, &y, t + Duration::from_millis(50));
+    k.key(0, false, &y, t + Duration::from_millis(50));
+    assert_eq!(clip(&cb).as_deref(), Some(URL));
+    assert!(k.effects.iter().all(|e| !matches!(e, Effect::SendTo(_, Command::Copy))));
+
+    // Lone `y` waits for mapTimeout then runs `web.page.copy()`.
+    k.effects.clear();
+    let t2 = t + Duration::from_secs(1);
+    k.key(0, true, &y, t2);
+    k.key(0, false, &y, t2);
+    assert!(k.effects.is_empty());
+    assert_eq!(k.map_tick(t2 + Duration::from_millis(MAP_TIMEOUT_MS)), None);
+    assert!(k.effects.iter().any(|e| matches!(e, Effect::SendTo(1, Command::Copy))));
+
+    // In INPUT mode, `y` still goes to the page.
+    k.set_key_mode(KeyMode::Input);
+    assert!(k.key(0, true, &y, t2 + Duration::from_secs(1)));
 }

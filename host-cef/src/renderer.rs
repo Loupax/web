@@ -109,7 +109,7 @@ wrap_render_process_handler! {
             }
             // 5. C-FOCUSEXISTING: newtab::BLANK_JS (always: the shell decides what the click opens).
             link_click(context, "blank-click", BLANK_FN, BLANK_JS, BLANK_MSG);
-            // 6. C-YANK: selection.js (no listener; selection.rs keeps the function `selection` runs).
+            // 6. Native selection clearer (selection.js; no listener; selection.rs keeps the function `clear-selection` runs).
             if let Some(f) = &frame {
                 crate::selection::install(f, context);
             }

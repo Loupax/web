@@ -743,18 +743,6 @@ impl State {
             self.apply_key_effects(0);
             return;
         }
-        // C-YANK: the answer to `:yank` / `y`.
-        if let Event::Selection {
-            tab,
-            req,
-            ref text,
-            fallback,
-        } = ev
-        {
-            self.keys.selection_result(tab, req, text, fallback);
-            self.apply_key_effects(0);
-            return;
-        }
         // C-CTXMENU: the answer to `:contextMenu`.
         if let Event::ContextMenu { tab, req, id, items } = ev {
             self.keys.context_menu_result(tab, req, id, items);

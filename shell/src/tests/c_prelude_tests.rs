@@ -131,6 +131,34 @@ fn prelude_applies_settings_mappings_and_plugins() {
     assert!(k.floats.borrow().focused().is_some(), "Sonar opened a float");
     press(&mut k, KeyInput::sym(Keysym::Escape));
     assert!(k.floats.borrow().focused().is_none());
+
+    // `ya` selects all, copies, and clears selection after clipboard arrives
+    k.effects.clear();
+    k.message.clear();
+    press(&mut k, KeyInput::ch('y'));
+    press(&mut k, KeyInput::ch('a'));
+    let effs = std::mem::take(&mut k.effects);
+    assert!(matches!(
+        effs[0],
+        crate::keys::Effect::SendTo(1, crate::protocol::Command::SelectAll)
+    ));
+    assert!(matches!(effs[1], crate::keys::Effect::SendTo(1, crate::protocol::Command::Copy)));
+    assert!(k.page_copied_clipboard());
+    assert_eq!(k.message, "Copied to clipboard");
+    let after: Vec<_> = k.effects.drain(..).filter(|e| !matches!(e, crate::keys::Effect::Log(_))).collect();
+    assert_eq!(
+        after,
+        vec![crate::keys::Effect::SendTo(1, crate::protocol::Command::ClearSelection)]
+    );
+
+    // `y%` copies the current URL to the clipboard register `+`
+    let cb = super::c6_tests::fake("old");
+    k.clipboard = Some(Box::new(cb.clone()));
+    k.url = "https://prelude.test/page".into();
+    press(&mut k, KeyInput::ch('y'));
+    press(&mut k, KeyInput::ch('%'));
+    assert_eq!(super::c6_tests::clip(&cb).as_deref(), Some("https://prelude.test/page"));
+    assert_eq!(k.message, "Copied to clipboard");
 }
 
 #[test]

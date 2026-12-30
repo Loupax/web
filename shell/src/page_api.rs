@@ -1,11 +1,12 @@
-//! C-HINTS (`web.page`, SCRIPTING.md "Page targets and actions"): scriptable primitives for
-//! querying visible page targets (`queryTargets`), opening the engine's context menu at a point
-//! (`contextMenu`), and clicking a viewport point (`click`).
+//! `web.page` (SCRIPTING.md "Page targets and actions"): scriptable primitives for querying
+//! visible page targets (`queryTargets`), opening the engine's context menu (`contextMenu`),
+//! clicking a viewport point (`click`), and native selection/copy operations (`selectAll`,
+//! `copy`, `clearSelection`).
 //!
 //! Re-entrancy follows `bufsearch.rs` / `script.rs`: JS calls push `PageAction` items into an
 //! outbox without borrowing `Keys`; after the call returns, `Keys::page_api_flush` turns them into
-//! host protocol commands and timeouts. Replies (`Event::Targets`) settle pending promises in a
-//! budgeted JS call.
+//! host protocol commands and timeouts. Replies (`Event::Targets`, Wayland clipboard writes, or
+//! timeouts) settle pending promises in a budgeted JS call.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -15,11 +16,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rquickjs::function::Opt;
 use rquickjs::{Array, Ctx, Exception, Function, Object, Persistent, Promise, Value};
 
-use crate::config::TARGETS_TIMEOUT_MS;
+use crate::config::{COPY_TIMEOUT_MS, TARGETS_TIMEOUT_MS};
 use crate::keys::{Effect, Keys};
 use crate::protocol::{Command, PageTarget, Viewport};
 
-static NEXT_TARGET_REQ: AtomicU64 = AtomicU64::new(1);
+static NEXT_PAGE_REQ: AtomicU64 = AtomicU64::new(1);
 
 /// Actions queued by `web.page.*` during a JS call, drained in `Keys::page_api_flush`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,18 +28,26 @@ pub enum PageAction {
     QueryTargets { req: u64, selector: String, min_size: Option<u32> },
     ContextMenu { point: Option<(i32, i32)>, filter: String },
     Click { x: i32, y: i32, middle: bool },
+    SelectAll,
+    Copy { req: u64 },
+    ClearSelection,
 }
 
 /// Per-runtime state for `web.page.*` (owned by `Scripts`; cleared on `Drop` / `:source`).
 #[derive(Default)]
 pub struct PageApi {
     pending: HashMap<u64, Persistent<Function<'static>>>,
+    pending_copy: HashMap<u64, Persistent<Function<'static>>>,
+    /// Currently active native copy request `(req, tab)` awaiting a clipboard write on the seat.
+    active_copy: Option<(u64, u64)>,
     outbox: Vec<PageAction>,
 }
 
 impl PageApi {
     pub fn clear(&mut self) {
         self.pending.clear();
+        self.pending_copy.clear();
+        self.active_copy = None;
         self.outbox.clear();
     }
 
@@ -52,6 +61,10 @@ impl PageApi {
 
     pub fn has_pending(&self, req: u64) -> bool {
         self.pending.contains_key(&req)
+    }
+
+    pub fn take_pending_copy(&mut self, req: u64) -> Option<Persistent<Function<'static>>> {
+        self.pending_copy.remove(&req)
     }
 }
 
@@ -121,7 +134,21 @@ pub fn targets_object<'js>(
     Ok(res)
 }
 
-/// Installs frozen `web.page` (`queryTargets`, `contextMenu`, `click`) on `web`.
+/// Builds a frozen `{ ok, error }` result object for `web.page.copy()`.
+pub fn copy_result_object<'js>(ctx: &Ctx<'js>, ok: bool, error: Option<String>) -> rquickjs::Result<Object<'js>> {
+    let freeze: Function = ctx.globals().get::<_, Object>("Object")?.get("freeze")?;
+    let res = Object::new(ctx.clone())?;
+    res.set("ok", ok)?;
+    match error {
+        Some(e) => res.set("error", e)?,
+        None => res.set("error", Value::new_null(ctx.clone()))?,
+    }
+    freeze.call::<_, Value>((res.clone(),))?;
+    Ok(res)
+}
+
+/// Installs frozen `web.page` (`queryTargets`, `contextMenu`, `click`, `selectAll`, `copy`,
+/// `clearSelection`) on `web`.
 pub fn install<'js>(ctx: &Ctx<'js>, web: &Object<'js>, api: &SharedPageApi) -> rquickjs::Result<()> {
     let obj = Object::new(ctx.clone())?;
 
@@ -162,7 +189,7 @@ pub fn install<'js>(ctx: &Ctx<'js>, web: &Object<'js>, api: &SharedPageApi) -> r
                         min_size = Some(n as u32);
                     }
                 }
-                let req = NEXT_TARGET_REQ.fetch_add(1, Ordering::Relaxed);
+                let req = NEXT_PAGE_REQ.fetch_add(1, Ordering::Relaxed);
                 let (promise, resolve, _reject) = ctx.promise()?;
                 let mut guard = p.borrow_mut();
                 guard.pending.insert(req, Persistent::save(&ctx, resolve));
@@ -244,6 +271,38 @@ pub fn install<'js>(ctx: &Ctx<'js>, web: &Object<'js>, api: &SharedPageApi) -> r
         )?,
     )?;
 
+    // web.page.selectAll()
+    let p = api.clone();
+    obj.set(
+        "selectAll",
+        Function::new(ctx.clone(), move || {
+            p.borrow_mut().outbox.push(PageAction::SelectAll);
+        })?,
+    )?;
+
+    // web.page.copy() -> Promise<{ ok, error }>
+    let p = api.clone();
+    obj.set(
+        "copy",
+        Function::new(ctx.clone(), move |ctx: Ctx<'js>| -> rquickjs::Result<Promise<'js>> {
+            let req = NEXT_PAGE_REQ.fetch_add(1, Ordering::Relaxed);
+            let (promise, resolve, _reject) = ctx.promise()?;
+            let mut guard = p.borrow_mut();
+            guard.pending_copy.insert(req, Persistent::save(&ctx, resolve));
+            guard.outbox.push(PageAction::Copy { req });
+            Ok(promise)
+        })?,
+    )?;
+
+    // web.page.clearSelection()
+    let p = api.clone();
+    obj.set(
+        "clearSelection",
+        Function::new(ctx.clone(), move || {
+            p.borrow_mut().outbox.push(PageAction::ClearSelection);
+        })?,
+    )?;
+
     let freeze: Function = ctx.globals().get::<_, Object>("Object")?.get("freeze")?;
     freeze.call::<_, Value>((obj.clone(),))?;
     web.set("page", obj)
@@ -280,6 +339,98 @@ impl Keys {
                         self.effects.push(Effect::SendTo(tab, Command::ClickAt { x, y, middle }));
                     }
                 }
+                PageAction::SelectAll => {
+                    if let Some(tab) = self.buffers.current_tab() {
+                        self.effects.push(Effect::SendTo(tab, Command::SelectAll));
+                    }
+                }
+                PageAction::Copy { req } => {
+                    let Some(tab) = self.buffers.current_tab() else {
+                        self.copy_settle(req, false, Some("no page".to_string()));
+                        continue;
+                    };
+                    let superseded = self
+                        .scripts
+                        .as_ref()
+                        .and_then(|s| s.page_api().borrow_mut().active_copy.replace((req, tab)))
+                        .map(|(old_req, _)| old_req);
+                    if let Some(old_req) = superseded {
+                        self.copy_settle(old_req, false, Some("superseded".to_string()));
+                    }
+                    self.effects.push(Effect::SendTo(tab, Command::Copy));
+                    self.effects.push(Effect::CopyTimeout { req, ms: COPY_TIMEOUT_MS });
+                }
+                PageAction::ClearSelection => {
+                    if let Some(tab) = self.buffers.current_tab() {
+                        self.effects.push(Effect::SendTo(tab, Command::ClearSelection));
+                    }
+                }
+            }
+        }
+    }
+
+    fn copy_settle(&mut self, req: u64, ok: bool, error: Option<String>) {
+        self.script_sync();
+        let Some(s) = self.scripts.as_mut() else { return };
+        let Some(resolve) = s.page_api().borrow_mut().take_pending_copy(req) else {
+            return;
+        };
+        let r = s.copy_deliver(resolve, ok, error);
+        self.finish_script_call(r);
+    }
+
+    /// The page just set a non-empty clipboard selection on the shell's Wayland seat.
+    /// Settles a pending `web.page.copy()` promise (returns true when one was settled).
+    pub fn page_copied_clipboard(&mut self) -> bool {
+        let matched = self.scripts.as_ref().and_then(|s| {
+            let mut api = s.page_api().borrow_mut();
+            let (req, tab) = api.active_copy?;
+            if self.buffers.current_tab() == Some(tab) {
+                api.active_copy = None;
+                Some(req)
+            } else {
+                None
+            }
+        });
+        let Some(req) = matched else {
+            return false;
+        };
+        self.copy_settle(req, true, None);
+        true
+    }
+
+    /// Timeout for an unanswered `web.page.copy()` request (returns true when one was settled).
+    pub fn copy_timeout(&mut self, req: u64) -> bool {
+        let timed_out = self.scripts.as_ref().and_then(|s| {
+            let mut api = s.page_api().borrow_mut();
+            let (active_req, tab) = api.active_copy?;
+            if active_req == req {
+                api.active_copy = None;
+                Some(self.buffers.current_tab() == Some(tab))
+            } else {
+                None
+            }
+        });
+        match timed_out {
+            Some(true) => {
+                self.copy_settle(req, false, Some("nothing selected".to_string()));
+                true
+            }
+            Some(false) => {
+                self.copy_settle(req, false, Some("cancelled".to_string()));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Cancels any in-flight `web.page.copy()` on navigation (drops its pending resolver without
+    /// running script continuations against the new document).
+    pub(crate) fn page_copy_cancel(&mut self) {
+        if let Some(s) = self.scripts.as_ref() {
+            let mut api = s.page_api().borrow_mut();
+            if let Some((req, _)) = api.active_copy.take() {
+                api.pending_copy.remove(&req);
             }
         }
     }

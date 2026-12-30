@@ -119,16 +119,6 @@ pub enum Event {
         op: String,
         ok: bool,
     },
-    /// C-YANK: the answer to `selection` `req`: page `tab`'s selected text ("" when nothing is
-    /// selected). `fallback` is true when the DOM selection was empty and the host fell back to the
-    /// engine's native copy (`frame.copy()`). Never logged as is (`log_text`).
-    Selection {
-        tab: u64,
-        req: u64,
-        text: String,
-        #[serde(default)]
-        fallback: bool,
-    },
     /// C-CTXMENU: the answer to `context-menu` `req`: open handle `id` (0 when empty) and the
     /// engine's actionable menu items. Never logged as is (`log_text`).
     ContextMenu {
@@ -259,8 +249,7 @@ impl Event {
             | Event::FindResult { tab, .. }
             | Event::Crashed { tab, .. }
             | Event::PopupBlocked { tab, .. }
-            | Event::FieldResult { tab, .. }
-            | Event::Selection { tab, .. } => Some(*tab),
+            | Event::FieldResult { tab, .. } => Some(*tab),
             _ => None,
         }
     }
@@ -420,11 +409,14 @@ pub enum Command {
     FocusField {
         which: FieldWhich,
     },
-    /// C-YANK: the page's selected text (its focused frame's, else its main frame's); answered by
-    /// a `selection` event with the same `req`.
-    Selection {
-        req: u64,
-    },
+    /// Selects all content in the page's focused frame (else its main frame).
+    SelectAll,
+    /// Invokes the engine's native copy command (`frame.copy()` / `WEBKIT_EDITING_COMMAND_COPY`) on
+    /// the page's focused frame (else its main frame); copied data reaches the shell via the
+    /// clipboard bridge.
+    Copy,
+    /// Best-effort clears the DOM selection in the page's focused frame (else its main frame).
+    ClearSelection,
     /// C-FIELDEDIT: read the focused text field (`:fieldEdit`), kept by the page as `id`;
     /// answered by `field-read-result`.
     FieldRead {
@@ -575,10 +567,6 @@ impl Event {
     /// contents) only as its length. None: log the line as received.
     pub fn log_text(&self) -> Option<String> {
         match self {
-            Event::Selection { tab, req, text, fallback } => {
-                let fb = if *fallback { " fallback" } else { "" };
-                Some(format!("selection {tab} {req} {} chars{fb}", text.chars().count()))
-            }
             Event::ContextMenu { tab, req, id, items } => Some(format!("context-menu {tab} {req} id={id} {} items", items.len())),
             Event::Targets {
                 tab,
@@ -767,25 +755,6 @@ mod tests {
                     tab: 2,
                     op: "last".into(),
                     ok: true,
-                },
-            ),
-            // C-YANK: newlines arrive escaped, on one line.
-            (
-                r#"{"event":"selection","tab":4,"req":7,"text":"hello\nwörld"}"#,
-                Event::Selection {
-                    tab: 4,
-                    req: 7,
-                    text: "hello\nwörld".into(),
-                    fallback: false,
-                },
-            ),
-            (
-                r#"{"event":"selection","tab":4,"req":8,"text":"","fallback":true}"#,
-                Event::Selection {
-                    tab: 4,
-                    req: 8,
-                    text: String::new(),
-                    fallback: true,
                 },
             ),
             (
@@ -1010,8 +979,10 @@ mod tests {
                 Command::FocusField { which: FieldWhich::First },
                 r#"{"cmd":"focus-field","which":"first"}"#,
             ),
-            // C-YANK.
-            (Command::Selection { req: 7 }, r#"{"cmd":"selection","req":7}"#),
+            // Native selection / copy commands.
+            (Command::SelectAll, r#"{"cmd":"select-all"}"#),
+            (Command::Copy, r#"{"cmd":"copy"}"#),
+            (Command::ClearSelection, r#"{"cmd":"clear-selection"}"#),
             (Command::Caret { on: true }, r#"{"cmd":"caret","on":true}"#),
             (Command::Caret { on: false }, r#"{"cmd":"caret","on":false}"#),
             // C-FOCUSEXISTING-POPUP.

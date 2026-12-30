@@ -85,9 +85,6 @@ pub const BINDINGS: &[Binding] = &[
     bind(Char('h'), Mods::Any, A::HistoryBack),
     bind(Char('l'), Mods::Any, A::HistoryForward),
     bind(Char('G'), Mods::Any, A::Scroll(BOTTOM)),
-    // C-YANK (T54): `:yank`, the page's selection to the clipboard. The built-in `yy` (copy the
-    // URL) was removed 2026-11-27: map it in init.js, `web.map("n", "yy", ":let @+ = @%<CR>")`.
-    bind(Char('y'), Mods::Any, A::Yank),
     bind(Sym(Keysym::Down), Mods::Any, A::Scroll(DOWN)),
     bind(Sym(Keysym::Up), Mods::Any, A::Scroll(UP)),
     bind(Sym(Keysym::Left), Mods::Any, A::Scroll(LEFT)),
@@ -214,10 +211,9 @@ pub const TAB_FOCUS_MS: u64 = 250;
 /// or control) and gives the page the Enter this many ms later, so it lands on that focus.
 pub const ENTER_AFTER_FIND_CLEAR_MS: u64 = 50;
 
-/// C-YANK: how long (ms) `:yank` waits for the page's clipboard selection after the host falls back
-/// to native copy (`frame.copy()` on an empty DOM selection, e.g. Google Docs) before reporting
-/// `web: nothing selected`.
-pub const YANK_FALLBACK_TIMEOUT_MS: u64 = 200;
+/// How long (ms) `web.page.copy()` waits for the page's clipboard selection after triggering
+/// native copy before resolving `{ ok: false, error: "nothing selected" }`.
+pub const COPY_TIMEOUT_MS: u64 = 200;
 
 /// C-BARREPEAT: winit (smithay's backend) drops the OS's key repeats, so the shell repeats a held key
 /// in its own `:` and `/` lines and the picker's filter itself. These are the rate (keys per second;
